@@ -1,0 +1,47 @@
+{
+  "_doc": "Sales channel policies and fee profiles. Fee values verified 2026-11 from public sources (see docs/INTEGRATIONS.md); re-verify periodically — platforms change fees. `verified` marks values checked against a public source.",
+  "vinted": {
+    "label": "Vinted (IT)",
+    "seller_fee_pct": 0.0, "seller_fee_fixed": 0.0, "payment_fee_pct": 0.0,
+    "buyer_pays_shipping": true, "outbound_shipping_cost": 0.0,
+    "allows_dropship": false,
+    "requires_owned_item": true,
+    "max_title_len": 100,
+    "verified": true,
+    "notes": "No seller fee; the buyer pays Buyer Protection (approx. 5% + 0.70 EUR) and shipping. Vinted is for private individuals selling items they own: no dropshipping. Habitual for-profit reselling = business activity (Vinted Pro, Partita IVA, DAC7 reporting).",
+    "publish_integration": "manual"
+  },
+  "ebay_it": {
+    "label": "eBay.it (private seller)",
+    "seller_fee_pct": 0.0, "seller_fee_fixed": 0.0, "payment_fee_pct": 0.0,
+    "buyer_pays_shipping": true, "outbound_shipping_cost": 0.0,
+    "allows_dropship": "wholesale_only",
+    "requires_owned_item": false,
+    "max_title_len": 80,
+    "verified": true,
+    "notes": "Since 1 Sep 2026 eBay charges no final value fee to private sellers in the EEA (buyer pays a protection fee). eBay forbids buying from another retailer/marketplace after a sale (retail arbitrage); dropship only from a wholesale supplier with an agreement. Business sellers pay category fees — use profile ebay_it_business.",
+    "publish_integration": "manual"
+  },
+  "ebay_it_business": {
+    "label": "eBay.it (business seller)",
+    "seller_fee_pct": 0.11, "seller_fee_fixed": 0.35, "payment_fee_pct": 0.0,
+    "buyer_pays_shipping": true, "outbound_shipping_cost": 0.0,
+    "allows_dropship": "wholesale_only",
+    "requires_owned_item": false,
+    "max_title_len": 80,
+    "verified": false,
+    "notes": "Placeholder business fee profile — category fees vary. Verify on eBay.it 'Tariffe per venditori professionali' before relying on it.",
+    "publish_integration": "manual"
+  },
+  "subito": {
+    "label": "Subito.it",
+    "seller_fee_pct": 0.0, "seller_fee_fixed": 0.0, "payment_fee_pct": 0.0,
+    "buyer_pays_shipping": true, "outbound_shipping_cost": 0.0,
+    "allows_dropship": false,
+    "requires_owned_item": true,
+    "max_title_len": 50,
+    "verified": false,
+    "notes": "Basic private listings are free; TuttoSubito (shipped) adds buyer-side fees. Classifieds for items you own. Verify current terms.",
+    "publish_integration": "manual"
+  }
+}

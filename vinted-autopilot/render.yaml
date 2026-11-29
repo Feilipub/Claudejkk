@@ -1,0 +1,33 @@
+# Render Blueprint (https://render.com/docs/blueprint-spec). Move to the repo root
+# to use it as a Blueprint, or create the service manually with the same values.
+services:
+  - type: web
+    name: resale-autopilot
+    runtime: docker
+    rootDir: vinted-autopilot
+    dockerfilePath: ./Dockerfile
+    plan: starter          # always-on; the free plan sleeps, which stops the scheduler
+    healthCheckPath: /api/health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: ADMIN_TOKEN
+        generateValue: true   # read it in the Render dashboard to log in
+      - key: SEED_DEMO
+        value: "false"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: resale-autopilot-db
+          property: connectionString
+      - key: EBAY_CLIENT_ID
+        sync: false
+      - key: EBAY_CLIENT_SECRET
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_CHAT_ID
+        sync: false
+databases:
+  - name: resale-autopilot-db
+    plan: basic-256mb
+    databaseName: autopilot

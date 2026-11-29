@@ -1,0 +1,13 @@
+{
+  "_doc": "Category metadata: return risk (0-1), base days to sell, and per-channel category paths used by the Listing Builder. Values are operating assumptions, tune from experience.",
+  "clothing":     {"label": "Abbigliamento", "return_risk": 0.18, "base_days": 21, "paths": {"vinted": "Donna/Uomo > Abbigliamento", "ebay_it": "Abbigliamento e accessori", "subito": "Abbigliamento e Accessori"}},
+  "shoes":        {"label": "Scarpe", "return_risk": 0.20, "base_days": 18, "paths": {"vinted": "Donna/Uomo > Scarpe", "ebay_it": "Abbigliamento e accessori > Scarpe", "subito": "Abbigliamento e Accessori"}},
+  "bags":         {"label": "Borse e accessori", "return_risk": 0.12, "base_days": 25, "paths": {"vinted": "Donna > Borse", "ebay_it": "Abbigliamento e accessori > Borse", "subito": "Abbigliamento e Accessori"}},
+  "electronics":  {"label": "Elettronica", "return_risk": 0.25, "base_days": 14, "paths": {"vinted": "Elettronica", "ebay_it": "Informatica / Telefonia", "subito": "Elettronica"}},
+  "videogames":   {"label": "Videogiochi", "return_risk": 0.10, "base_days": 12, "paths": {"vinted": "Intrattenimento > Videogiochi", "ebay_it": "Videogiochi e console", "subito": "Console e Videogiochi"}},
+  "books":        {"label": "Libri", "return_risk": 0.04, "base_days": 30, "paths": {"vinted": "Intrattenimento > Libri", "ebay_it": "Libri e riviste", "subito": "Libri e Riviste"}},
+  "toys":         {"label": "Giocattoli", "return_risk": 0.08, "base_days": 20, "paths": {"vinted": "Bambini > Giocattoli", "ebay_it": "Giocattoli e modellismo", "subito": "Giocattoli"}},
+  "home":         {"label": "Casa", "return_risk": 0.10, "base_days": 28, "paths": {"vinted": "Casa", "ebay_it": "Casa, arredamento e bricolage", "subito": "Arredamento e Casalinghi"}},
+  "collectibles": {"label": "Collezionismo", "return_risk": 0.08, "base_days": 35, "paths": {"vinted": "Intrattenimento", "ebay_it": "Collezionismo", "subito": "Collezionismo"}},
+  "other":        {"label": "Altro", "return_risk": 0.15, "base_days": 30, "paths": {"vinted": "Altro", "ebay_it": "Altro", "subito": "Altro"}}
+}
