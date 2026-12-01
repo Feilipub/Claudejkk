@@ -1,0 +1,20 @@
+# Publicação com 1 clique no Render (https://render.com).
+# O overlay fica em https://<nome>.onrender.com/ e o painel em /admin.html?token=<ADMIN_TOKEN>
+services:
+  - type: web
+    name: reinos-da-live
+    runtime: node
+    plan: free
+    branch: ccr-af6dbe52-5tndak
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/status
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: TIKTOK_USERNAME
+        sync: false          # o Render pede o seu @ na hora de publicar
+      - key: ADMIN_TOKEN
+        generateValue: true  # senha do painel gerada automaticamente
+      - key: SIGN_API_KEY
+        sync: false          # opcional (eulerstream.com)

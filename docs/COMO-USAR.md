@@ -9,7 +9,27 @@ chamar meteoros, dragões e poderes lendários. O progresso de cada espectador
 
 ---
 
-## 1. Instalação (uma vez só)
+## ☁️ Opção A — Online, sem instalar nada (recomendado)
+
+1. Clique no botão (precisa de uma conta grátis no Render, entre com o GitHub):
+
+   [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/feilipub/claudejkk)
+
+2. Quando ele pedir `TIKTOK_USERNAME`, coloque o seu @ (sem o @).
+3. Espere uns 3 minutos. Você recebe um endereço como `https://reinos-da-live.onrender.com`.
+4. No **TikTok LIVE Studio**: **Adicionar fonte → Link** (ou "Navegador"), cole esse endereço, tamanho 1080×1920.
+5. **Comece a live.** O jogo se conecta sozinho em até 15 segundos.
+
+Painel de controle: `https://SEU-ENDERECO/admin.html?token=TOKEN`. O token
+fica em Render → serviço → **Environment** → `ADMIN_TOKEN`.
+
+> No plano grátis o servidor "dorme" depois de 15 min sem acesso e o save dos
+> jogadores zera quando ele reinicia. Para manter o progresso, use o plano pago
+> com disco, ou rode no seu PC (Opção B).
+
+## 💻 Opção B — No seu computador
+
+### 1. Instalação (uma vez só)
 
 1. Instale o **Node.js 20 ou mais novo**: https://nodejs.org (versão LTS).
 2. Baixe este projeto (botão **Code → Download ZIP** no GitHub) e extraia.
