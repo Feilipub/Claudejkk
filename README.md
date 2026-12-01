@@ -1,3 +1,6 @@
+> ## ⚔️ Reinos da Live — MMO RPG interativo para TikTok LIVE
+> **Guia rápido:** [docs/COMO-USAR.md](docs/COMO-USAR.md) · Windows: dois cliques em `iniciar.bat` · `npm install && npm run sim`
+
 <p align="center">
   <h1 align="center">Claude Code Game Studios</h1>
   <p align="center">

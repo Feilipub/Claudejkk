@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Painel · Reinos da Live</title>
+  <style>
+    :root { --bg: #0e1020; --card: #181b33; --fg: #eef; --muted: #99a; --acc: #ffd54a; --pink: #ff4081; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); color: var(--fg); }
+    main { max-width: 1100px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; grid-template-columns: 1fr 1fr; }
+    @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
+    h1 { margin: 16px; color: var(--acc); }
+    section { background: var(--card); border-radius: 14px; padding: 16px; }
+    h2 { margin: 0 0 12px; font-size: 18px; }
+    input, button, select { font: inherit; padding: 8px 12px; border-radius: 8px; border: 1px solid #334; background: #0b0d1a; color: var(--fg); }
+    button { cursor: pointer; background: #2a2f57; border-color: #445; }
+    button.primary { background: var(--pink); border-color: var(--pink); }
+    button:hover { filter: brightness(1.15); }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; align-items: center; }
+    .muted { color: var(--muted); font-size: 14px; }
+    pre { background: #0b0d1a; padding: 10px; border-radius: 8px; max-height: 260px; overflow: auto; font-size: 12px; white-space: pre-wrap; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    td, th { padding: 4px 6px; text-align: left; border-bottom: 1px solid #2a2d4a; }
+    iframe { width: 100%; aspect-ratio: 9/16; border: 0; border-radius: 12px; background: #000; }
+    code { background: #0b0d1a; padding: 2px 6px; border-radius: 6px; }
+  </style>
+</head>
+<body>
+  <h1>⚔️ Reinos da Live — Painel</h1>
+  <main>
+    <div style="display:grid;gap:16px">
+      <section>
+        <h2>1. Conectar à sua LIVE do TikTok</h2>
+        <div class="row">
+          <input id="user" placeholder="@seu_usuario" style="flex:1" />
+          <button class="primary" onclick="api('connect',{username:val('user')})">Conectar</button>
+          <button onclick="api('disconnect')">Desconectar</button>
+        </div>
+        <div class="muted">Status: <b id="status">...</b></div>
+        <p class="muted">Você precisa estar <b>ao vivo</b> para conectar. A conexão é refeita automaticamente se cair.</p>
+      </section>
+
+      <section>
+        <h2>2. Adicionar o overlay na transmissão</h2>
+        <p class="muted">No OBS ou TikTok LIVE Studio adicione uma fonte <b>Navegador / Link</b> com:</p>
+        <p><code id="overlayUrl"></code></p>
+        <p class="muted">Tamanho 1080×1920. Para fundo transparente use <code>?transparent=1</code>.</p>
+      </section>
+
+      <section>
+        <h2>Simulação (testar sem estar ao vivo)</h2>
+        <div class="row">
+          <button class="primary" onclick="api('sim',{on:true})">▶ Ligar espectadores falsos</button>
+          <button onclick="api('sim',{on:false})">⏹ Desligar</button>
+          <span class="muted" id="simStatus"></span>
+        </div>
+        <div class="row">
+          <input id="tname" value="Teste" style="width:120px" />
+          <input id="ttext" value="a" style="width:120px" placeholder="comentário" />
+          <button onclick="test({type:'chat',text:val('ttext')})">💬 Comentar</button>
+          <button onclick="test({type:'like',count:25})">❤️ 25 likes</button>
+          <button onclick="test({type:'follow'})">➕ Seguir</button>
+          <button onclick="test({type:'share'})">📣 Compartilhar</button>
+        </div>
+        <div class="row">
+          <button onclick="test({type:'gift',giftName:'Rosa',diamonds:1})">🌹 Rosa (1)</button>
+          <button onclick="test({type:'gift',giftName:'Dedo',diamonds:5})">🎁 5</button>
+          <button onclick="test({type:'gift',giftName:'Perfume',diamonds:20})">☄️ 20</button>
+          <button onclick="test({type:'gift',giftName:'Chapéu',diamonds:99,count:2})">🐉 198</button>
+          <button onclick="test({type:'gift',giftName:'Leão',diamonds:500})">💎 Leão 500</button>
+        </div>
+        <div class="row">
+          <button onclick="if(confirm('Reiniciar o mundo? (o progresso dos jogadores é mantido)'))api('reset')">🔄 Reiniciar mundo</button>
+        </div>
+      </section>
+
+      <section>
+        <h2>🏆 Ranking de todos os tempos</h2>
+        <table><thead><tr><th>#</th><th>Jogador</th><th>Classe</th><th>Nível</th><th>Dano</th><th>Chefes</th></tr></thead><tbody id="top"></tbody></table>
+      </section>
+
+      <section>
+        <h2>Log</h2>
+        <div class="muted" id="world"></div>
+        <pre id="logs"></pre>
+      </section>
+    </div>
+    <section>
+      <h2>Prévia do overlay</h2>
+      <iframe src="/"></iframe>
+    </section>
+  </main>
+  <script>
+    const token = new URLSearchParams(location.search).get('token') || '';
+    const $ = (id) => document.getElementById(id);
+    const val = (id) => $(id).value;
+    $('overlayUrl').textContent = `${location.origin}/`;
+    async function api(path, body = {}) {
+      const r = await fetch(`/api/${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-admin-token': token }, body: JSON.stringify(body) });
+      if (!r.ok) alert((await r.json().catch(() => ({}))).error || r.statusText);
+      refresh();
+    }
+    function test(ev) { api('test', { name: val('tname'), ...ev }); }
+    async function refresh() {
+      const s = await fetch('/api/status').then((r) => r.json());
+      $('status').textContent = s.tiktok;
+      if (!$('user').value && s.username) $('user').value = s.username;
+      $('simStatus').textContent = s.simulating ? 'simulação ATIVA' : '';
+      $('world').textContent = `${s.zone} · onda ${s.wave} · ${s.heroes} heróis · ${s.clients} overlay(s) conectado(s)`;
+      $('logs').textContent = s.logs.join('\n');
+      $('top').innerHTML = s.allTime.map((p, i) => `<tr><td>${i + 1}</td><td>${esc(p.name)}</td><td>${p.cls}</td><td>${p.level}</td><td>${p.totalDamage}</td><td>${p.bossKills}</td></tr>`).join('');
+    }
+    const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    refresh();
+    setInterval(refresh, 2000);
+  </script>
+</body>
+</html>

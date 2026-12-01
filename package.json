@@ -1,0 +1,18 @@
+{
+  "name": "reinos-da-live",
+  "version": "1.0.0",
+  "description": "MMO RPG interativo para TikTok LIVE — espectadores controlam heróis com comentários, likes e presentes.",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/server/index.js",
+    "sim": "node src/server/index.js --sim",
+    "test": "node --test \"tests/**/*.test.js\""
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "tiktok-live-connector": "^2.5.0",
+    "ws": "^8.18.0"
+  }
+}

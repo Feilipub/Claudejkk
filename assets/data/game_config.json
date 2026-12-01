@@ -1,0 +1,121 @@
+{
+  "_doc": "Valores de gameplay do Reinos da Live. Esquema e fórmulas documentados em design/game-brief.md (seção Configuração). Edite e reinicie o servidor.",
+  "schema_version": 1,
+
+  "party": {
+    "max_active_heroes": 30,
+    "auto_join_on_comment": true,
+    "idle_kick_minutes": 15,
+    "revive_seconds": 20,
+    "wipe_respawn_seconds": 6
+  },
+
+  "classes": {
+    "guerreiro": { "label": "Guerreiro", "icon": "⚔️", "color": "#e5533d", "hp": 160, "atk": 9,  "attack_ms": 1200, "skill": "Golpe Titânico" },
+    "mago":      { "label": "Mago",      "icon": "🔮", "color": "#8e5cf7", "hp": 90,  "atk": 13, "attack_ms": 1500, "skill": "Chuva de Fogo" },
+    "arqueiro":  { "label": "Arqueiro",  "icon": "🏹", "color": "#3fbf6f", "hp": 105, "atk": 11, "attack_ms": 1000, "skill": "Flecha Tripla" },
+    "clerigo":   { "label": "Clérigo",   "icon": "✨", "color": "#f2c744", "hp": 120, "atk": 7,  "attack_ms": 1300, "skill": "Bênção Divina" }
+  },
+
+  "skills": {
+    "power_strike_mult": 3,
+    "power_strike_cooldown_ms": 3000,
+    "skill_cooldown_ms": 15000,
+    "warrior_skill_mult": 6,
+    "warrior_taunt_ms": 5000,
+    "warrior_taunt_damage_reduction": 0.5,
+    "mage_skill_mult": 3,
+    "archer_skill_mult": 3,
+    "archer_skill_hits": 3,
+    "cleric_heal_percent": 0.3,
+    "crit_chance": 0.1,
+    "crit_mult": 2
+  },
+
+  "progression": {
+    "xp_base": 40,
+    "xp_exponent": 1.5,
+    "hp_per_level": 0.12,
+    "atk_per_level": 0.1,
+    "gear_bonus_per_tier": 0.15,
+    "gear_cost_base": 100,
+    "gear_cost_mult": 2.2,
+    "max_gear_tier": 10,
+    "party_xp_share": 0.3
+  },
+
+  "enemies": {
+    "base_hp": 60,
+    "base_atk": 6,
+    "hp_growth_per_wave": 1.16,
+    "atk_growth_per_wave": 1.08,
+    "party_hp_scale": 0.18,
+    "attack_ms": 1600,
+    "min_count": 3,
+    "max_count": 8,
+    "waves_per_zone": 10,
+    "boss_hp_mult": 14,
+    "boss_atk_mult": 2.5,
+    "boss_targets": 3,
+    "xp_per_kill": 12,
+    "gold_per_kill": 5,
+    "boss_reward_mult": 10,
+    "cycle_difficulty_mult": 2.5
+  },
+
+  "crowd": {
+    "like_damage": 2,
+    "rage_per_like": 0.25,
+    "rage_duration_ms": 10000,
+    "rage_damage_mult": 2,
+    "follow_potion_heal_percent": 0.5,
+    "follow_gold": 50,
+    "share_buff_ms": 15000,
+    "share_buff_mult": 1.5
+  },
+
+  "gifts": {
+    "gold_per_diamond": 10,
+    "xp_per_diamond": 5,
+    "meteor_damage_per_diamond": 25,
+    "dragon_duration_ms": 30000,
+    "dragon_attack_ms": 700,
+    "dragon_atk_mult": 40,
+    "tiers": [
+      { "min_diamonds": 500, "effect": "legendary", "label": "PODER LENDÁRIO" },
+      { "min_diamonds": 100, "effect": "dragon",    "label": "DRAGÃO INVOCADO" },
+      { "min_diamonds": 10,  "effect": "meteor",    "label": "CHUVA DE METEOROS" },
+      { "min_diamonds": 5,   "effect": "revive",    "label": "RESSURREIÇÃO EM MASSA" },
+      { "min_diamonds": 1,   "effect": "heal",      "label": "CURA" }
+    ]
+  },
+
+  "zones": [
+    { "name": "Floresta Sombria",    "bg": ["#0f2a1d", "#06140d"], "enemies": [["Lobo", "🐺"], ["Aranha", "🕷️"], ["Javali", "🐗"]],    "boss": ["Rei Lobo", "🐺"] },
+    { "name": "Cavernas de Cristal", "bg": ["#1b1d3a", "#0a0b1c"], "enemies": [["Morcego", "🦇"], ["Golem", "🗿"], ["Slime", "🟢"]],   "boss": ["Golem Ancestral", "🗿"] },
+    { "name": "Pântano Maldito",     "bg": ["#22301a", "#0d1408"], "enemies": [["Sapo", "🐸"], ["Cobra", "🐍"], ["Zumbi", "🧟"]],      "boss": ["Hidra", "🐍"] },
+    { "name": "Deserto Escaldante",  "bg": ["#4a3214", "#1f1405"], "enemies": [["Escorpião", "🦂"], ["Múmia", "🧟"], ["Cacto", "🌵"]], "boss": ["Faraó Eterno", "👑"] },
+    { "name": "Picos Congelados",    "bg": ["#1d3448", "#0a1622"], "enemies": [["Yeti", "🦍"], ["Pinguim", "🐧"], ["Espírito", "👻"]], "boss": ["Dragão de Gelo", "🐉"] },
+    { "name": "Fortaleza do Caos",   "bg": ["#3a0f14", "#140306"], "enemies": [["Demônio", "👹"], ["Caveira", "💀"], ["Ogro", "👺"]],  "boss": ["Lorde do Caos", "😈"] }
+  ],
+
+  "commands": {
+    "join":    ["entrar", "join", "jogar", "play", "!join", "!entrar"],
+    "attack":  ["atacar", "ataque", "atk", "a", "1", "!a", "⚔️", "⚔"],
+    "skill":   ["skill", "especial", "s", "2", "!s", "poder"],
+    "upgrade": ["upgrade", "equipar", "melhorar", "3"],
+    "status":  ["status", "eu", "!eu", "perfil"],
+    "class_aliases": {
+      "guerreiro": "guerreiro", "warrior": "guerreiro", "tank": "guerreiro",
+      "mago": "mago", "mage": "mago", "wizard": "mago",
+      "arqueiro": "arqueiro", "archer": "arqueiro",
+      "clerigo": "clerigo", "cleric": "clerigo", "healer": "clerigo", "curandeiro": "clerigo"
+    }
+  },
+
+  "broadcast": {
+    "snapshot_ms": 100,
+    "tick_ms": 50,
+    "save_every_ms": 10000
+  }
+}
