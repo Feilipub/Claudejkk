@@ -1,0 +1,13 @@
+{
+  "name": "Reinos da Live",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:22",
+  "forwardPorts": [3000],
+  "portsAttributes": {
+    "3000": { "label": "Reinos da Live", "onAutoForward": "openBrowser" }
+  },
+  "postCreateCommand": "npm ci",
+  "postAttachCommand": "bash tools/codespace-start.sh",
+  "customizations": {
+    "codespaces": { "openFiles": ["LINKS.md"] }
+  }
+}

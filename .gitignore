@@ -180,3 +180,5 @@ $RECYCLE.BIN/
 node_modules/
 .env
 saves/
+LINKS.md
+server.log

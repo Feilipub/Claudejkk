@@ -1,4 +1,6 @@
 > ## ⚔️ Reinos da Live — MMO RPG interativo para TikTok LIVE
+> [![Abrir no GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/feilipub/claudejkk?ref=ccr-af6dbe52-5tndak)
+>
 > **Guia rápido:** [docs/COMO-USAR.md](docs/COMO-USAR.md) · Windows: dois cliques em `iniciar.bat` · `npm install && npm run sim`
 
 <p align="center">

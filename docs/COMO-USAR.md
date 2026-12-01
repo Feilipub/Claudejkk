@@ -9,7 +9,23 @@ chamar meteoros, dragões e poderes lendários. O progresso de cada espectador
 
 ---
 
-## ☁️ Opção A — Online, sem instalar nada (recomendado)
+## 🚀 Jeito mais fácil — 1 clique, roda no GitHub (grátis)
+
+1. Entre no GitHub com a sua conta e clique:
+
+   [![Abrir no GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/feilipub/claudejkk?ref=ccr-af6dbe52-5tndak)
+
+2. Clique em **Create codespace** e espere uns 2 minutos. Tudo é instalado e
+   iniciado sozinho, e o arquivo **LINKS.md** abre com os seus dois links.
+3. Abra o link do **Painel**, digite seu @ e clique em **Conectar** (com a live já começada).
+4. No **TikTok LIVE Studio**: **Adicionar fonte → Link**, cole o link do **Overlay**, tamanho 1080×1920.
+5. Deixe a aba do Codespace aberta durante a live.
+
+> O GitHub dá 60 horas grátis por mês. Para o Codespace não desligar no meio
+> da live, vá em github.com/settings/codespaces → **Default idle timeout** → 240 minutos.
+> Para desligar depois: github.com/codespaces → ⋯ → **Stop codespace**.
+
+## ☁️ Opção A — Online no Render
 
 1. Clique no botão (precisa de uma conta grátis no Render, entre com o GitHub):
 
