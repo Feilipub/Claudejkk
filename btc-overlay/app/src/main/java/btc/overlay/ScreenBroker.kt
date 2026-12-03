@@ -45,6 +45,7 @@ class ScreenBroker(private val venueOf: () -> Venue, private val closesDone: () 
 
     override fun open(req: OrderRequest): OrderResult {
         val acc = RobotHub.accessibility ?: return OrderResult(OrderState.RECUSADA, message = "serviço de acessibilidade desligado")
+        closeFails = 0
         val s = fresh() ?: return OrderResult(OrderState.RECUSADA, message = "tela do MetaTrader não está visível")
         if (!s.confident) return OrderResult(OrderState.RECUSADA, message = "leitura incerta: " + s.issues.joinToString())
         if (s.instrument != req.instrument || s.timeframe != "M1") return OrderResult(OrderState.RECUSADA, message = "a tela não mostra ${req.instrument.symbol} em M1")
@@ -74,7 +75,7 @@ class ScreenBroker(private val venueOf: () -> Venue, private val closesDone: () 
         if (now - lastCloseTry < RETRY_MS) return no("aguardando para tentar o fechamento de novo")
         lastCloseTry = now
         val r = runCatching { closeOnScreen(inst) }.getOrElse { no("erro ao fechar: ${it.message}") }
-        if (r.state == OrderState.EXECUTADA) { closeFails = 0; believed = null; onClosed() } else closeFails++
+        if (r.state == OrderState.EXECUTADA) { closeFails = 0; believed = null; if (r.message.startsWith("confirmada")) onClosed() } else closeFails++        // only the platform's own confirmation counts toward the demo requirement
         return r
     }
 
@@ -113,15 +114,17 @@ class ScreenBroker(private val venueOf: () -> Venue, private val closesDone: () 
             acc.back(); return leave(acc, no("botão “Fechar com lucro/prejuízo” de ${inst.symbol} não identificado")) }
         if (!acc.press(confirm.box, false)) { acc.back(); return leave(acc, no("o toque de confirmação não foi executado")) }
         // the closing tap was sent once; from here on we only read
-        var result: OrderResult? = null
+        var result: OrderResult? = null; var empty = 0
         for (k in 0 until 10) {
             Thread.sleep(500)
             val after = look(acc) ?: continue
             val bad = after.firstOrNull { badRx.containsMatchIn(it.text) }
             if (bad != null) { result = OrderResult(OrderState.RECUSADA, message = "a plataforma recusou o fechamento (${bad.text}): feche manualmente no MetaTrader"); break }
             val listed = only(after, tradeTab, bottom = true) != null && after.none { closeWith.containsMatchIn(it.text) }
-            if (after.any { okRx.containsMatchIn(it.text) } || (listed && positionRows(after, inst).isEmpty() && k >= 1)) {
-                result = OrderResult(OrderState.EXECUTADA, px, "fechada na plataforma (preço aproximado pela cotação)"); break }
+            val said = after.any { okRx.containsMatchIn(it.text) }
+            empty = if (listed && positionRows(after, inst).isEmpty()) empty + 1 else 0
+            // the platform's own "done", or the position missing from the list in three readings in a row (one empty reading can be a list still loading)
+            if (said || empty >= 3) { result = OrderResult(OrderState.EXECUTADA, px, (if (said) "confirmada pela plataforma" else "posição sumiu da lista") + " (preço aproximado pela cotação)"); break }
         }
         return leave(acc, result ?: OrderResult(OrderState.DESCONHECIDO, message = "a plataforma não mostrou o resultado do fechamento"))
     }

@@ -46,7 +46,7 @@ class RoomsActivity : Activity() {
             }, lp(top = 14))
             addView(card(stroke = android.graphics.Color.parseColor("#78350F"), fill = android.graphics.Color.parseColor("#1C1408")).apply {
                 addView(text("O que o laboratório mediu", 15f, android.graphics.Color.parseColor("#FBBF24"), Theme.MEDIUM))
-                addView(text("BTCUSDT M1 real, teste fora da amostra (fev–dez 2026), custo de US$ 6,40 por operação a 1 BTC: os alertas das salas acertaram 36% depois do custo e perderam em média US$ 4,43 por operação com a saída por alvo de 2 ATR e stop de 1 ATR (US$ 5,16 sem ela; cerca de 4 centavos no lote 0,01). Antes do custo o resultado médio foi de +US$ 1,97: existe um pequeno sinal, menor que o spread. A duração de cada alerta (1, 2 ou 5 minutos) é a que foi menos ruim no histórico daquela combinação de salas. A leitura do candle em formação não foi medida. As salas informam; não garantem resultado.", 13f, Theme.TEXT, Theme.REGULAR), lp(top = 6))
+                addView(text("BTCUSDT M1 real, teste fora da amostra (fev–dez 2026), custo de US$ 6,40 por operação a 1 BTC: os alertas das salas acertaram 36% depois do custo e perderam em média US$ 4,10 por operação com alvo de 2 ATR, stop de 1 ATR e sem fechar na virada das salas (US$ 5,16 na primeira versão; cerca de 4 centavos no lote 0,01). Antes do custo o resultado médio foi de +US$ 2,30: existe um pequeno sinal, menor que o spread. A duração de cada alerta (1, 2 ou 5 minutos) é a que foi menos ruim no histórico daquela combinação de salas. A leitura do candle em formação não foi medida. As salas informam; não garantem resultado.", 13f, Theme.TEXT, Theme.REGULAR), lp(top = 6))
             }, lp(top = 14))
             addView(card().apply {
                 addView(text("Traders", 15f, Theme.TEXT, Theme.MEDIUM))
@@ -62,7 +62,7 @@ class RoomsActivity : Activity() {
         list.removeAllViews(); voteViews.clear()
         for (t in Rooms.traders.filter { it.room == room }) {
             val st = RoomStats.traders[t.id]
-            val measured = if (st == null) "sem medição" else String.format(br, "acerto medido %.1f%% em %,d chamadas", st.second * 100, st.first)
+            val measured = if (st == null) "sem medição" else String.format(br, "lucro depois do custo em %.1f%% de %,d chamadas (segurando 2 min, teste)", st.second * 100, st.first)
             list.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; setPadding(0, dpi(7), 0, dpi(7))
                 addView(text("${t.code} · ${t.style}\n${t.rule} · $measured", 12f, Theme.MUTED, Theme.REGULAR), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))

@@ -93,17 +93,19 @@ class CryptoActivity : Activity() {
                 connectTimeout = 4000; readTimeout = 4000; try { inputStream.bufferedReader().readText() } finally { disconnect() } } }.getOrNull()
             if (body != null) break
         }
-        return runCatching { Rooms.evaluate(Crypto.parseKlines(body ?: ""), System.currentTimeMillis(), emptyMap()) }.getOrNull() to (body == null)
+        return runCatching { Rooms.evaluate(Crypto.parseKlines(body ?: "").let { if (interval == "1m") it else it.dropLast(1) }, System.currentTimeMillis(), emptyMap()) }.getOrNull() to (body == null)      // swing reads closed candles only, like the lab
     }
 
     private fun fetch(sw: Boolean) {
-        val g = gen; val sym = Crypto.coins[coin].first
-        io.execute {
+        val g = gen; val sym = Crypto.coins[coin].first; val busy = if (sw) busySwing else busyScalp
+        if (!busy.compareAndSet(false, true)) return          // the last request has not come back: never queue another behind it
+        io.execute { try {
             if (!sw) { val (v, off) = load(sym, "1m"); h.post { if (g == gen) show(scalp, v, false, off) } }
             else { val r = tfs.map { load(sym, it.first) }; h.post { if (g == gen) { swingViews = r.map { it.first }; offlineSwing = r.all { it.second }; showSwing() } } }
-        }
+        } finally { busy.set(false) } }
     }
     private var offlineSwing = false
+    private val busyScalp = java.util.concurrent.atomic.AtomicBoolean(false); private val busySwing = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /** Swing pane for the chosen timeframe, plus how the three timeframes line up. */
     private fun showSwing() {
@@ -111,7 +113,7 @@ class CryptoActivity : Activity() {
         val teams = swingViews.map { it?.team() }
         val main = teams.getOrNull(tf)?.dir ?: 0; val same = teams.count { it != null && it.dir != 0 && it.dir == main }
         align.text = tfs.indices.joinToString("   ") { k -> tfs[k].second + " " + (teams[k]?.let { if (it.dir > 0) "▲ COMPRA" else if (it.dir < 0) "▼ VENDA" else "· NEUTRO" } ?: "–") } +
-            (if (main == 0) "\nSem lado no ${tfs[tf].second}." else "\n$same de 3 tempos gráficos a favor" + (if (same == 3) " — alinhados" else if (same == 1) " — só o ${tfs[tf].second}: cuidado" else ""))
+            (if (main == 0) "\nSem lado no ${tfs[tf].second}." else "\n$same de 3 tempos gráficos a favor" + (if (same == 3) " — alinhados" else if (same == 1) " — só o ${tfs[tf].second}: cuidado" else "")) + "\nH4 e D1: sem medição nenhuma. Stop e alvo do swing: calculados, não medidos."
         if (v == null) { outlook.text = ""; ladder.set(Double.NaN, Double.NaN, Double.NaN, 0, emptyList(), emptyList()); return }
         val t = v.team(); val s = Crypto.swing(v, t)
         outlook.text = Crypto.outlook(v, t, s, tfs[tf].second).joinToString("\n") { "• $it" }
@@ -119,13 +121,13 @@ class CryptoActivity : Activity() {
     }
 
     private fun show(p: Pane, v: RoomsView?, sw: Boolean, offline: Boolean) {
-        if (v == null) { p.hud.set(0, 0, 0, if (offline) "SEM CONEXÃO" else "SEM DADOS", ""); return }
+        if (v == null) { p.hud.set(0, 0, 0, if (offline) "SEM CONEXÃO" else "SEM DADOS", ""); p.story.text = ""; p.plan.text = "Sem leitura agora: nenhum nível é mostrado."; p.rooms.text = ""; return }
         val t = v.team(); val name = Crypto.coins[coin].second
         p.hud.set(t.dir, t.buy, t.sell, t.label, "$name ${px(v.price)} · ${t.buy}×${t.sell}")
         p.story.text = t.story
         val s = Crypto.swing(v, t)
         p.plan.text = if (!sw) (if (t.dir == 0) "Sem lado: aguarde a equipe decidir."
-                else "ENTRADA: ${t.label} agora, perto de ${px(v.price)}\nALVO: ${px(v.price + t.dir * RoomStats.targetAtr * v.atr)} (${RoomStats.targetAtr} ATR)\nSTOP: ${px(v.price - t.dir * RoomStats.stopAtr * v.atr)} (${RoomStats.stopAtr} ATR)\nNível real mais próximo a favor: ${px(t.target)}\nSAÍDA: no alvo, no stop, em até 5 minutos ou quando a equipe virar.")
+                else "LADO ATUAL: ${t.label} (leitura contínua, não é sinal novo) · preço ${px(v.price)}\nALVO: ${px(v.price + t.dir * RoomStats.targetAtr * v.atr)} (${RoomStats.targetAtr} ATR)\nSTOP: ${px(v.price - t.dir * RoomStats.stopAtr * v.atr)} (${RoomStats.stopAtr} ATR)\nNível real mais próximo a favor: ${px(t.target)}\nSAÍDA: no alvo, no stop, em até 5 minutos ou quando a equipe virar.")
             else if (s == null) "A equipe está sem lado neste tempo gráfico. Aguarde."
             else "ENTRADA: ${if (s.dir > 0) "COMPRA" else "VENDA"} perto de ${px(s.entry)}\nSTOP: ${px(s.stop)} (2 ATR · risco de ${px(s.risk)} por unidade)\nSAÍDA NO ALVO: ${px(s.target)} (ganho de ${px(s.reward)} por unidade)\nSAIA ANTES se a equipe virar de lado neste tempo gráfico."
         p.rooms.text = v.rooms.joinToString("\n") { "Sala ${it.name}: ${it.label} · ${it.buy} compra, ${it.sell} venda" }

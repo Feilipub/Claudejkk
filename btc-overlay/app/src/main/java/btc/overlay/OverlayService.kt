@@ -134,8 +134,9 @@ class OverlayService : Service() {
 
     override fun onDestroy() {
         if (dead) { super.onDestroy(); return }
-        feed?.stop(); LiveState.clear(); workerH.removeCallbacksAndMessages(null); runner?.stop(); RobotHub.clear(); worker.quitSafely(); main.removeCallbacksAndMessages(null)
-        removeWindows(); tone?.release()
+        // each step guarded: a failure in one must not leave the floating windows orphaned on the screen
+        runCatching { feed?.stop() }; LiveState.clear(); runCatching { workerH.removeCallbacksAndMessages(null) }; runCatching { runner?.stop() }; RobotHub.clear(); runCatching { worker.quitSafely() }; main.removeCallbacksAndMessages(null)
+        runCatching { removeWindows() }; runCatching { tone?.release() }
         super.onDestroy()
     }
 
@@ -171,13 +172,13 @@ class OverlayService : Service() {
 
     // ---- operation rooms ----
     private val roomViews = HashMap<String, RoomsView?>(); private val roomsDesk = RoomsDesk(flipMs = 10_000); private var lastRoomAlert: RoomAlert? = null
-    private var roomsWin: RoomsWindow? = null
+    private var roomsWin: RoomsWindow? = null; private var roomMemo: RoomsView? = null; private var roomKey = 0L
 
     private fun showRooms() {
         if (roomsWin != null || !prefs.roomsVisible) return
         val p = overlayParams(wrap(), wrap(), prefs.roomsX, prefs.roomsY); clamp(p, null)
-        val v = RoomsWindow(this)
-        v.setOnTouchListener(Dragger(v, p, pinch = false, onTap = { runCatching { startActivity(Intent(this, RoomsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }, onLong = {}) { clamp(p, v); runCatching { wm.updateViewLayout(v, p) }; prefs.roomsX = p.x; prefs.roomsY = p.y })
+        val v = RoomsWindow(this); v.compact = prefs.roomsMin
+        v.setOnTouchListener(Dragger(v, p, pinch = false, onTap = { prefs.roomsMin = !prefs.roomsMin; v.compact = prefs.roomsMin }, onLong = { runCatching { startActivity(Intent(this, RoomsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }) { clamp(p, v); runCatching { wm.updateViewLayout(v, p) }; prefs.roomsX = p.x; prefs.roomsY = p.y })
         if (runCatching { wm.addView(v, p) }.isSuccess) roomsWin = v
     }
 
@@ -186,11 +187,11 @@ class OverlayService : Service() {
         log.event("ROOMS_" + a.kind.name, a.time, (a.text + " | " + a.why).replace(',', ' '))
         if (!prefs.alertBtc) return
         lastAlert = "Salas: " + a.text; lastAlertAt = a.time
-        val close = a.kind == RoomAlertKind.FECHE
-        if (prefs.vibrate) { val on = prefs.vibrateStrength.coerceIn(1, 255)
+        val close = a.kind == RoomAlertKind.FECHE; val go = mayBuzz(if (close) 3 else 2)
+        if (prefs.vibrate && go) { val on = prefs.vibrateStrength.coerceIn(1, 255)
             val t = if (close) longArrayOf(0, 300, 120, 300, 120, 300) else LongArray(1 + 2 * a.minutes.coerceAtMost(3)) { if (it == 0) 0 else if (it % 2 == 1) 110 else 80 }
             runCatching { getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createWaveform(t, IntArray(t.size) { if (it % 2 == 1) on else 0 }, -1)) } }
-        if (prefs.sound) runCatching { tone?.startTone(if (close) ToneGenerator.TONE_PROP_NACK else if (a.dir > 0) ToneGenerator.TONE_PROP_BEEP else ToneGenerator.TONE_PROP_BEEP2, if (close) 450 else 220) }
+        if (prefs.sound && go) runCatching { tone?.startTone(if (close) ToneGenerator.TONE_PROP_NACK else if (a.dir > 0) ToneGenerator.TONE_PROP_BEEP else ToneGenerator.TONE_PROP_BEEP2, if (close) 450 else 220) }
         render()
     }
 
@@ -203,7 +204,9 @@ class OverlayService : Service() {
         val f = if (stale || candles.size < ScalpDesk.MIN_CANDLES) null else btcDesk.features(candles)
         if (f != null) { val u = engine.updateDetailed(candles, closed, false, now, f); LiveState.out = u.display; LiveState.sources = src; LiveState.updatedAt = now }
         val q = RobotHub.screen?.takeIf { now - RobotHub.screenAt < 3000 && it.confident && it.instrument == Instrument.BTCUSDT }?.quote
-        roomViews["BTCUSDT"] = if (stale) null else runCatching { Rooms.evaluate(candles, now) }.getOrNull()
+        val lc = candles.lastOrNull(); val rk = if (lc == null) 0L else lc.openTime * 31 + lc.close.toBits() * 7 + lc.volume.toBits() + candles.size
+        roomViews["BTCUSDT"] = if (stale) null else if (rk == roomKey && roomMemo != null) roomMemo!!.copy(time = now)      // same candle, same votes: 150 rules are not run twice
+            else runCatching { Rooms.evaluate(candles, now) }.getOrNull().also { roomMemo = it; roomKey = rk }
         var up = btcDesk.update(candles, closed, q?.spread ?: Double.NaN, stale, problems, f, nowMs = now); btcRecent = candles.takeLast(30)
         up = ScalpDesk.Update(up.signal.copy(latencyMicros = (System.nanoTime() - t0) / 1000), up.panel, up.trades, up.opened, up.change, up.features)
         val fd = feed
@@ -257,8 +260,8 @@ class OverlayService : Service() {
         if (said.isNotEmpty()) main.post { said.forEach { deliverOracle(it, audible) } }
         val rv = roomViews[sym]
         if (sym == "BTCUSDT") {
-            val ra = if (stale || !connected) emptyList() else roomsDesk.update(rv, g.price, now)
-            if (ra.isNotEmpty()) { lastRoomAlert = ra.last(); main.post { ra.forEach(::deliverRoom) } }
+            val ra = roomsDesk.update(if (stale || !connected) null else rv, g.price, now)      // without data only the clock runs: the time exit is still announced
+            if (ra.isNotEmpty()) { lastRoomAlert = ra.last(); ra.forEachIndexed { k, a -> main.postDelayed({ deliverRoom(a) }, k * 700L) } }       // FECHE first, the new entry a moment later: two buzzes, not one
             LiveState.rooms[sym] = RoomsLive(rv, roomsDesk.op, lastRoomAlert, rv?.team(pn?.buyers?.size ?: 0, pn?.sellers?.size ?: 0))
         } else LiveState.rooms[sym] = RoomsLive(rv, null, null, rv?.team(pn?.buyers?.size ?: 0, pn?.sellers?.size ?: 0))
     }
@@ -267,23 +270,28 @@ class OverlayService : Service() {
 
     // ---- alerts ----
 
+    /** Several windows can speak in the same instant and the phone only plays the last buzz: the most urgent one wins, duplicates are dropped. */
+    private var buzzAt = 0L; private var buzzPri = 0
+    private fun mayBuzz(pri: Int): Boolean { val now = System.currentTimeMillis(); if (now - buzzAt < 450 && pri <= buzzPri) return false; buzzAt = now; buzzPri = pri; return true }
+
     private fun deliver(a: Alert) {
         lastAlert = a.text; lastAlertAt = System.currentTimeMillis(); log.event("ALERT_" + a.type.name, a.time, a.text.replace(',', ' '))
         val kind = when (a.type) { AlertType.COMPRA, AlertType.VENDA -> 0; AlertType.SAIDA, AlertType.REVERSAO, AlertType.PERDEU_FORCA, AlertType.INVALIDADO -> 1
             AlertType.CONEXAO_PERDIDA, AlertType.DADOS_ATRASADOS, AlertType.SPREAD_ELEVADO, AlertType.RISCO_EXCESSIVO -> 2; else -> 3 }
-        if (prefs.vibrate) {
+        val go = mayBuzz(if (kind == 1) 3 else if (kind == 0) 2 else 1)
+        if (prefs.vibrate && go) {
             val on = prefs.vibrateStrength.coerceIn(1, 255)
-            val t = when (kind) { 0 -> longArrayOf(0, 90, 70, 90); 1 -> if (a.type == AlertType.SAIDA) longArrayOf(0, 250, 100, 250, 100, 250) else longArrayOf(0, 60, 60, 60); 2 -> longArrayOf(0, 400); else -> longArrayOf(0, 40) }
+            val t = when (kind) { 0 -> if (a.type == AlertType.VENDA) longArrayOf(0, 90, 70, 90, 70, 90) else longArrayOf(0, 90, 70, 90); 1 -> if (a.type == AlertType.SAIDA) longArrayOf(0, 250, 100, 250, 100, 250) else longArrayOf(0, 60, 60, 60); 2 -> longArrayOf(0, 400); else -> longArrayOf(0, 40) }
             val amp = IntArray(t.size) { if (it % 2 == 1) on else 0 }
             runCatching { getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createWaveform(t, amp, -1)) }
         }
-        if (prefs.sound) {
+        if (prefs.sound && go) {
             val tones = when (prefs.soundStyle) {
                 1 -> intArrayOf(ToneGenerator.TONE_CDMA_PIP, ToneGenerator.TONE_CDMA_ABBR_ALERT, ToneGenerator.TONE_SUP_ERROR, ToneGenerator.TONE_PROP_PROMPT)
                 2 -> intArrayOf(ToneGenerator.TONE_PROP_ACK, ToneGenerator.TONE_PROP_PROMPT, ToneGenerator.TONE_PROP_NACK, ToneGenerator.TONE_PROP_ACK)
                 else -> intArrayOf(ToneGenerator.TONE_PROP_BEEP, ToneGenerator.TONE_PROP_BEEP2, ToneGenerator.TONE_PROP_NACK, ToneGenerator.TONE_PROP_ACK)
             }
-            runCatching { tone?.startTone(tones[kind], if (a.type == AlertType.SAIDA) 320 else 180) }
+            runCatching { tone?.startTone(if (a.type == AlertType.VENDA) ToneGenerator.TONE_PROP_BEEP2 else tones[kind], if (a.type == AlertType.SAIDA) 320 else 180) }
         }
         render()
     }
@@ -298,14 +306,14 @@ class OverlayService : Service() {
             m.text.replace(',', ' ') + " | evento=${m.eventMs} recebido=${m.receivedMs} calculado=${m.computedMs} exibido=${m.emittedMs} total_ms=${m.totalLatency}")
         if (m.command != OracleCommand.NENHUM && audible) {
             lastAlert = m.text; lastAlertAt = m.emittedMs
-            val target = m.state == OracleState.ALVO
-            if (prefs.vibrate) {
+            val target = m.state == OracleState.ALVO; val go = mayBuzz(if (m.command == OracleCommand.SAIA) 3 else if (m.command == OracleCommand.COMPRA || m.command == OracleCommand.VENDA) 2 else 1)
+            if (prefs.vibrate && go) {
                 val on = prefs.vibrateStrength.coerceIn(1, 255)
                 val t = when { target -> longArrayOf(0, 500); m.command == OracleCommand.COMPRA -> longArrayOf(0, 90, 70, 90); m.command == OracleCommand.VENDA -> longArrayOf(0, 90, 70, 90, 70, 90)
                     m.command == OracleCommand.SAIA -> longArrayOf(0, 250, 100, 250, 100, 250); else -> longArrayOf(0, 60, 60, 60) }
                 runCatching { getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createWaveform(t, IntArray(t.size) { if (it % 2 == 1) on else 0 }, -1)) }
             }
-            if (prefs.sound) {
+            if (prefs.sound && go) {
                 val tn = when { target -> ToneGenerator.TONE_PROP_ACK; m.command == OracleCommand.COMPRA -> ToneGenerator.TONE_PROP_BEEP; m.command == OracleCommand.VENDA -> ToneGenerator.TONE_PROP_BEEP2
                     m.command == OracleCommand.SAIA -> ToneGenerator.TONE_PROP_NACK; else -> ToneGenerator.TONE_PROP_PROMPT }
                 runCatching { tone?.startTone(tn, if (m.command == OracleCommand.SAIA) 320 else 180) }

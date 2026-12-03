@@ -217,7 +217,9 @@ data class RoomTrade(val dir: Int, val entry: Double, val exit: Double, val star
  */
 class RoomsDesk(private val holdMs: Long = 3000, /** The opposite side must stand this long before an early FECHE (avoids closing on a flicker). */ private val flipMs: Long = holdMs,
                 /** Target and stop distance in ATR, chosen by the lab; 0 = no price exit. */
-                private val targetAtr: Double = RoomStats.targetAtr, private val stopAtr: Double = RoomStats.stopAtr, private val strongAtr: Double = RoomStats.strongAtr) {
+                private val targetAtr: Double = RoomStats.targetAtr, private val stopAtr: Double = RoomStats.stopAtr, private val strongAtr: Double = RoomStats.strongAtr,
+                /** Close early when the rooms turn to the other side; and allow a new entry on the same side after a close. Both chosen by the lab. */
+                private val flipExit: Boolean = RoomStats.flipExit, private val rearm: Boolean = RoomStats.rearm) {
     var op: RoomOp? = null; private set
     private var lastDir = 0; private var seenDir = 0; private var seenSince = 0L
     val trades = ArrayList<RoomTrade>()
@@ -226,13 +228,17 @@ class RoomsDesk(private val holdMs: Long = 3000, /** The opposite side must stan
 
     /** [high] and [low] are the extremes since the last call (the lab passes the candle's; live they are the price itself). */
     fun update(v: RoomsView?, price: Double, now: Long, high: Double = price, low: Double = price): List<RoomAlert> {
-        if (v == null) return emptyList()
+        if (v == null) {                                    // no reading (feed late or down): the clock still runs, so the time exit is never lost
+            val c = op ?: return emptyList(); if (now < c.end) return emptyList()
+            trades += RoomTrade(c.dir, c.entry, price, c.start, now, c.minutes, "TEMPO", c.atr); op = null
+            return listOf(RoomAlert(now, RoomAlertKind.FECHE, c.dir, c.minutes, "FECHE A OPERAÇÃO", "tempo encerrado · SEM DADOS: confira o preço na corretora"))
+        }
         if (v.dir != seenDir) { seenDir = v.dir; seenSince = now }
         val steady = now - seenSince >= holdMs
         val out = ArrayList<RoomAlert>(2)
         val cur = op
         if (cur != null) {
-            val flipped = v.dir == -cur.dir && now - seenSince >= flipMs
+            val flipped = flipExit && v.dir == -cur.dir && now - seenSince >= flipMs
             val hitStop = !cur.stop.isNaN() && (if (cur.dir > 0) low <= cur.stop else high >= cur.stop)          // the stop is checked first: when both are inside one candle the loss counts
             val hitTarget = !hitStop && !cur.target.isNaN() && (if (cur.dir > 0) high >= cur.target else low <= cur.target)
             if (hitStop || hitTarget || now >= cur.end || flipped) {
@@ -240,6 +246,7 @@ class RoomsDesk(private val holdMs: Long = 3000, /** The opposite side must stan
                 out += RoomAlert(now, RoomAlertKind.FECHE, cur.dir, cur.minutes, "FECHE A OPERAÇÃO", why)
                 trades += RoomTrade(cur.dir, cur.entry, if (hitStop) cur.stop else if (hitTarget) cur.target else price, cur.start, now, cur.minutes,
                     if (hitStop) "STOP" else if (hitTarget) "ALVO" else if (flipped) "VIRADA" else "TEMPO", cur.atr); op = null
+                if (rearm && !flipped) lastDir = 0
             }
         }
         if (steady && v.dir == 0) lastDir = 0

@@ -79,6 +79,7 @@ class RobotAccessibilityService : AccessibilityService() {
     }
 
     private fun gesture(box: Box, ms: Long): Boolean {
+        if (foregroundPackage() !in ALLOWED) return false        // never touch the screen while another app is in front
         val path = Path().apply { moveTo(box.cx.toFloat(), box.cy.toFloat()) }
         val g = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, ms)).build()
         val latch = CountDownLatch(1); var ok = false

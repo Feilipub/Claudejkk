@@ -44,11 +44,29 @@ class RoomsTest {
     }
 
     @Test fun rooms_turning_against_the_trade_close_it_and_may_open_the_other_side() {
-        val d = RoomsDesk(holdMs = 0)
+        val d = RoomsDesk(holdMs = 0, flipExit = true)
         d.update(view(1, RoomPlan(5, 1000, 0.4, -3.0)), 100.0, 0)
         val a = d.update(view(-1, RoomPlan(1, 1000, 0.4, -3.0)), 99.0, 60_000)
         assertEquals(listOf(RoomAlertKind.FECHE, RoomAlertKind.ENTRADA), a.map { it.kind }); assertEquals("VENDA — SCALP RÁPIDO (1 MIN)", a[1].text)
         assertEquals("VIRADA", d.trades.single().why)
+    }
+
+    @Test fun without_the_flip_exit_the_trade_runs_to_the_clock_and_a_dead_feed_still_closes_it() {
+        val d = RoomsDesk(holdMs = 0, flipExit = false)
+        d.update(view(1, RoomPlan(2, 1000, 0.4, -3.0)), 100.0, 0)
+        assertTrue(d.update(view(-1, RoomPlan(1, 1000, 0.4, -3.0)), 99.0, 60_000).isEmpty())
+        assertTrue(d.update(null, 99.0, 90_000).isEmpty())
+        val c = d.update(null, 98.0, 120_000).single()
+        assertEquals(RoomAlertKind.FECHE, c.kind); assertTrue(c.why.contains("SEM DADOS")); assertNull(d.op)
+    }
+
+    @Test fun target_and_stop_close_the_trade_and_the_stop_wins_inside_one_candle() {
+        fun v(dir: Int) = RoomsView(0, emptyList(), dir, 0, RoomPlan(5, 1000, 0.4, -3.0), 100.0, 2.0)
+        val a = RoomsDesk(0, 0, 2.0, 1.0, 0.0, false, false); a.update(v(1), 100.0, 0)
+        assertEquals(104.0, a.op!!.target); assertEquals(98.0, a.op!!.stop)
+        assertEquals("ALVO ATINGIDO", a.update(v(1), 103.0, 60_000, 104.5, 102.0).single().why); assertEquals(104.0, a.trades.single().exit)
+        val b = RoomsDesk(0, 0, 2.0, 1.0, 0.0, false, false); b.update(v(1), 100.0, 0)
+        assertEquals("stop técnico atingido", b.update(v(1), 100.0, 60_000, 105.0, 97.0).single().why); assertEquals(98.0, b.trades.single().exit)
     }
 
     @Test fun a_combination_never_measured_gives_no_instruction_and_a_flicker_is_ignored() {

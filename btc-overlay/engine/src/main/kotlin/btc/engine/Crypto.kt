@@ -26,7 +26,7 @@ object Crypto {
         if (plan != null && v.atr > 0) { val dist = plan.reward; val pct = dist / v.price * 100; val pace = eff * v.atr
             out += "Até o alvo: ${String.format(java.util.Locale.US, "%.2f", pct)}% (${String.format(java.util.Locale.US, "%.1f", dist / v.atr)} ATR) · relação ganho/risco ${String.format(java.util.Locale.US, "%.1f", plan.reward / plan.risk)}"
             if (pace > 0) out += "No ritmo dos últimos 20 candles: cerca de ${Math.ceil(dist / pace).toInt()} candles de $candleLabel (estimativa aritmética)" }
-        out += "Faixa normal do próximo candle: ${fmt(v.price - v.atr)} a ${fmt(v.price + v.atr)}"
+        out += "1 ATR para cada lado: ${fmt(v.price - v.atr)} a ${fmt(v.price + v.atr)} (tamanho médio de um candle, não é probabilidade)"
         return out
     }
     fun fmt(x: Double) = if (x.isNaN()) "–" else String.format(java.util.Locale("pt", "BR"), if (x >= 1000) "%,.1f" else if (x >= 1) "%,.3f" else "%,.5f", x)
@@ -34,8 +34,8 @@ object Crypto {
     /** Stop two ATR away; target at the nearest real level beyond two ATR, or three ATR when there is none. null = team without a side. */
     fun swing(v: RoomsView, team: TeamView = v.team()): SwingPlan? {
         if (team.dir == 0 || v.atr.isNaN() || v.price.isNaN()) return null
-        val d = team.dir; val level = if (d > 0) v.up else v.down
-        val target = if (!level.isNaN() && (level - v.price) * d >= 2 * v.atr) level else v.price + d * 3 * v.atr
+        val d = team.dir
+        val target = (if (d > 0) v.levelsUp else v.levelsDown).firstOrNull { (it - v.price) * d >= 2 * v.atr } ?: (v.price + d * 3 * v.atr)
         return SwingPlan(d, v.price, v.price - d * 2 * v.atr, target, 2 * v.atr, (target - v.price) * d)
     }
 }

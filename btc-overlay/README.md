@@ -1,6 +1,10 @@
-# BTC Signal 5.5 — central de scalping M1 com painéis flutuantes, 50 especialistas e 3 salas de operação
+# FRC Trader · BTC Signal 5.9 — central de scalping M1 com painéis flutuantes, 50 especialistas e 3 salas de operação
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
+
+## 5.9.0 — Auditoria dos 15 traders e correções
+
+Quinze revisores (os cinco traders e dez auditores novos em `.claude/agents/auditor-*.md`) leram o código; o relatório e o que foi feito com cada crítica estão em [`docs/audit-5.9.md`](docs/audit-5.9.md). Medido no laboratório: deixar de fechar na virada das salas levou a expectativa de −4,43 para −4,10 por operação (adotado); reentrar no mesmo lado piorou (rejeitado). O resto são correções de alerta, de clareza, de estabilidade e do robô.
 
 ## 5.8.0 — Abertura FRC Trader e swing trade com três tempos gráficos
 

@@ -9,7 +9,7 @@ enum class AlertType(val label: String) {
 }
 
 data class AlertPrefs(
-    val enabled: Set<AlertType> = AlertType.entries.toSet() - AlertType.DURACAO_MUDOU,
+    val enabled: Set<AlertType> = AlertType.entries.toSet() - AlertType.DURACAO_MUDOU - AlertType.OPINIAO_MUDOU,
     /** Entry alerts only for A+ and A setups. */
     val topOnly: Boolean = false,
     val symbols: Set<String> = setOf("BTCUSDT", "XAUUSD"),

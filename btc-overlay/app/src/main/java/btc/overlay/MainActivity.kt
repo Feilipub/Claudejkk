@@ -20,7 +20,7 @@ import btc.overlay.ui.Ui.lp
 import btc.overlay.ui.Ui.segmented
 import btc.overlay.ui.Ui.text
 
-/** Home screen of BTC Signal 5.8: start/stop the floating control center, pick the instrument, open the tools. */
+/** Home screen of BTC Signal: start/stop the floating control center, pick the instrument, open the tools. */
 class MainActivity : Activity() {
     private lateinit var prefs: Prefs
 
@@ -30,7 +30,9 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
     }
 
-    override fun onResume() { super.onResume(); build() }
+    /** The user was sent to grant the overlay permission: start the panel when they come back with it granted. */
+    private var pendingStart = false
+    override fun onResume() { super.onResume(); build(); if (pendingStart && AndroidSettings.canDrawOverlays(this)) { pendingStart = false; start() } }
 
     private fun build() {
         val col = LinearLayout(this).apply {
@@ -57,13 +59,14 @@ class MainActivity : Activity() {
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dpi(14), 0, 0, 0)
             addView(text("FRC Trader", 24f, Theme.TEXT, Theme.BOLD))
-            addView(text("BTC Signal 5.8 · scalp M1 · swing · 3 salas · Oráculo", 13f, Theme.MUTED, Theme.REGULAR))
+            addView(text("BTC Signal ${runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: ""} · scalp M1 · swing · 3 salas · Oráculo", 13f, Theme.MUTED, Theme.REGULAR))
         })
     }
 
     private fun startCard() = card().apply {
         addView(text("Central flutuante", 16f, Theme.TEXT, Theme.MEDIUM))
         addView(text("Fica por cima do MetaTrader: COMPRA, VENDA ou AGUARDAR, o alerta SAIA DA OPERAÇÃO, a força do sinal e a duração estimada em candles. O segundo ícone abre o painel dos especialistas.", 13f, Theme.MUTED, Theme.REGULAR), lp(top = 4))
+        addView(text("Medido em dados reais: todas as estratégias deste aplicativo perdem depois do spread. Os sinais são informação, não garantia.", 12f, Color.parseColor("#FBBF24"), Theme.MEDIUM), lp(top = 8))
         addView(text("Ativo no painel", 13f, Theme.TEXT, Theme.MEDIUM), lp(top = 14))
         val syms = listOf("BTCUSDT", "XAUUSD")
         addView(segmented(syms, syms.indexOf(prefs.symbol).coerceAtLeast(0)) { prefs.symbol = syms[it]; notifyService() }, lp(top = 8))
@@ -106,7 +109,7 @@ class MainActivity : Activity() {
     private fun notifyService() { if (LiveState.running) startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_RELOAD)) }
 
     private fun start() {
-        if (!AndroidSettings.canDrawOverlays(this)) { startActivity(Intent(AndroidSettings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))); return }
+        if (!AndroidSettings.canDrawOverlays(this)) { pendingStart = true; startActivity(Intent(AndroidSettings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))); return }
         stopService(Intent(this, OverlayService::class.java))
         startForegroundService(Intent(this, OverlayService::class.java))
         moveTaskToBack(true)

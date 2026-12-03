@@ -137,7 +137,11 @@ class Robot(val instrument: Instrument, var config: EngineConfig, val council: C
     private fun closeNow(reason: String, now: Long): String? {
         val c = pos ?: return null
         val o = if (exec.broker is PaperBroker) exec.broker.close(instrument, reason).let { r -> if (r.state == OrderState.EXECUTADA) ExecOutcome(ExecStatus.EXECUTADA, price = r.price) else ExecOutcome(ExecStatus.RECUSADA, message = r.message) } else exec.close(instrument, now)
-        if (o.status != ExecStatus.EXECUTADA) return "fechamento ($reason) falhou: ${o.message}"
+        if (o.status != ExecStatus.EXECUTADA) {
+            // an automatic close that failed must never be retried in silence: stop the automation and block new entries until the user looks
+            if (exec.broker !is PaperBroker && exec.autoEnabled) { exec.disableAuto(); exec.protection.enterSafeState(now, "fechamento automático falhou") }
+            return "fechamento ($reason) falhou: ${o.message}"
+        }
         settle(c, o.price, reason, now); return "posição fechada: $reason"
     }
 
