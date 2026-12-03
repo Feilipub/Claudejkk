@@ -31,7 +31,7 @@ class SignalPanel(ctx: Context, private val prefs: Prefs) : LinearLayout(ctx) {
     private val card = GradientDrawable()
     private val state = tv(19f, true); private val sub = tv(11.5f, false)
     private val compactLine = tv(14f, true)
-    private val lines = List(9) { tv(11.5f, false).apply { maxLines = 3 } }
+    private val lines = List(16) { tv(11.5f, false).apply { maxLines = 3 } }
     private val body = LinearLayout(ctx).apply { orientation = VERTICAL }
     private var th = prefs.theme; private var sc = prefs.colors; private var scale = 1f
     private val hhmmss = SimpleDateFormat("HH:mm:ss", Locale.US)
@@ -117,7 +117,6 @@ class SignalPanel(ctx: Context, private val prefs: Prefs) : LinearLayout(ctx) {
         }
         if (d.lastAlert.isNotEmpty()) t += "Aviso: ${d.lastAlert}"
         lines.forEachIndexed { k, v -> if (k < t.size) { v.text = t[k]; v.visibility = VISIBLE; v.setTextColor(if (t[k].startsWith("ATENÇÃO") || t[k].startsWith("POSSÍVEL") || t[k].startsWith("SINAL EM") || t[k].startsWith("Motivo da saída")) Theme.REVERSAL else if (k == 0 && g?.blocked?.isNotEmpty() == true) Theme.EXIT else th.muted) } else v.visibility = GONE }
-        if (t.size > lines.size) lines.last().text = t.subList(lines.size - 1, t.size).joinToString("\n").also { lines.last().maxLines = 6 }
     }
 
     private fun level(l: Level) = when (l) { Level.BAIXO -> "baixa"; Level.MODERADO -> "moderada"; Level.ELEVADO -> "elevada" }
