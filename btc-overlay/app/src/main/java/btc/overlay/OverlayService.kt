@@ -54,6 +54,8 @@ class OverlayService : Service() {
     @Volatile private var conn: ConnStatus? = null
     private var lastAlerted: Display? = null
     private var lastPosDir = 0
+    private var lastAttention = false
+    private var attentionShown = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -70,7 +72,7 @@ class OverlayService : Service() {
     }
 
     override fun onDestroy() {
-        feed?.stop(); worker.quitSafely(); main.removeCallbacksAndMessages(null)
+        feed?.stop(); LiveState.clear(); worker.quitSafely(); main.removeCallbacksAndMessages(null)
         runCatching { wm.removeView(panel) }; tone?.release()
         super.onDestroy()
     }
@@ -85,15 +87,18 @@ class OverlayService : Service() {
     private fun compute() {
         val (candles, closed) = pending.getAndSet(null) ?: return
         if (feed?.isStale() == true) { main.post(::render); return }      // never decide on stale data
-        val u = engine.updateDetailed(candles, closed, settings.liveTicks)
+        val u = engine.updateDetailed(candles, closed, settings.liveTicks, System.currentTimeMillis())
         u.trades.forEach(log::trade)
         for (o in u.committed) {
             if (o.positionDir != 0 && o.positionDir != lastPosDir) log.event("ENTRY", candles.last().openTime, "${o.positionDir} ${o.grade.name} ${o.regime.name}")
             if (o.exitFired) log.event("EXIT_ALERT", candles.last().openTime, o.riskReasons.joinToString(" / "))
             if (o.reversalFired) log.event("REVERSAL", candles.last().openTime, o.reversalReasons.joinToString(" / "))
+            if (o.attention && !lastAttention) log.event("ATTENTION", candles.last().openTime, o.riskReasons.joinToString(" / "))
+            lastAttention = o.attention
             lastPosDir = o.positionDir
         }
         out = u.display
+        LiveState.out = u.display; LiveState.sources = feed?.sources(); LiveState.updatedAt = System.currentTimeMillis()
         main.post(::render)
     }
 
@@ -105,7 +110,12 @@ class OverlayService : Service() {
         val stale = feed?.isStale() ?: true
         val o = out
         val secs = (60 - (System.currentTimeMillis() / 1000) % 60).toInt()
-        panel.apply(PanelState(o, conn, secs, stale))
+        panel.apply(PanelState(o, conn, secs, stale, feed?.sources()))
+        LiveState.conn = conn; LiveState.stale = stale
+        // exit level 1 (ATENÇÃO): one short vibration when it starts; risk is evaluated in real time on the forming candle
+        val att = o != null && !stale && o.attention
+        if (att && !attentionShown && settings.vibrate) getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createOneShot(70, VibrationEffect.DEFAULT_AMPLITUDE))
+        attentionShown = att
         val d = if (o == null || stale) null else o.display
         if (d != null && d != lastAlerted && d != Display.AGUARDANDO) {
             if (lastAlerted != null) alert(d)
@@ -127,7 +137,9 @@ class OverlayService : Service() {
 
     private fun buildOverlay() {
         wm = getSystemService(WindowManager::class.java)
-        panel = OverlayPanel(this, settings.symbol)
+        panel = OverlayPanel(this, settings.symbol) {
+            startActivity(Intent(this, IndicatorsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
         params = WindowManager.LayoutParams(
             dpi(PANEL_W), WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -172,7 +184,7 @@ class OverlayService : Service() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("overlay", "Sinal flutuante", NotificationManager.IMPORTANCE_LOW))
         val n = Notification.Builder(this, "overlay")
-            .setContentTitle("BTC Sinal 2.0 ativo")
+            .setContentTitle("BTC Signal 3.0 ativo")
             .setContentText("Segure o painel por 1,5 s para fechar")
             .setSmallIcon(android.R.drawable.ic_menu_compass).setOngoing(true).build()
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)

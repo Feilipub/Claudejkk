@@ -75,7 +75,7 @@ class StatsActivity : Activity() {
 
         body.addView(card(stroke = android.graphics.Color.parseColor("#78350F"), fill = android.graphics.Color.parseColor("#1C1408")).apply {
             addView(text("Backtest fora da amostra (jul–dez/2026)", 15f, android.graphics.Color.parseColor("#FBBF24"), Theme.MEDIUM))
-            addView(text("Configuração validada (consenso 85%, nota ≥ A): 1.557 operações, 36,5% de acerto, profit factor 0,82, −US$ 45.012 por 1 BTC. Com fechamento no alerta de saída: 25,8% de acerto, −US$ 23.651. Nenhuma configuração testada foi lucrativa depois do custo.", 13f, android.graphics.Color.parseColor("#FDE68A"), Theme.REGULAR).apply { maxLines = 8 }, lp(top = 6))
+            addView(text("Configuração validada 3.0 (86 indicadores, consenso ponderado 45%, concordância 80%, nota A+): 98 operações em 5 meses, 45,9% de acerto, profit factor 1,34, +US$ 16.595 por 1 BTC, drawdown máximo US$ 15.706. A mesma configuração perdeu US$ 21.579 em 2025. Com 36 indicadores: 342 operações, 44,4%, profit factor 1,12, +US$ 11.862. Em frequência de scalping (25 operações por dia) os 86 perderam US$ 36.657. Amostra pequena: resultado passado não garante resultado futuro.", 13f, android.graphics.Color.parseColor("#FDE68A"), Theme.REGULAR).apply { maxLines = 14 }, lp(top = 6))
         }, lp(top = 12))
     }
 

@@ -13,6 +13,8 @@ import android.widget.TextView
 import btc.engine.ConnStatus
 import btc.engine.Display
 import btc.engine.Output
+import btc.engine.Phase
+import btc.engine.SourceStatus
 import btc.overlay.ui.Theme.dp
 import btc.overlay.ui.Theme.dpi
 import java.text.DecimalFormat
@@ -20,10 +22,10 @@ import java.text.DecimalFormatSymbols
 import java.util.Locale
 
 /** What the floating panel displays. [out] is null until the first computation. */
-data class PanelState(val out: Output?, val conn: ConnStatus?, val secondsToClose: Int, val stale: Boolean)
+data class PanelState(val out: Output?, val conn: ConnStatus?, val secondsToClose: Int, val stale: Boolean, val sources: SourceStatus? = null)
 
 /** The floating glass card: state badge, price, quality chips, vote gauge, consensus, risk, countdown. */
-class OverlayPanel(ctx: Context, private val symbol: String) : LinearLayout(ctx) {
+class OverlayPanel(ctx: Context, private val symbol: String, private val onDetails: () -> Unit = {}) : LinearLayout(ctx) {
     private val card = GradientDrawable().apply { cornerRadius = ctx.dp(22f); setColor(Theme.SURFACE) }
     private val badge = SignalBadge(ctx)
     private val title = text(20f, Theme.TEXT, Theme.BOLD).apply { letterSpacing = 0.03f }
@@ -33,6 +35,10 @@ class OverlayPanel(ctx: Context, private val symbol: String) : LinearLayout(ctx)
     private val gauge = VoteGauge(ctx)
     private val raw = text(11.5f, Theme.TEXT, Theme.MEDIUM).apply { fontFeatureSettings = Theme.TNUM }
     private val weighted = text(11.5f, Theme.MUTED, Theme.REGULAR).apply { fontFeatureSettings = Theme.TNUM; gravity = Gravity.END }
+    private val countLine = text(11.5f, Theme.TEXT, Theme.MEDIUM).apply { fontFeatureSettings = Theme.TNUM }
+    private val detailsLink = text(11.5f, Theme.ACCENT, Theme.MEDIUM).apply { text = "ver os 86 ›"; gravity = Gravity.END; setPadding(context.dpi(8), context.dpi(4), 0, context.dpi(4)) }
+    private val qualityLine = text(11f, Theme.MUTED, Theme.REGULAR).apply { fontFeatureSettings = Theme.TNUM }
+    private val phaseLine = text(11.5f, Theme.ACCENT, Theme.BOLD).apply { letterSpacing = 0.02f; visibility = GONE }
     private val riskLabel = text(11.5f, Theme.MUTED, Theme.MEDIUM).apply { fontFeatureSettings = Theme.TNUM }
     private val riskBar = RiskBar(ctx)
     private val posLine = text(11f, Theme.MUTED, Theme.REGULAR).apply { fontFeatureSettings = Theme.TNUM; maxLines = 2 }
@@ -67,10 +73,18 @@ class OverlayPanel(ctx: Context, private val symbol: String) : LinearLayout(ctx)
             addView(riskLabel, LayoutParams(ctx.dpi(104), LayoutParams.WRAP_CONTENT))
             addView(riskBar, LayoutParams(0, ctx.dpi(5), 1f))
         }
+        val counts = LinearLayout(ctx).apply {
+            orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            addView(countLine, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)); addView(detailsLink)
+        }
+        detailsLink.setOnClickListener { onDetails() }
+        details.addView(phaseLine, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dpi(8) })
         details.addView(chips, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dpi(10) })
+        details.addView(counts, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dpi(8) })
         details.addView(FrameLayout(ctx).apply { addView(gauge, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ctx.dpi(8))) },
             LayoutParams(LayoutParams.MATCH_PARENT, ctx.dpi(12)).apply { topMargin = ctx.dpi(10) })
         details.addView(consensus, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dpi(6) })
+        details.addView(qualityLine, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dpi(4) })
         details.addView(risk, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dpi(6) })
         details.addView(posLine, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dpi(5) })
         details.addView(hint, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dpi(4) })
@@ -125,22 +139,32 @@ class OverlayPanel(ctx: Context, private val symbol: String) : LinearLayout(ctx)
         if (o == null) {
             setChip(gradeChip, "Nota –", Theme.MUTED); setChip(regimeChip, "Regime –", Theme.MUTED)
             raw.text = ""; weighted.text = ""; riskLabel.text = ""; riskBar.value = 0; posLine.text = ""
+            countLine.text = "86 indicadores"; qualityLine.text = ""; phaseLine.visibility = GONE
             hint.text = c?.note?.ifEmpty { null } ?: "Carregando histórico da Binance…"; return
         }
         setChip(gradeChip, "Nota ${o.grade.label}", when (o.grade) { btc.engine.Grade.A_PLUS, btc.engine.Grade.A -> Theme.BUY; btc.engine.Grade.B -> Theme.REVERSAL; else -> Theme.MUTED })
         setChip(regimeChip, o.regime.label, Theme.TEXT)
 
-        val votes = IntArray(o.tally.total) { i -> if (i < o.tally.buy) 1 else if (i < o.tally.buy + o.tally.sell) -1 else 0 }
-        gauge.set(votes, o.effectiveThreshold)
-        val lead = if (o.tally.buy >= o.tally.sell) o.tally.buyPct else o.tally.sellPct
-        val wLead = maxOf(o.weightedBuy, o.weightedSell)
-        raw.text = "▲${o.tally.buy} ▼${o.tally.sell} · bruto ${(lead * 100).toInt()}%"
-        weighted.text = "pond. ${(wLead * 100).toInt()}% / ${(o.effectiveThreshold * 100).toInt()}%"
+        val v = o.consensus
+        // gauge: agreement among the indicators that took a side; ticks at the minimum agreement
+        val votes = IntArray(v.buy + v.sell) { i -> if (i < v.buy) 1 else -1 }
+        gauge.set(votes, o.agreeMin)
+        countLine.text = "${v.total} indicadores · ▲${v.buy} ▼${v.sell} ●${v.neutral}" + if (v.unavailable > 0) " · ${v.unavailable} indisp." else ""
+        val buyLead = o.weightedBuy >= o.weightedSell
+        raw.text = "Concordância ${((if (buyLead) v.agreeBuy else v.agreeSell) * 100).toInt()}%"
+        weighted.text = "ponderado ${(maxOf(o.weightedBuy, o.weightedSell) * 100).toInt()}% / ${(o.effectiveThreshold * 100).toInt()}%"
+        qualityLine.text = "Qualidade ${v.quality} · estabilidade ${(v.stability * 100).toInt()}%" + if (v.conflicts.isNotEmpty()) " · ${v.conflicts.size} grupo(s) contra" else ""
+        if (o.phase == Phase.NENHUM || st.stale) phaseLine.visibility = GONE
+        else {
+            phaseLine.visibility = VISIBLE
+            phaseLine.text = "${o.phase.label} ${if (o.phaseDir > 0) "▲ compra" else "▼ venda"}"
+            phaseLine.setTextColor(when (o.phase) { Phase.EM_FORMACAO -> Theme.ACCENT; Phase.CONFIRMADO -> if (o.phaseDir > 0) Theme.BUY else Theme.SELL; else -> Theme.MUTED })
+        }
 
         val p = o.position
         if (p != null) {
             riskBar.value = o.risk
-            riskLabel.text = "Risco ${o.risk} · ${shortLevel(o.risk)}"
+            riskLabel.text = if (o.attention) "⚠ ATENÇÃO · ${o.risk}" else "Risco ${o.risk} · ${shortLevel(o.risk)}"
             riskLabel.setTextColor(Theme.riskColor(o.risk))
             val pnl = p.pnl(o.price, 0.0)
             posLine.text = String.format(Locale("pt", "BR"), "%s %s · %+.2f%% · %+,.0f US$/BTC simulado",
@@ -154,14 +178,15 @@ class OverlayPanel(ctx: Context, private val symbol: String) : LinearLayout(ctx)
             st.stale -> "Dados atrasados: sinais pausados"
             display == Display.SAIA -> "Motivo: " + o.riskReasons.take(3).joinToString(", ")
             display == Display.REVERSAO -> "Sinais: " + o.reversalReasons.take(3).joinToString(", ")
+            o.attention -> "Atenção: " + o.riskReasons.take(3).joinToString(", ")
             p == null && o.entryNotes.isNotEmpty() -> "Aguardando: " + o.entryNotes.take(2).joinToString(", ")
             else -> "Consenso ≠ probabilidade$hit"
         }
-        hint.setTextColor(if (display == Display.SAIA) Theme.EXIT else if (display == Display.REVERSAO) Theme.REVERSAL else Theme.MUTED)
+        hint.setTextColor(if (display == Display.SAIA) Theme.EXIT else if (display == Display.REVERSAO || o.attention) Theme.REVERSAL else Theme.MUTED)
     }
 
     /** Compact risk band names for the panel (full names: [ExitIntelligence.level]). */
-    private fun shortLevel(r: Int) = when { r >= 75 -> "sair"; r >= 60 -> "elevado"; r >= 40 -> "atenção"; else -> "normal" }
+    private fun shortLevel(r: Int) = when { r >= 75 -> "sair"; r >= 60 -> "elevado"; r >= 40 -> "moderado"; else -> "normal" }
 
     private fun animateTint(to: Int) {
         ValueAnimator.ofObject(ArgbEvaluator(), tint, to).apply {

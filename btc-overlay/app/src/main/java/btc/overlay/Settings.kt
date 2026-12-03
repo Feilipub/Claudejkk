@@ -10,8 +10,8 @@ class Settings(ctx: Context) {
     private val d = EngineConfig()
 
     var threshold: Double
-        get() = p.getFloat("threshold2", d.threshold.toFloat()).toDouble()
-        set(v) = p.edit().putFloat("threshold2", v.toFloat()).apply()
+        get() = p.getFloat("threshold3", d.threshold.toFloat()).toDouble()
+        set(v) = p.edit().putFloat("threshold3", v.toFloat()).apply()
 
     var minGrade: Grade
         get() = runCatching { Grade.valueOf(p.getString("minGrade", d.minGrade.name)!!) }.getOrDefault(d.minGrade)
@@ -35,10 +35,15 @@ class Settings(ctx: Context) {
         get() = p.getBoolean("sound", true)
         set(v) = p.edit().putBoolean("sound", v).apply()
 
+    /** Let the live-only sources (order book, open interest, liquidations, mark premium) vote. */
+    var useLiveOnly: Boolean
+        get() = p.getBoolean("useLiveOnly", d.useLiveOnly)
+        set(v) = p.edit().putBoolean("useLiveOnly", v).apply()
+
     val symbol: String get() = p.getString("symbol", "BTCUSDT")!!
 
-    fun engineConfig() = d.copy(threshold = threshold, minGrade = minGrade, exitEnabled = exitClosesPosition)
+    fun engineConfig() = d.copy(threshold = threshold, minGrade = minGrade, exitEnabled = exitClosesPosition, useLiveOnly = useLiveOnly)
 
     /** Rollback to the validated production values. */
-    fun resetToValidated() = p.edit().remove("threshold2").remove("minGrade").remove("exitCloses").remove("live").apply()
+    fun resetToValidated() = p.edit().remove("threshold3").remove("useLiveOnly").remove("minGrade").remove("exitCloses").remove("live").apply()
 }
