@@ -1,6 +1,14 @@
-# BTC Signal 3.0 — 86 indicadores, BTCUSDT, somente M1
+# BTC Signal 4.0 — robô com 15 especialistas, 86 indicadores, somente M1
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
+
+## O que há na versão 4.0
+
+- **15 especialistas** independentes (tendência, momentum, fluxo, liquidez, price action, reversão, volatilidade, volume, rompimento, microestrutura, BTC, ouro, risco com veto, saída, estrategista) e a tela **Trading War Room**.
+- **Robô** com três modos (Observador, Copiloto, Autônomo), proteção de capital obrigatória, parada de emergência e **paper trading** como ponto de partida.
+- **BTCUSDT** (Binance) e **XAUUSD** (cotação lida da tela da corretora).
+- **Leitura de tela** do MetaTrader 4/5 com acessibilidade restrita e OCR no aparelho.
+- Resultado medido, limites e o que não foi verificado: `docs/robot-4.0.md` e `docs/council-backtest-report.md`. Resumo honesto: como scalper o conselho perde depois do custo; a configuração escolhida opera ~1,8 vez por dia com fator de lucro 1,14 fora da amostra; a execução pela tela nunca foi testada em aparelho e fica limitada ao modo Copiloto.
 
 ## O que há na versão 3.0
 

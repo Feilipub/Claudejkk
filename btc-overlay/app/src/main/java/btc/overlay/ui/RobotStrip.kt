@@ -21,7 +21,7 @@ import java.util.Locale
 class RobotStrip(ctx: Context, private val on: Listener) : LinearLayout(ctx) {
     interface Listener { fun startPause(); fun auto(); fun approve(); fun close(); fun emergency(); fun warRoom() }
 
-    private val state = line(12.5f, Theme.TEXT, true)
+    private val state = line(12.5f, Theme.TEXT, true).apply { maxLines = 2 }
     private val council = line(11.5f, Theme.TEXT, false)
     private val plan = line(11f, Theme.MUTED, false).apply { maxLines = 2 }
     private val status = line(11f, Theme.MUTED, false).apply { maxLines = 2 }
