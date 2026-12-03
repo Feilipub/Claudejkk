@@ -105,10 +105,10 @@ class OracleMind(private val cost: Double, private val unit: String, /** The lab
         val atr = op?.atr ?: rooms?.atr ?: Double.NaN
         if (!atr.isNaN() && atr > 0 && atr < 2 * cost) wis += "O candle médio vale ${money(atr)} e o custo é ${money(cost)}. Movimento curto demais para pagar a operação."
         if (rooms != null && !rooms.efficiency.isNaN() && rooms.efficiency >= 0.45 && look != 0 && rooms.changePct * look > 0 && op == null)
-            wis += "O preço já andou ${String.format(br, "%.2f", abs(rooms.changePct))}% quase sem recuo. Quem entra agora entra atrasado."
+            wis += "O preço já andou ${String.format(br, "%.2f", abs(rooms.changePct))}% nos últimos 20 candles, quase todo para o mesmo lado. Entrar depois do esticão não foi medido."
         wis += wisdom.notes(look, now, rooms?.dir ?: 0)
         if (roomOp != null && look != 0 && roomOp.dir == -look) wis += "As salas estão em operação de ${side(roomOp.dir)}, contra ${if (op != null) "a minha" else "o que eu leio"}. Atenção dobrada."
-        if (measured) ScalpStats.oracleLevels[v.level.name]?.let { wis += "Minha conta medida neste nível: ${money(it[3])} por $unit, por operação, depois do custo. Eu aviso, não garanto." }
+        if (measured) ScalpStats.oracleLevels[v.level.name]?.let { wis += "Minha conta medida neste nível (teste, candles fechados): ${money(it[3])} por $unit, por operação, depois do custo. Eu aviso, não garanto." }
         // ---- what to say now ----
         val exit = said.firstOrNull { it.command == OracleCommand.SAIA }; val entry = said.firstOrNull { it.command == OracleCommand.COMPRA || it.command == OracleCommand.VENDA }?.takeIf { op != null }
         val warn = said.firstOrNull { it.command == OracleCommand.ATENCAO }

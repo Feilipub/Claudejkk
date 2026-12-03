@@ -59,7 +59,7 @@ class MainActivity : Activity() {
         addView(segmented(syms, syms.indexOf(prefs.symbol).coerceAtLeast(0)) { prefs.symbol = syms[it]; notifyService() }, lp(top = 10))
         addView(button(if (LiveState.running) "Reiniciar central" else "Iniciar central", Theme.BUY, Color.parseColor("#052E16"), filled = true) { start() }, lp(top = 12, h = 50))
         addView(button("Parar", Theme.STROKE, Theme.TEXT, filled = false) { prefs.runFlag = false; WatchdogReceiver.cancel(this@MainActivity); stopService(Intent(this@MainActivity, OverlayService::class.java)); LiveState.running = false; build() }, lp(top = 10, h = 46))
-        addView(text("Medido em dados reais: todas as estratégias deste aplicativo perdem depois do spread. Os sinais são informação, não garantia.", 12f, Color.parseColor("#FBBF24"), Theme.MEDIUM), lp(top = 12))
+        addView(text("Medido em dados reais: nenhuma estratégia deste aplicativo mostrou vantagem depois do custo; os poucos resultados positivos são de amostra pequena ou da alta do mercado. Os sinais são informação, não garantia.", 12f, Color.parseColor("#FBBF24"), Theme.MEDIUM), lp(top = 12))
         addView(text("Fica por cima do MetaTrader: COMPRA, VENDA ou AGUARDAR, o alerta SAIA DA OPERAÇÃO, as salas e o Oráculo. BTCUSDT usa preço e fluxo reais da Binance. XAUUSD usa o preço da sua corretora lido da tela do MetaTrader (leitura de tela ligada e cerca de 90 minutos de coleta antes do primeiro sinal).", 12f, Theme.MUTED, Theme.REGULAR), lp(top = 8))
         // the phone may stop the panel to save battery: the user is shown where to change that, and changes it himself
         addView(button("Bateria: impedir que o sistema pare o painel", Theme.STROKE, Theme.TEXT, filled = false) {

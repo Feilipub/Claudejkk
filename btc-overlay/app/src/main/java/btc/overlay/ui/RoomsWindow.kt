@@ -56,6 +56,8 @@ class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
             big.put((if (held.dir > 0) "COMPRA" else "VENDA") + " · DADOS ATRASADOS\nfaltam " + left / 60 + ":" + String.format(Locale.US, "%02d", left % 60) + " · gerencie pela corretora" +
                 (if (held.target.isNaN()) "" else String.format(Locale("pt", "BR"), "\nALVO %,.0f · STOP %,.0f", held.target, held.stop)))
             band(Theme.ACCENT); bar.color = Theme.ACCENT; bar.frac = (held.end - now).toFloat() / (held.minutes * 60_000f); bar.invalidate(); votes.put("sem leitura das salas"); fast = true; return }
+        val shut = l?.last
+        if (l != null && (v == null || late) && shut != null && shut.kind == RoomAlertKind.FECHE && now - shut.time < 12_000) { big.put("FECHE A OPERAÇÃO\n" + shut.why); band(if ((now / 400) % 2 == 0L) Theme.ACCENT else Color.parseColor("#7C2D12")); fast = true; return }          // a FECHE without data is still shown
         if (l == null || v == null || late) { fast = false; big.put("AGUARDANDO DADOS"); band(Theme.STROKE); votes.put("carregando o histórico de M1…"); stat.put(""); team.put(""); story.put(""); bar.frac = -1f; bar.invalidate(); frame.setStroke(context.dpi(1), Theme.STROKE); return }
         val op = l.op; val last = l.last
         when {
@@ -80,6 +82,6 @@ class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
         story.put(t?.story ?: "")
         votes.put(v.rooms.joinToString("  ") { it.name + " " + it.buy + "×" + it.sell + (if (it.dir > 0) " ▲" else if (it.dir < 0) " ▼" else " ·") })
         val p = op?.plan ?: v.plan
-        stat.put(if (p == null) "compra × venda em cada sala de 50" else String.format(Locale("pt", "BR"), "histórico: %.0f%% de acerto, US$ %+.2f por operação a 1 BTC (%d casos) · níveis sem spread", p.win * 100, p.exp, p.n))
+        stat.put(if (p == null) "compra × venda em cada sala de 50" else String.format(Locale("pt", "BR"), "só pelo tempo, sem alvo/stop: %.0f%% no lucro depois do custo, US$ %+.2f por operação a 1 BTC (%d casos, teste) · com alvo/stop o conjunto deu 38%% e US$ -4,10", p.win * 100, p.exp, p.n))
     }
 }

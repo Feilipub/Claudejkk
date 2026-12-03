@@ -22,7 +22,7 @@ Entrada no candle em que as salas tomam um lado; saída depois de 1, 2 ou 5 cand
 
 ## 2. A máquina de alertas no período de teste
 
-Mesma regra do aplicativo: um alerta de entrada por mudança de lado, FECHE A OPERAÇÃO no fim do tempo ou quando as salas viram para o lado oposto.
+Mesma regra do aplicativo: um alerta de entrada por mudança de lado; FECHE A OPERAÇÃO no stop, no alvo ou no fim do tempo.
 
 | Grupo | Operações | Por dia | Acerto líquido | Profit factor | Expectativa | Expectativa antes do custo |
 |---|---|---|---|---|---|---|

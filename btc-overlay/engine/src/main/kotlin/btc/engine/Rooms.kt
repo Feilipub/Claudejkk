@@ -236,11 +236,13 @@ class RoomsDesk(private val holdMs: Long = 3000, /** The opposite side must stan
     var restored = false; private set
 
     /** [high] and [low] are the extremes since the last call (the lab passes the candle's; live they are the price itself). */
-    fun update(v: RoomsView?, price: Double, now: Long, high: Double = price, low: Double = price): List<RoomAlert> {
+    fun update(v: RoomsView?, price: Double, now: Long, high: Double = price, low: Double = price, blind: Boolean = true): List<RoomAlert> {
         if (v == null) {                                    // no reading (feed late or down): the clock still runs, so the time exit is never lost
             val c = op ?: return emptyList(); if (now < c.end) return emptyList()
-            trades += RoomTrade(c.dir, c.entry, price, c.start, now, c.minutes, "TEMPO", c.atr); op = null
-            return listOf(RoomAlert(now, RoomAlertKind.FECHE, c.dir, c.minutes, "FECHE A OPERAÇÃO", "tempo encerrado · SEM DADOS: confira o preço na corretora"))
+            trades += RoomTrade(c.dir, c.entry, price, c.start, now, c.minutes, "TEMPO", c.atr); op = null; val was = restored; restored = false
+            // [blind] only chooses the words: the clock closed it with the feed alive (false) or without data (true)
+            return listOf(RoomAlert(now, RoomAlertKind.FECHE, c.dir, c.minutes, "FECHE A OPERAÇÃO", if (was) "tempo encerrado com o aplicativo fechado · resultado desconhecido: confira na corretora"
+                else if (blind) "tempo encerrado · SEM DADOS: confira o preço na corretora" else "tempo do scalp de ${c.minutes} min encerrado"))
         }
         if (v.dir != seenDir) { seenDir = v.dir; seenSince = now }
         val steady = now - seenSince >= holdMs

@@ -44,7 +44,7 @@ class AlertEngine(var prefs: AlertPrefs = AlertPrefs()) {
         fun fire(t: AlertType, text: String, sub: String = "") {
             if (t !in prefs.enabled || s.symbol !in prefs.symbols) return
             val key = s.symbol + t.name + sub; val last = lastFired[key]
-            if (last != null && s.time - last < prefs.repeatMs) return
+            if (t != AlertType.SAIDA && last != null && s.time - last < prefs.repeatMs) return          // a second exit inside a minute is a new exit: the edge that fires it already de-duplicates
             lastFired[key] = s.time; out += Alert(t, s.symbol, s.time, text)
         }
         val top = s.quality == Quality.A_PLUS || s.quality == Quality.A

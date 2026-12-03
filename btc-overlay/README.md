@@ -1,6 +1,34 @@
-# FRC Trader · BTC Signal 6.1 — central de scalping M1 com painéis flutuantes, 50 especialistas, 3 salas de operação e Oráculo de uma só voz
+# FRC Trader · BTC Signal 6.3 — central de scalping M1 com painéis flutuantes, 50 especialistas, 3 salas de operação e Oráculo de uma só voz
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
+
+## 6.3.0 — Ciclo 3: correções da 6.2 e números conferidos
+
+Dois auditores (agentes de revisão que leram o código; nada foi rodado em aparelho) revisaram a 6.2.
+
+**Falhas da 6.2 corrigidas**
+- A vibração de uma ENTRADA logo depois de um FECHE (ou de um SAIA do Oráculo) era engolida: agora é tocada quando a vibração da saída termina.
+- A saída normal por tempo aparecia como "SEM DADOS" mesmo com dados chegando: o texto agora só diz isso quando o feed está parado.
+- A faixa das salas mostrava "AGUARDANDO DADOS" em vez do FECHE quando o fechamento vinha do relógio.
+- Depois de reiniciar com uma operação já vencida, a operação seguinte podia receber um STOP/ALVO falso: corrigido.
+
+**Saída**
+- Feed parado com operação aberta: um aviso com vibração ("DADOS ATRASADOS com operação aberta: gerencie pela corretora").
+- Um segundo SAIA DA OPERAÇÃO dentro de 1 minuto não é mais descartado.
+- Leitura do candle e do "fechado" feita num só passo; chamadas REST com limite de tempo, para não travar a reconexão.
+- O ouro não apaga mais as máximas/mínimas guardadas do BTC.
+
+**Números na tela**
+- Scalp do BTC na tela Criptomoedas: citava −US$ 4 (outra estratégia); o medido para a virada da equipe é de −US$ 5,0 a −US$ 5,6 por operação a 1 BTC. Alvo e stop daquela tela não foram medidos, e isso agora está escrito.
+- Swing: o candle em formação que toca o stop ou o alvo encerra o plano, como no laboratório; "até o alvo" é medido do preço, não da entrada antiga; planos de até 60 candles cabem na janela (264 candles).
+- Linha "Medido": M1/H1/H4/D1 por extenso, parcelas "saíram no alvo / no stop" sem ambiguidade, e os dois custos (US$ 6,40 por BTC × 0,20%) identificados.
+- Faixa das salas: a estatística é rotulada como "só pelo tempo, sem alvo/stop", ao lado do resultado real com alvo/stop (38%, −US$ 4,10).
+- Salas: 36% → 38% (número da variante em uso). Tela inicial: "nenhuma estratégia mostrou vantagem depois do custo" no lugar de "todas perdem".
+- Oráculo: a frase "quem entra agora entra atrasado" virou "entrar depois do esticão não foi medido".
+
+**Não feito:** medir a equipe com alvo/stop de 2/1 ATR no M1 e publicar negócios no primeiro segundo do minuto (ambos mudam o momento em que as regras são avaliadas: pedem laboratório). O Oráculo ainda não é avisado por conta própria quando o feed morre.
+
+**Não verificado:** nada foi executado em aparelho.
 
 ## 6.2.0 — Ciclo 2: primeiro minuto, velocidade da saída e tela Criptomoedas
 

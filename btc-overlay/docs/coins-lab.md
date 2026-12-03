@@ -90,10 +90,10 @@ Quatro testes simples, líquidos do custo: (1) compra e venda separadas; (2) pri
 | LTCUSDT | 125 | +0.65% | 125 | -0.46% | +2.48% | -1.27% | 6.7 | +0.74% | 530% |
 | DOGEUSDT | 86 | +2.73% | 87 | +0.70% | +2.69% | +0.62% | 7.8 | +3.04% | 96% |
 
-Leitura: o D1 positivo NÃO é vantagem do sinal. Em quase todas as moedas as compras renderam menos do que simplesmente ficar comprado pelos mesmos dias; as vendas ficam perto de zero ou negativas; na segunda metade do período o resultado some ou vira perda em cinco das oito moedas; e as 5% melhores operações respondem por mais do que o ganho inteiro (o resto, somado, perde). O que apareceu foi a alta do mercado, não acerto da equipe.
+Leitura: o D1 positivo não prova vantagem do sinal. Confira na tabela: na maioria das moedas as compras renderam igual ou menos do que simplesmente ficar comprado pelos mesmos dias (essa coluna é bruta, sem custo; as médias do sinal já descontam o custo); a segunda metade do período fica negativa em parte das moedas; e poucas operações grandes respondem por quase todo o ganho. Há vendas positivas em algumas moedas, com poucas operações.
 
 ## Como ler
 
 "Média bruta" é o que o sinal entregou antes de qualquer custo: se ela for menor que o custo da sua corretora, o sinal perde. Poucas operações (menos de ~100) não provam nada: o D1 tem poucas e o resultado delas é ruído. Nada aqui é previsão.
 
-O D1 saiu positivo nas oito moedas, com acerto baixo (20% a 34%). A seção "O D1 positivo é real?" mostra que esse ganho veio da alta do mercado e de poucas operações grandes, não do sinal.
+O D1 saiu positivo nas oito moedas, com acerto baixo (20% a 34%). A seção "O D1 positivo é real?" mostra que esse ganho não se separa da alta do mercado e de poucas operações grandes.

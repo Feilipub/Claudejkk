@@ -118,10 +118,17 @@ class OverlayService : Service() {
     private var lastAlert = ""; private var lastAlertAt = 0L
     private var lastRobotState: RobotState? = null
     /** Once a second: with the feed silent no update arrives, so the rooms' clock is run from here and the time exit is still announced. */
-    private fun silentClock() { val o = roomsDesk.op ?: return; val now = System.currentTimeMillis(); if (feed?.isStale() != true && now < o.end) return          // a flat tape publishes nothing: the time exit does not wait for the next price change
-        val ra = roomsDesk.update(null, btc?.signal?.price ?: o.entry, now); if (ra.isEmpty()) return
-        lastRoomAlert = ra.last(); ra.forEachIndexed { k, a -> main.post { deliverRoom(a, k * 1320L) } }
-        LiveState.rooms["BTCUSDT"] = RoomsLive(null, roomsDesk.op, lastRoomAlert, null); main.post(::render); val sv = roomsDesk.save(); savedRoom = sv; prefs.roomOp = sv }
+    private fun silentClock() { val now = System.currentTimeMillis(); val dead = feed?.isStale() == true
+        // the feed went silent with an operation open: one buzz, because nothing else will speak until data returns
+        if (!dead) staleWarned = false else if (!staleWarned && (roomsDesk.op != null || btcOracle.op != null)) { staleWarned = true
+            main.post { lastAlert = "DADOS ATRASADOS com operação aberta: gerencie pela corretora"; lastAlertAt = System.currentTimeMillis(); log.event("STALE_WITH_OP", lastAlertAt, "")
+                if (prefs.alertBtc) buzz(3, 450) { if (prefs.vibrate) runCatching { getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createOneShot(400, prefs.vibrateStrength.coerceIn(1, 255))) }
+                    if (prefs.sound) runCatching { tone?.startTone(ToneGenerator.TONE_SUP_ERROR, 300) } }; renderSoon() } }
+        val o = roomsDesk.op ?: return; if (!dead && now < o.end) return          // a flat tape publishes nothing: the time exit does not wait for the next price change
+        val ra = roomsDesk.update(null, btc?.signal?.price ?: o.entry, now, blind = dead); if (ra.isEmpty()) return
+        lastRoomAlert = ra.last(); ra.forEach { a -> main.post { deliverRoom(a) } }; val prev = LiveState.rooms["BTCUSDT"]
+        LiveState.rooms["BTCUSDT"] = RoomsLive(prev?.view, roomsDesk.op, lastRoomAlert, prev?.team); main.post(::render); val sv = roomsDesk.save(); savedRoom = sv; prefs.roomOp = sv }
+    private var staleWarned = false
     private val tick = object : Runnable { override fun run() { runCatching { runner?.tick(); goldTick() }; runCatching { silentClock() }; workerH.postDelayed(this, 1000) } }
     private val clock = object : Runnable { override fun run() { render(); main.postDelayed(this, 1000) } }
 
@@ -206,17 +213,16 @@ class OverlayService : Service() {
     }
 
     /** An instruction of the rooms reaches the user: its own vibration and tone, so it is recognised without looking. */
-    private fun deliverRoom(a: RoomAlert, buzzDelay: Long = 0) {
+    private fun deliverRoom(a: RoomAlert) {
         log.event("ROOMS_" + a.kind.name, a.time, (a.text + " | " + a.why).replace(',', ' '))
         if (!prefs.alertBtc) return
         lastAlert = "Salas: " + a.text; lastAlertAt = a.time
         val close = a.kind == RoomAlertKind.FECHE
-        val sound = { buzz(if (close) 4 else 2, if (close) 1150 else 600) {
+        buzz(if (close) 4 else 2, if (close) 1150 else 600) {
         if (prefs.vibrate) { val on = prefs.vibrateStrength.coerceIn(1, 255)
             val t = if (close) longArrayOf(0, 300, 120, 300, 120, 300) else LongArray(1 + 2 * a.minutes.coerceAtMost(3)) { if (it == 0) 0 else if (it % 2 == 1) 110 else 80 }
             runCatching { getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createWaveform(t, IntArray(t.size) { if (it % 2 == 1) on else 0 }, -1)) } }
-        if (prefs.sound) runCatching { tone?.startTone(if (close) ToneGenerator.TONE_PROP_NACK else if (a.dir > 0) ToneGenerator.TONE_PROP_BEEP else ToneGenerator.TONE_PROP_BEEP2, if (close) 450 else 220) } } }
-        if (buzzDelay > 0) main.postDelayed({ sound() }, buzzDelay) else sound()
+        if (prefs.sound) runCatching { tone?.startTone(if (close) ToneGenerator.TONE_PROP_NACK else if (a.dir > 0) ToneGenerator.TONE_PROP_BEEP else ToneGenerator.TONE_PROP_BEEP2, if (close) 450 else 220) } }
         renderSoon()
     }
 
@@ -293,12 +299,12 @@ class OverlayService : Service() {
         val rv = roomViews[sym]
         if (sym == "BTCUSDT") {
             val ra = roomsDesk.update(if (stale || !connected) null else rv, g.price, now, maxOf(g.price, ex?.first ?: g.price), minOf(g.price, ex?.second ?: g.price))      // without data only the clock runs: the time exit is still announced
-            if (ra.isNotEmpty()) { lastRoomAlert = ra.last(); ra.forEachIndexed { k, a -> main.post { deliverRoom(a, k * 1320L) } }       // both texts at once; only the entry's buzz waits for the FECHE buzz to end
+            if (ra.isNotEmpty()) { lastRoomAlert = ra.last(); ra.forEach { a -> main.post { deliverRoom(a) } }       // both texts at once; the gate replays the entry's buzz when the FECHE buzz ends
                 roomsDesk.op?.let { o -> workerH.postDelayed({ runCatching { silentClock() } }, (o.end - now + 20).coerceAtLeast(20)) } }          // the time exit is checked at the very second it is due
             LiveState.rooms[sym] = RoomsLive(rv, roomsDesk.op, lastRoomAlert, rv?.team(pn?.buyers?.size ?: 0, pn?.sellers?.size ?: 0))
             val sv = roomsDesk.save(); if (sv != savedRoom) { savedRoom = sv; prefs.roomOp = sv }          // written at once (commit): a FECHE is not repeated after a kill
         } else LiveState.rooms[sym] = RoomsLive(rv, null, null, rv?.team(pn?.buyers?.size ?: 0, pn?.sellers?.size ?: 0))
-        if ((!(stale || !connected) && up.panel != null && up.features != null) || (sym == "BTCUSDT" && roomsDesk.op == null && od.op == null)) { carryHigh = Double.NaN; carryLow = Double.NaN }
+        if (sym == "BTCUSDT" && ((!(stale || !connected) && up.panel != null && up.features != null) || (roomsDesk.op == null && od.op == null))) { carryHigh = Double.NaN; carryLow = Double.NaN }          // gold never clears what BTC carries
         runCatching { mindViews[sym] = (if (sym == "XAUUSD") goldMind else btcMind).update(ov, roomViews[sym], if (sym == "BTCUSDT") roomsDesk.op else null, g.pos?.dir ?: g.early, said, od.wisdom, now) }.onFailure { log.event("MIND_ERROR", now, it.toString().replace(',', ' ')) }          // the voice must never take the signals down with it
         // spoken: only a sentence written in this very update, in its short form; an entry or exit cuts whatever was being said
         if (audible && prefs.sound && sym == prefs.symbol && prefs.oracleVoice && ttsOk) mindViews[sym]?.talk?.firstOrNull { it.time == now && it.spoken.isNotEmpty() }?.let { l ->
@@ -316,11 +322,16 @@ class OverlayService : Service() {
 
     /** Several windows can speak in the same instant and the phone only plays the last buzz: the most urgent one wins, duplicates are dropped. */
     private var buzzUntil = 0L; private var buzzPri = 0
-    /** Plays [play] unless something at least as urgent is still sounding. An exit (priority 3) is never dropped: it is played right after. Main thread. */
-    private fun buzz(pri: Int, durMs: Long, play: () -> Unit) { val now = System.currentTimeMillis()
-        // 4 = hard exit, 3 = soft exit warning. An exit never queues behind another exit: it plays at once and replaces what is sounding.
-        if (now < buzzUntil) { if (pri < buzzPri) return; if (pri == buzzPri && (pri < 3 || now - buzzAt < 300)) return }          // same exit twice within 0.3 s: one buzz
-        buzzUntil = now + durMs + 150; buzzPri = pri; buzzAt = now; play() }
+    /**
+     * Plays [play] unless something more urgent is still sounding. 4 = hard exit, 3 = exit warning, 2 = entry, 1 = the rest.
+     * An exit never queues behind another exit: it plays at once and replaces what is sounding (the same level twice within 0.3 s is one buzz).
+     * A warning under a hard exit is dropped. An entry under any exit is not lost: it is replayed when the exit ends. Main thread.
+     */
+    private fun buzz(pri: Int, durMs: Long, tries: Int = 0, play: () -> Unit) { val now = System.currentTimeMillis()
+        if (now < buzzUntil) {
+            if (pri < buzzPri) { if (pri == 2 && buzzPri >= 3 && tries < 3) main.postDelayed({ buzz(pri, durMs, tries + 1, play) }, buzzUntil - now + 20); return }
+            if (pri == buzzPri && (pri < 3 || now - buzzAt < 300)) return }
+        buzzUntil = now + durMs + 150; buzzPri = pri; buzzAt = now; runCatching(play) }
     private var buzzAt = 0L
     /** One redraw for any number of alerts delivered in the same instant. Main thread. */
     private var renderPending = false

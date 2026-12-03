@@ -62,6 +62,8 @@ class CandleBook(private val max: Int = 400) {
     fun drainExtremes(): Pair<Double, Double>? = synchronized(bars) { if (exHigh.isNaN()) null else (exHigh to exLow).also { exHigh = Double.NaN; exLow = Double.NaN } }
 
     fun snapshot(): List<Candle> = synchronized(bars) { ArrayList(bars) }
+    /** The candles and whether the last one is final, read together: a close arriving in between cannot mislabel a forming candle as closed. */
+    fun snapshotFinal(): Pair<List<Candle>, Boolean> = synchronized(bars) { ArrayList(bars) to lastFinal }
 
     private fun trim() { while (bars.size > max) bars.removeAt(0) }
 

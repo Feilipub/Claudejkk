@@ -21,8 +21,7 @@ class TradeLog(ctx: Context) {
     @Synchronized fun event(type: String, time: Long, info: String = "") = append("E,$type,$time,${info.replace(',', ' ')}")
 
     // one background thread writes the file: an alert never waits for the disk before it vibrates
-    private val io = java.util.concurrent.Executors.newSingleThreadExecutor()
-    private fun append(line: String) { runCatching { io.execute { synchronized(file) { runCatching {
+    private fun append(line: String) { runCatching { io.execute { synchronized(lock) { runCatching {
         file.appendText(line + "\n")
         if (file.length() > 2_000_000) {                     // cut by size, so the cut always ends under the limit
             val b = file.readBytes(); var k = b.size - 1_000_000; while (k < b.size && b[k] != '\n'.code.toByte()) k++
@@ -32,7 +31,7 @@ class TradeLog(ctx: Context) {
     @Synchronized fun read(since: Long): Pair<List<Trade>, List<Event>> {
         if (!file.exists()) return emptyList<Trade>() to emptyList()
         val trades = ArrayList<Trade>(); val events = ArrayList<Event>()
-        for (l in synchronized(file) { file.readLines() }) {
+        for (l in synchronized(lock) { file.readLines() }) {
             val f = l.split(',')
             try {
                 if (f[0] == "T" && f[2].toLong() >= since) trades += Trade(f[3].toInt(), f[1].toLong(), f[2].toLong(), f[4].toDouble(), f[5].toDouble(),
@@ -43,5 +42,6 @@ class TradeLog(ctx: Context) {
         return trades to events
     }
 
-    fun clear() { synchronized(file) { file.delete() } }
+    fun clear() { synchronized(lock) { file.delete() } }
+    private companion object { val lock = Any(); val io: java.util.concurrent.ExecutorService = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "tradelog").apply { isDaemon = true } } }
 }

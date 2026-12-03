@@ -45,6 +45,8 @@ class BinanceFeed(
     private val client = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS).readTimeout(0, TimeUnit.SECONDS)
         .pingInterval(15, TimeUnit.SECONDS).build()
+    // REST calls have their own time limits: a hung response must not block the watchdog, the reconnect or the flush
+    private val rest = client.newBuilder().readTimeout(5, TimeUnit.SECONDS).callTimeout(8, TimeUnit.SECONDS).build()
     private val exec: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
     private val flushPending = java.util.concurrent.atomic.AtomicBoolean(false)
     val book = CandleBook()
@@ -98,7 +100,7 @@ class BinanceFeed(
     private fun get(path: String, hosts: List<String> = restHosts): String? {
         for (host in hosts) {
             try {
-                client.newCall(Request.Builder().url(host + path).build()).execute().use { r ->
+                rest.newCall(Request.Builder().url(host + path).build()).execute().use { r ->
                     if (r.isSuccessful) return r.body!!.string()
                 }
             } catch (_: Exception) { }
@@ -205,9 +207,9 @@ class BinanceFeed(
         }
     }
 
-    private fun publish() {
-        val snap = book.snapshot()
-        if (snap.size >= MIN_BARS) onUpdate(micro.attach(snap), book.lastIsFinal)
+    @Synchronized private fun publish() {          // the socket thread and the trailing flush both publish: one at a time, in order
+        val (snap, fin) = book.snapshotFinal()
+        if (snap.size >= MIN_BARS) onUpdate(micro.attach(snap), fin)
     }
 
     private fun checkStale() {

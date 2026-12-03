@@ -72,7 +72,7 @@ class CryptoActivity : Activity() {
             addView(scalp.card, lp(top = 14)); addView(swing.card, lp(top = 14))
             addView(card(stroke = Color.parseColor("#78350F"), fill = Color.parseColor("#1C1408")).apply {
                 addView(text("Leia antes de usar", 15f, Color.parseColor("#FBBF24"), Theme.MEDIUM))
-                addView(text("• O preço é o da Binance: confira os níveis no gráfico da sua corretora.\n• Medido: scalp M1, swing H1 e H4 perdem depois do custo em todas as moedas; o D1 positivo veio da alta do mercado, não do sinal.\n• Níveis e lados são leitura do que já aconteceu, não previsão. Nenhuma ordem é enviada.", 13f, Theme.MUTED, Theme.REGULAR).apply { setLineSpacing(dpi(3).toFloat(), 1f) }, lp(top = 4))
+                addView(text("• O preço é o da Binance: confira os níveis no gráfico da sua corretora.\n• Medido: scalp M1, swing H1 e H4 perdem depois do custo em todas as moedas; o D1 positivo não prova vantagem do sinal.\n• Níveis e lados são leitura do que já aconteceu, não previsão. Nenhuma ordem é enviada.\n• O scalp do BTC usa custo de US$ 6,40 por BTC; as outras medições supõem 0,20% de taxa: não compare uma com a outra.", 13f, Theme.MUTED, Theme.REGULAR).apply { setLineSpacing(dpi(3).toFloat(), 1f) }, lp(top = 4))
             }, lp(top = 14))
         }
         setContentView(ScrollView(this).apply { setBackgroundColor(Theme.BG); addView(col) })
@@ -101,19 +101,19 @@ class CryptoActivity : Activity() {
     /** All candles of the pair including the forming one, or null without connection. */
     private fun candles(sym: String, interval: String): List<btc.engine.Candle>? {
         val key = "$sym/$interval"; val old = hist[key]
-        if (old != null && old.size >= 150) { val tail = get(sym, interval, 3) ?: return null
-            if (tail.first().openTime <= old.last().openTime) { val m = (old.filter { it.openTime < tail.first().openTime } + tail).takeLast(200); hist[key] = m; return m } }
-        val full = get(sym, interval, 200) ?: return null; hist[key] = full; return full
+        if (old != null && old.size >= 200) { val tail = get(sym, interval, 3) ?: return null
+            if (tail.first().openTime <= old.last().openTime) { val m = (old.filter { it.openTime < tail.first().openTime } + tail).takeLast(264); hist[key] = m; return m } }
+        val full = get(sym, interval, 264) ?: return null; hist[key] = full; return full          // 264 = 140 of reading window + 60 of plan + margin: a 60-candle-old turn is still found
     }
 
     /** One swing timeframe: the lab-faithful state (computed once per closed candle) and the live price. */
-    private class Swing(val st: Crypto.SwingState?, val live: Double, val closeAt: Long, val key: Long)
+    private class Swing(val st: Crypto.SwingState?, val live: Double, val hi: Double, val lo: Double, val closeAt: Long, val key: Long)
     private val swingMemo = java.util.concurrent.ConcurrentHashMap<String, Swing>()
     private fun loadSwing(sym: String, interval: String): Swing? {
         val cs = candles(sym, interval) ?: return null; if (cs.size < 2) return null
         val closed = cs.dropLast(1); val k = closed.last().openTime; val old = swingMemo["$sym/$interval"]
         val st = if (old != null && old.key == k) old.st else runCatching { Crypto.swingState(closed) }.getOrNull()          // swing reads closed candles only, like the lab
-        return Swing(st, cs.last().close, cs.last().openTime, k).also { swingMemo["$sym/$interval"] = it }
+        return Swing(st, cs.last().close, cs.last().high, cs.last().low, cs.last().openTime, k).also { swingMemo["$sym/$interval"] = it }
     }
 
     private fun fetch(sw: Boolean) {
@@ -130,10 +130,12 @@ class CryptoActivity : Activity() {
     private fun pct(a: Double, b: Double) = String.format(br, "%+.2f%%", (a - b) / b * 100)
 
     /** What the lab measured for this coin and timeframe, in one short honest line. */
-    private fun measured(iv: String): String { val sym = Crypto.coins[coin].first; val m = btc.engine.CoinStats.table["$sym/$iv"] ?: return "Medição: não há para $sym em $iv."
-        return String.format(br, "Medido em %s: %.0f operações, %.0f%% no lucro, média líquida %+.2f%% (custo suposto de %.2f%%)", iv.uppercase(), m[0], m[1] * 100, m[3], btc.engine.CoinStats.costPct) +
-            (if (iv == "1m") "." else String.format(br, " · alvo em %.0f%%, stop em %.0f%%, o resto saiu na virada ou em %d candles.", m[4] * 100, m[5] * 100, Crypto.MAX_HOLD)) +
-            (if (m[0] < 100) " Poucas operações: ruído." else if (iv == "1d") " No D1 o ganho veio da alta do mercado, não do sinal." else "") }
+    private fun measured(iv: String): String { val sym = Crypto.coins[coin].first; val name = mapOf("1m" to "M1", "1h" to "H1", "4h" to "H4", "1d" to "D1")[iv] ?: iv
+        val m = btc.engine.CoinStats.table["$sym/$iv"] ?: return "Medição: não há para $sym em $name."
+        return String.format(br, "Medido em %s: %.0f operações, %.0f%% no lucro, média líquida %+.2f%% por operação (custo suposto de %.2f%%)", name, m[0], m[1] * 100, m[3], btc.engine.CoinStats.costPct) +
+            (if (iv == "1m") " · segurando 2 candles, sem alvo nem stop, amostra de poucas semanas. O alvo e o stop acima não foram medidos."
+             else String.format(br, " · %.0f%% das operações saíram no alvo, %.0f%% no stop, o resto na virada ou em %d candles.", m[4] * 100, m[5] * 100, Crypto.MAX_HOLD)) +
+            (if (m[0] < 100) " Poucas operações: ruído." else "") + (if (iv == "1d") " No D1 o saldo positivo não prova vantagem do sinal: ficar comprado pelos mesmos dias rendeu igual ou mais na maioria das moedas." else "") }
 
     /** Swing pane for the chosen timeframe: the plan anchored on the turn, the live price against it, and how the timeframes line up. */
     private fun showSwing() {
@@ -148,19 +150,22 @@ class CryptoActivity : Activity() {
         swing.hud.set(t.dir, t.buy, t.sell, t.label, "$coinName ${px(live)} · ${t.buy}×${t.sell}")
         swing.story.text = "Preço agora: ${px(live)} · último fechamento de $name: ${px(v.price)} (${hm.format(java.util.Date(sw.closeAt))})"
         val since = "virada no fechamento de ${hm.format(java.util.Date(st.anchorTime))}, há ${st.age} candles"
+        // the lab stops on the candle's extreme, stop first: the forming candle is read the same way
+        val touchStop = pl != null && st.status == "ABERTA" && (if (pl.dir > 0) sw.lo <= pl.stop else sw.hi >= pl.stop)
+        val touchTarget = pl != null && st.status == "ABERTA" && !touchStop && (if (pl.dir > 0) sw.hi >= pl.target else sw.lo <= pl.target)
         swing.plan.text = when {
             st.status == "SEM_LADO" -> "A equipe está sem lado em $name. Sem plano."
             st.status == "FORA" || pl == null -> "LADO: $side há mais de ${st.age} candles. A virada está fora da janela: não há plano medido para mostrar."
             st.status == "STOP" -> "LADO: $side ($since).\nO plano dessa virada JÁ TERMINOU: o stop em ${px(pl.stop)} foi atingido.\nPlano novo só na próxima virada da equipe."
             st.status == "ALVO" -> "LADO: $side ($since).\nO plano dessa virada JÁ TERMINOU: o alvo em ${px(pl.target)} foi atingido.\nPlano novo só na próxima virada da equipe."
             st.status == "TEMPO" -> "LADO: $side ($since).\nO plano dessa virada JÁ TERMINOU: passou dos ${Crypto.MAX_HOLD} candles medidos.\nPlano novo só na próxima virada da equipe."
-            (live - pl.stop) * pl.dir <= 0 -> "LADO: $side ($since).\nO PREÇO AGORA JÁ PASSOU DO STOP (${px(pl.stop)}). O candle ainda não fechou, mas o plano está sendo invalidado."
-            (live - pl.target) * pl.dir >= 0 -> "LADO: $side ($since).\nO PREÇO AGORA JÁ PASSOU DO ALVO (${px(pl.target)})."
+            touchStop -> "LADO: $side ($since).\nO candle em formação JÁ TOCOU O STOP (${px(pl.stop)}): pelo critério medido este plano terminou no stop."
+            touchTarget -> "LADO: $side ($since).\nO candle em formação JÁ TOCOU O ALVO (${px(pl.target)}): pelo critério medido este plano terminou."
             else -> "LADO: $side ($since)\nENTRADA DA VIRADA: ${px(pl.entry)} · preço agora ${pct(live, pl.entry)} dela\nSTOP: ${px(pl.stop)} (${pct(pl.stop, live)} do preço agora)\nALVO: ${px(pl.target)} (${pct(pl.target, live)} do preço agora)\nSAÍDA: no stop, no alvo, quando a equipe virar ou em ${Crypto.MAX_HOLD} candles (faltam ${(Crypto.MAX_HOLD - st.age).coerceAtLeast(0)})."
         }
         swing.rooms.text = v.rooms.joinToString("\n") { "Sala ${it.name}: ${it.label} · ${it.buy} compra, ${it.sell} venda" }
-        val open = st.status == "ABERTA" && pl != null
-        outlook.text = Crypto.outlook(v, t, if (open) pl else null, name).joinToString("\n") { "• $it" }
+        val open = st.status == "ABERTA" && pl != null && !touchStop && !touchTarget
+        outlook.text = Crypto.outlook(v, t, if (open) pl else null, name, Crypto.MAX_HOLD - st.age).joinToString("\n") { "• $it" }
         val near = if (open) pl!!.target else Double.NaN
         ladder.set(live, if (open) pl!!.stop else Double.NaN, near, t.dir, v.levelsUp.filter { near.isNaN() || Math.abs(it - near) > 0.1 * v.atr }, v.levelsDown.filter { near.isNaN() || Math.abs(it - near) > 0.1 * v.atr })
     }
@@ -172,7 +177,7 @@ class CryptoActivity : Activity() {
         p.story.text = t.story
         p.plan.text = (if (t.dir == 0) "Sem lado: aguarde a equipe decidir."
                 else "LADO ATUAL: ${t.label} (leitura contínua, não é sinal novo) · preço ${px(v.price)}\nALVO: ${px(v.price + t.dir * RoomStats.targetAtr * v.atr)} (${RoomStats.targetAtr} ATR)\nSTOP: ${px(v.price - t.dir * RoomStats.stopAtr * v.atr)} (${RoomStats.stopAtr} ATR)\nNível real mais próximo a favor: ${px(t.target)}\nSAÍDA: no alvo, no stop, em até 5 minutos ou quando a equipe virar.") +
-            "\n" + (if (Crypto.coins[coin].first == "BTCUSDT") "Medido no laboratório das salas: perde cerca de US$ 4 por operação a 1 BTC depois do custo." else measured("1m"))
+            "\n" + (if (Crypto.coins[coin].first == "BTCUSDT") "Medido (teste, candle fechado, custo de US$ 6,40 por BTC): entrar quando a equipe muda de lado perdeu de US$ 5,0 a US$ 5,6 por operação a 1 BTC, segurando de 1 a 5 minutos. O alvo e o stop desta tela e a leitura do candle em formação não foram medidos." else measured("1m"))
         p.rooms.text = v.rooms.joinToString("\n") { "Sala ${it.name}: ${it.label} · ${it.buy} compra, ${it.sell} venda" }
     }
 

@@ -62,7 +62,7 @@ fun roomsLab(args: Array<String>) {
     val desk = object { val trades = runDesk(split, n, bestV.first, bestV.second, bestM.first, bestM.second) }
     val days = (n - split) / 1440.0
     out(); out("## 2. A máquina de alertas no período de teste"); out()
-    out("Mesma regra do aplicativo: um alerta de entrada por mudança de lado, FECHE A OPERAÇÃO no fim do tempo ou quando as salas viram para o lado oposto."); out()
+    out("Mesma regra do aplicativo: um alerta de entrada por mudança de lado; FECHE A OPERAÇÃO no stop, no alvo" + (if (bestM.first) ", quando as salas viram para o lado oposto" else "") + " ou no fim do tempo."); out()
     out("| Grupo | Operações | Por dia | Acerto líquido | Profit factor | Expectativa | Expectativa antes do custo |"); out("|---|---|---|---|---|---|---|")
     fun row(name: String, l: List<RoomTrade>) { if (l.isEmpty()) { out("| $name | 0 | – | – | – | – | – |"); return }
         val nets = l.map { (it.exit - it.entry) * it.dir - cost }; val gp = nets.filter { it > 0 }.sum(); val gl = -nets.filter { it < 0 }.sum()

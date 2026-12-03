@@ -18,16 +18,16 @@ object Crypto {
      * how straight the last 20 candles were, distance to the target in percent and in ATR, and a pace estimate
      * (distance divided by the net progress per candle of the last 20). The pace is arithmetic, not a forecast.
      */
-    fun outlook(v: RoomsView, team: TeamView, plan: SwingPlan?, candleLabel: String): List<String> {
-        val out = ArrayList<String>(); val tot = (team.buy + team.sell).coerceAtLeast(1); val lead = Math.abs(team.buy - team.sell) * 100 / tot
-        val eff = v.efficiency
-        out += "Direção: ${team.label} · vantagem de $lead% dos votos (${team.buy}×${team.sell})"
-        if (!eff.isNaN()) out += "Movimento dos últimos 20 candles: ${String.format(java.util.Locale("pt", "BR"), "%+.2f", v.changePct)}% · " + (if (eff >= 0.45) "direto (tendência limpa)" else if (eff >= 0.25) "com idas e vindas" else "lateral, sem direção clara")
-        if (plan != null && v.atr > 0) { val dist = plan.reward; val pct = dist / v.price * 100; val br = java.util.Locale("pt", "BR")
-            val pace = Math.abs(v.changePct) / 100 * v.price / 20          // net progress per candle over the last 20
-            out += "Até o alvo: ${String.format(br, "%.2f", pct)}% (${String.format(br, "%.1f", dist / v.atr)} ATR) · relação ganho/risco ${String.format(br, "%.1f", plan.reward / plan.risk)}"
-            if (v.changePct * plan.dir <= 0) out += "Os últimos 20 candles andaram contra o lado da equipe."
-            else if (pace > 0) { val n = Math.ceil(dist / pace).toInt(); out += "No ritmo dos últimos 20 candles: cerca de $n candles de $candleLabel (conta aritmética, não é previsão)" + (if (n > MAX_HOLD) ", além dos $MAX_HOLD candles medidos" else "") } }
+    fun outlook(v: RoomsView, team: TeamView, plan: SwingPlan?, candleLabel: String, left: Int = MAX_HOLD): List<String> {
+        val out = ArrayList<String>(); val br = java.util.Locale("pt", "BR"); val eff = v.efficiency
+        out += "Direção: ${team.label} · vantagem de ${Math.abs(team.buy - team.sell)} votos em 150 (${team.buy}×${team.sell})"
+        if (!eff.isNaN()) out += "Movimento dos últimos 20 candles: ${String.format(br, "%+.2f", v.changePct)}% · " + (if (eff >= 0.45) "direto (tendência limpa)" else if (eff >= 0.25) "com idas e vindas" else "lateral, sem direção clara")
+        if (plan != null && v.atr > 0) { val dist = (plan.target - v.price) * plan.dir; val riskNow = (v.price - plan.stop) * plan.dir          // measured from the last close, not from the old entry
+            if (dist > 0 && riskNow > 0) {
+                val pace = Math.abs(v.changePct) / 100 * v.price / 20          // net progress per candle over the last 20
+                out += "Do último fechamento até o alvo: ${String.format(br, "%.2f", dist / v.price * 100)}% (${String.format(br, "%.1f", dist / v.atr)} ATR) · até o stop: ${String.format(br, "%.2f", riskNow / v.price * 100)}% · ganho/risco agora ${String.format(br, "%.1f", dist / riskNow)}"
+                if (v.changePct * plan.dir <= 0) out += "Os últimos 20 candles andaram contra o lado da equipe."
+                else if (pace > 0) { val n = Math.ceil(dist / pace).toInt(); out += "No ritmo dos últimos 20 candles: cerca de $n candles de $candleLabel (conta aritmética, não é previsão)" + (if (n > left) ", além dos ${left.coerceAtLeast(0)} candles que restam do plano medido" else "") } } }
         out += "1 ATR para cada lado: ${fmt(v.price - v.atr)} a ${fmt(v.price + v.atr)} (tamanho médio de um candle, não é probabilidade)"
         return out
     }
