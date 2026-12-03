@@ -107,7 +107,7 @@ class CryptoActivity : Activity() {
     private var offlineSwing = false
     /** What the lab measured for this coin and timeframe, in one honest line. */
     private fun measured(iv: String): String { val sym = Crypto.coins[coin].first; val m = btc.engine.CoinStats.table["$sym/$iv"] ?: return "\nMedição: não há para $sym neste tempo gráfico."
-        return String.format(java.util.Locale("pt", "BR"), "\nMedido (%s, %s): %.0f operações, %.0f%% no lucro, média bruta %+.2f%%, líquida %+.2f%% com custo suposto de %.2f%%.%s", sym, iv, m[0], m[1] * 100, m[2], m[3], btc.engine.CoinStats.costPct, if (m[0] < 100) " Poucas operações: é ruído, não prova." else "") }
+        return String.format(java.util.Locale("pt", "BR"), "\nMedido (%s, %s): %.0f operações, %.0f%% no lucro, média bruta %+.2f%%, líquida %+.2f%% com custo suposto de %.2f%%.%s", sym, iv, m[0], m[1] * 100, m[2], m[3], btc.engine.CoinStats.costPct, if (m[0] < 100) " Poucas operações: é ruído, não prova." else if (iv == "1d") " Cerca de 200 operações em moedas que sobem e caem juntas: indício, não prova." else "") }
     private val busyScalp = java.util.concurrent.atomic.AtomicBoolean(false); private val busySwing = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /** Swing pane for the chosen timeframe, plus how the three timeframes line up. */
