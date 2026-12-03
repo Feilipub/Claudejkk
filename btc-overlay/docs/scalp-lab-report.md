@@ -140,6 +140,21 @@ Chamada = o especialista toma um lado no candle. Mesma regra de saída. O livro 
 | 23 | Scalper de Fluxo(2) | 222838 | 35.5% | -9.68 | 191666 | 34.6% | -8.27 |
 | 24 | Scalper de Expansão | 46534 | 34.9% | -10.19 | 41899 | 33.5% | -8.55 |
 | 25 | Scalper de Sequência | 108666 | 36.1% | -8.47 | 93251 | 35.4% | -7.14 |
+| 26 | Micro Momentum Hunter | 79219 | 35.1% | -10.14 | 70306 | 34.2% | -7.77 |
+| 27 | Rapid Entry Specialist | 41309 | 35.4% | -9.48 | 38888 | 34.8% | -6.39 |
+| 28 | Candle Psychology Analyst | 166925 | 35.3% | -9.64 | 154012 | 34.5% | -7.11 |
+| 29 | Wick Rejection Hunter | 12875 | 37.7% | -5.14 | 9577 | 37.0% | -5.45 |
+| 30 | Micro Breakout Specialist | 27615 | 34.3% | -12.88 | 23997 | 33.2% | -9.27 |
+| 31 | Pullback Scalper | 27897 | 34.4% | -13.22 | 23043 | 34.0% | -8.12 |
+| 32 | Momentum Exhaustion Detector | 8043 | 38.2% | -2.82 | 7689 | 35.6% | -7.78 |
+| 33 | Volume Explosion Analyst | 14666 | 33.7% | -13.17 | 12915 | 33.0% | -10.32 |
+| 34 | Buyers vs Sellers Specialist | 224613 | 35.2% | -10.35 | 192667 | 34.4% | -8.78 |
+| 35 | Volatility Burst Hunter | 21114 | 34.7% | -10.53 | 20993 | 33.7% | -6.51 |
+| 36 | False Breakout Hunter | 16156 | 37.7% | -2.37 | 14180 | 36.7% | -4.02 |
+| 37 | Short-Term Trend Continuation | 94720 | 35.1% | -10.48 | 84893 | 34.1% | -8.59 |
+| 38 | Mean Reversion Scalper | 19656 | 38.1% | -2.76 | 15585 | 37.0% | -5.77 |
+| 39 | Liquidity Sweep Detector | 20784 | 38.7% | -2.78 | 16189 | 38.1% | -4.18 |
+| 40 | Precision Exit Specialist | 122923 | 36.7% | -7.46 | 99659 | 36.0% | -6.23 |
 
 ## 6. Duração das operações em candles, por perfil
 
@@ -204,4 +219,71 @@ Conferência no teste (182849 sinais): 60.1% das durações reais caíram na fai
 
 ## 7. Velocidade
 
-Neste computador de teste: recalcular os indicadores sobre a janela de 500 candles leva 4.2 ms e a decisão completa do motor, por perfil: Conservador 16 µs, Agressivo 13 µs, Ultra agressivo 12 µs. No celular os tempos são maiores; o painel mostra a latência medida em cada análise.
+Neste computador de teste: recalcular os indicadores sobre a janela de 500 candles leva 5.9 ms e a decisão completa do motor, por perfil: Conservador 18 µs, Agressivo 16 µs, Ultra agressivo 25 µs. No celular os tempos são maiores; o painel mostra a latência medida em cada análise.
+
+## 8. Oráculo: consenso ponderado e projeção de preço
+
+Consenso = média por famílias de especialistas (cada família vale uma voz, peso de cada especialista limitado a 0,6–1,4 pelo acerto medido). Direção quando passa de ±0.25; forte acima de ±0.5.
+
+| Sinal | Validação: chamadas | Acerto líquido | Expectativa | Teste: chamadas | Acerto líquido | Expectativa |
+|---|---|---|---|---|---|---|
+| Consenso do Oráculo (qualquer) | 125707 | 35.1% | -10.41 | 113562 | 34.4% | -7.54 |
+| Consenso do Oráculo (forte) | 22736 | 34.3% | -11.24 | 20276 | 34.2% | -6.97 |
+
+Projeção: para cada candle em que o consenso toma um lado, mede-se até onde o preço foi a favor nos 10 candles seguintes (máximas e mínimas), antes de andar 1.0 ATR contra. O alvo é a mediana desses movimentos na mesma condição de mercado; a zona é a metade central. Tabela feita só com o treino.
+
+| Condição (treino) | Casos | Alvo (ATR) | Zona (ATR) | Chegou ao alvo antes de invalidar | Candles até o alvo |
+|---|---|---|---|---|---|
+| tendência fraca, volatilidade baixa, volume abaixo da média, consenso moderado | 33238 | 1.10 | 0.01 a 2.92 | 50.0% | 1 a 4 |
+| tendência fraca, volatilidade baixa, volume abaixo da média, consenso forte | 1709 | 1.24 | 0.08 a 3.13 | 50.0% | 1 a 3 |
+| tendência fraca, volatilidade baixa, volume acima da média, consenso moderado | 17655 | 0.99 | 0.00 a 2.86 | 50.0% | 1 a 3 |
+| tendência fraca, volatilidade baixa, volume acima da média, consenso forte | 7699 | 1.10 | 0.00 a 3.09 | 50.0% | 1 a 3 |
+| tendência fraca, volatilidade alta, volume abaixo da média, consenso moderado | 17510 | 1.00 | 0.14 a 2.40 | 50.0% | 1 a 4 |
+| tendência fraca, volatilidade alta, volume abaixo da média, consenso forte | 1069 | 1.11 | 0.19 a 2.74 | 50.0% | 1 a 4 |
+| tendência fraca, volatilidade alta, volume acima da média, consenso moderado | 9174 | 0.94 | 0.05 a 2.40 | 50.0% | 1 a 3 |
+| tendência fraca, volatilidade alta, volume acima da média, consenso forte | 4969 | 0.95 | 0.00 a 2.60 | 50.0% | 1 a 3 |
+| tendência moderada, volatilidade baixa, volume abaixo da média, consenso moderado | 33157 | 1.02 | 0.00 a 2.85 | 50.0% | 1 a 3 |
+| tendência moderada, volatilidade baixa, volume abaixo da média, consenso forte | 2421 | 1.17 | 0.01 a 3.07 | 50.0% | 1 a 3 |
+| tendência moderada, volatilidade baixa, volume acima da média, consenso moderado | 17121 | 0.95 | 0.00 a 2.78 | 50.0% | 1 a 3 |
+| tendência moderada, volatilidade baixa, volume acima da média, consenso forte | 9465 | 1.02 | 0.00 a 2.99 | 50.0% | 1 a 3 |
+| tendência moderada, volatilidade alta, volume abaixo da média, consenso moderado | 24346 | 0.94 | 0.11 a 2.33 | 50.0% | 1 a 4 |
+| tendência moderada, volatilidade alta, volume abaixo da média, consenso forte | 1614 | 1.08 | 0.09 a 2.59 | 50.1% | 1 a 3 |
+| tendência moderada, volatilidade alta, volume acima da média, consenso moderado | 13168 | 0.94 | 0.00 a 2.44 | 50.0% | 1 a 3 |
+| tendência moderada, volatilidade alta, volume acima da média, consenso forte | 8104 | 0.88 | 0.00 a 2.59 | 50.0% | 1 a 2 |
+| tendência forte, volatilidade baixa, volume abaixo da média, consenso moderado | 15061 | 1.02 | 0.00 a 3.08 | 50.0% | 1 a 3 |
+| tendência forte, volatilidade baixa, volume abaixo da média, consenso forte | 1123 | 1.36 | 0.00 a 3.69 | 50.0% | 1 a 3 |
+| tendência forte, volatilidade baixa, volume acima da média, consenso moderado | 7977 | 0.94 | 0.00 a 2.97 | 50.0% | 1 a 3 |
+| tendência forte, volatilidade baixa, volume acima da média, consenso forte | 4773 | 0.88 | 0.00 a 3.14 | 50.0% | 1 a 2 |
+| tendência forte, volatilidade alta, volume abaixo da média, consenso moderado | 19290 | 0.93 | 0.09 a 2.30 | 50.0% | 1 a 3 |
+| tendência forte, volatilidade alta, volume abaixo da média, consenso forte | 1155 | 1.13 | 0.13 a 2.67 | 50.0% | 1 a 3 |
+| tendência forte, volatilidade alta, volume acima da média, consenso moderado | 10934 | 0.88 | 0.00 a 2.40 | 50.0% | 1 a 3 |
+| tendência forte, volatilidade alta, volume acima da média, consenso forte | 6725 | 0.73 | 0.00 a 2.60 | 50.0% | 1 a 2 |
+
+| Período | Projeções | Alvo alcançado | Invalidada antes | Chance prevista (média) | Movimento dentro da zona | Erro médio (ATR) | Erro médio (US$) | Distância média ao alvo (US$) | Candles até o alvo (média) |
+|---|---|---|---|---|---|---|---|---|---|
+| Validação | 125717 | 48.5% | 49.9% | 50.0% | 54.7% | 1.65 | 65.9 | 45.3 | 2.5 |
+| Teste | 113568 | 50.0% | 48.3% | 50.0% | 51.9% | 1.87 | 52.7 | 33.9 | 2.5 |
+
+Leitura: "alvo alcançado" perto da chance prevista significa que a probabilidade mostrada é honesta fora da amostra. O alvo é um movimento curto (fração de ATR): alcançá-lo não significa lucro depois do custo de US$ 6.4.
+
+### Independência dos 15 especialistas novos
+
+Para cada um: o especialista com quem mais concorda no período de teste (parcela das chamadas dele em que o outro aponta o mesmo lado). Perto de 100% = repete a mesma análise.
+
+| # | Especialista | Chamadas no teste | Mais parecido com | Concordância |
+|---|---|---|---|---|
+| 26 | Micro Momentum Hunter | 70313 | Scalper VWAP(5) | 99% |
+| 27 | Rapid Entry Specialist | 38893 | Scalper Estocástico(3) | 96% |
+| 28 | Candle Psychology Analyst | 154029 | Scalper VWAP(5) | 88% |
+| 29 | Wick Rejection Hunter | 9578 | Scalper de Pavio | 89% |
+| 30 | Micro Breakout Specialist | 23999 | Scalper Micro-rompimento | 100% |
+| 31 | Pullback Scalper | 23046 | Scalper Estocástico(3) | 91% |
+| 32 | Momentum Exhaustion Detector | 7689 | Precision Exit Specialist | 34% |
+| 33 | Volume Explosion Analyst | 12916 | Scalper Estocástico(3) | 83% |
+| 34 | Buyers vs Sellers Specialist | 192694 | Scalper de Fluxo(2) | 70% |
+| 35 | Volatility Burst Hunter | 20994 | Scalper VWAP(5) | 91% |
+| 36 | False Breakout Hunter | 14183 | Precision Exit Specialist | 92% |
+| 37 | Short-Term Trend Continuation | 84899 | Scalper EMA 2/5 | 99% |
+| 38 | Mean Reversion Scalper | 15589 | Precision Exit Specialist | 83% |
+| 39 | Liquidity Sweep Detector | 16190 | Liquidez | 90% |
+| 40 | Precision Exit Specialist | 99678 | Scalper Estocástico(3) | 77% |

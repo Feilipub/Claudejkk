@@ -5,7 +5,7 @@ enum class AlertType(val label: String) {
     COMPRA("Novo sinal de compra"), VENDA("Novo sinal de venda"), PERDEU_FORCA("Sinal perdeu força"), INVALIDADO("Sinal invalidado"),
     REVERSAO("Possível reversão"), SAIDA("Oportunidade de saída"), POSICAO_ABERTA("Posição aberta"), POSICAO_ENCERRADA("Posição encerrada"),
     CONEXAO_PERDIDA("Conexão perdida"), DADOS_ATRASADOS("Dados atrasados"), SPREAD_ELEVADO("Spread elevado"), RISCO_EXCESSIVO("Risco excessivo"),
-    OPINIAO_MUDOU("Especialistas mudaram de opinião"), DURACAO_MUDOU("Duração estimada mudou"), MENSAGEM("Mensagem dos scalpers"),
+    OPINIAO_MUDOU("Especialistas mudaram de opinião"), DURACAO_MUDOU("Duração estimada mudou"), MENSAGEM("Mensagem dos scalpers"), ORACULO("Mensagem do Oráculo"),
 }
 
 data class AlertPrefs(

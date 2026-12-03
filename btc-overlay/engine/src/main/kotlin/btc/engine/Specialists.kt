@@ -71,13 +71,34 @@ object Specialists {
     val titles = listOf("Tendência", "Momentum", "Volume", "Price action", "Rompimentos", "Reversões", "Volatilidade", "Liquidez",
         "Fluxo comprador e vendedor", "Estrutura de mercado", "Indicadores", "Padrões de candles", "BTC", "XAUUSD", "Gestão de risco",
         "Scalper EMA 2/5", "Scalper RSI(2)", "Scalper Estocástico(3)", "Scalper Aceleração", "Scalper Micro-rompimento", "Scalper VWAP(5)", "Scalper de Pavio",
-        "Scalper de Fluxo(2)", "Scalper de Expansão", "Scalper de Sequência")
-    const val COUNT = 25
-    /** Ids of the ten short-period scalping specialists added in 5.1. */
-    val SCALPERS = 16..25
+        "Scalper de Fluxo(2)", "Scalper de Expansão", "Scalper de Sequência",
+        "Micro Momentum Hunter", "Rapid Entry Specialist", "Candle Psychology Analyst", "Wick Rejection Hunter", "Micro Breakout Specialist",
+        "Pullback Scalper", "Momentum Exhaustion Detector", "Volume Explosion Analyst", "Buyers vs Sellers Specialist", "Volatility Burst Hunter",
+        "False Breakout Hunter", "Short-Term Trend Continuation", "Mean Reversion Scalper", "Liquidity Sweep Detector", "Precision Exit Specialist")
+    const val COUNT = 40
+    /** Ids of the short-period scalping specialists: ten from 5.1 and the fifteen of the Oráculo update. */
+    val SCALPERS = 16..40
+    /** What each Oráculo-update specialist computes and what cancels its call (shown in the specialists window). */
+    val about: Map<Int, String> = mapOf(
+        26 to "Variação de 3 candles dividida pelo desvio-padrão das variações de 20 candles (z). Chama acima de 1 desvio. Invalida quando z volta a zero.",
+        27 to "Candle de corpo ≥ 0,5 ATR fechando no quarto extremo, logo depois de um candle estreito (< 0,7 ATR). Invalida se o candle seguinte fechar abaixo da metade dele.",
+        28 to "Posição do fechamento dentro do candle (CLV) dos 3 últimos candles, ponderada pela amplitude e pelo tamanho do corpo. Invalida quando o CLV médio troca de sinal.",
+        29 to "Pavio ≥ 55% do candle que fura a mínima/máxima dos 5 candles anteriores e fecha de volta. Invalida se o extremo do pavio for perdido.",
+        30 to "Fechamento ≥ 0,15 ATR além da faixa de 5 candles com volume ≥ 1,2× a média. Invalida se o preço voltar para dentro da faixa.",
+        31 to "EMA 8 acima/abaixo da EMA 21, recuo de 2 candles contra e fechamento além da máxima/mínima do candle anterior. Invalida ao perder o fundo do recuo.",
+        32 to "Movimento ≥ 2 ATR em 5 candles com corpos encolhendo e volume caindo: chama contra o movimento. Invalida com novo candle forte a favor do movimento.",
+        33 to "Volume ≥ 2 desvios acima da média de 20 candles; direção pelo fechamento do candle. Sem volume no ativo = indisponível. Invalida se o candle seguinte devolver metade.",
+        34 to "Saldo comprador − vendedor de 5 candles sobre o volume (CVD5), comparado com a variação do preço para detectar absorção. Invalida quando o saldo troca de sinal.",
+        35 to "Amplitude do candle ≥ 2× a amplitude média de 20 candles, com fechamento no terço extremo. Invalida se o candle seguinte ficar dentro e contra.",
+        36 to "Candle anterior fechou fora da faixa de 8 candles e o atual fechou de volta dentro: opera contra o rompimento. Invalida se o preço fechar fora de novo.",
+        37 to "Inclinação da regressão linear de 8 fechamentos (ATR por candle) com R² ≥ 0,6. Invalida quando o R² cai abaixo de 0,4 ou a inclinação inverte.",
+        38 to "Fechamento anterior a 1,8 desvio-padrão ou mais da média de 10 candles e candle atual voltando: opera de volta à média. Invalida com novo extremo.",
+        39 to "Mínima/máxima fura o extremo dos 15 candles anteriores e o fechamento volta para dentro. Invalida se o extremo varrido for perdido no fechamento.",
+        40 to "Não procura entradas. Aponta contra o movimento curto quando 2 de 3 ocorrem: devolução ≥ 0,6 ATR do extremo de 5 candles, fechamento na metade contrária, fluxo invertido.",
+    )
     /** 5.0 id -> ids of the council agents whose rules it uses (16..18 are the three added in 5.0). */
     private val source = mapOf(1 to listOf(1), 2 to listOf(2), 3 to listOf(8), 4 to listOf(5), 5 to listOf(9), 6 to listOf(6), 7 to listOf(7), 8 to listOf(4, 10),
-        9 to listOf(3), 10 to listOf(16), 11 to listOf(17), 12 to listOf(18), 13 to listOf(11), 14 to listOf(12), 15 to listOf(Agents.RISK)) + (16..25).associateWith { listOf(it + 5) }
+        9 to listOf(3), 10 to listOf(16), 11 to listOf(17), 12 to listOf(18), 13 to listOf(11), 14 to listOf(12), 15 to listOf(Agents.RISK)) + (16..40).associateWith { listOf(it + 5) }
 
     private class Structure : Agent(16, "Estrutura", "Topos e fundos", Evidence.ESTRUTURA, 1.0) {
         override fun analyse(c: AgentContext): Report {
@@ -155,7 +176,65 @@ object Specialists {
             // 2 or 3 candles in a row = continuation; 5 or more = exhaustion, the call fades
             (when { n in 2..3 -> 0.7 * d; n == 4 -> 0.3 * d; n >= 5 -> -0.5 * d; else -> 0.0 }) to (if (n >= 5) "$n candles seguidos: movimento esticado" else "$n candle(s) seguido(s) ${if (d > 0) "de alta" else if (d < 0) "de baixa" else ""}".trim()) },
     )
-    private val extra: List<Agent> = listOf(Structure(), IndicatorsDesk(), Candles()) + scalpers
+    private fun sd(x: DoubleArray, i: Int, n: Int): Double { var m = 0.0; for (k in i - n + 1..i) m += x[k]; m /= n; var v = 0.0; for (k in i - n + 1..i) v += (x[k] - m) * (x[k] - m); return kotlin.math.sqrt(v / n) }
+    private fun hiOf(f: Features, a: Int, b: Int): Double { var h = -Double.MAX_VALUE; for (m in a..b) h = maxOf(h, f.s.h[m]); return h }
+    private fun loOf(f: Features, a: Int, b: Int): Double { var l = Double.MAX_VALUE; for (m in a..b) l = minOf(l, f.s.l[m]); return l }
+    private fun clv(f: Features, m: Int): Double { val r = f.s.h[m] - f.s.l[m]; return if (r <= 0) 0.0 else (2 * f.close[m] - f.s.h[m] - f.s.l[m]) / r }
+
+    /** The fifteen specialists of the Oráculo update (ids 26..40). Each uses a different quantity; [about] says which. */
+    private val oracleScalpers: List<Agent> = listOf(
+        Scalper(31, "Micro Momentum Hunter", 26, 0.5) { f, i -> var m = 0.0; var v = 0.0; for (k in i - 19..i) m += f.close[k] - f.close[k - 1]; m /= 20
+            for (k in i - 19..i) { val d = f.close[k] - f.close[k - 1] - m; v += d * d }; val s1 = kotlin.math.sqrt(v / 20)
+            if (s1 <= 0) 0.0 to "sem variação" else { val z = (f.close[i] - f.close[i - 3]) / (s1 * 1.732); clamp(z / 2, -1.0, 1.0) to "variação de 3 candles = ${fmt(z)} desvios" } },
+        Scalper(32, "Rapid Entry Specialist", 4, 0.5) { f, i -> val a = f.atr[i]; val body = (f.close[i] - f.s.o[i]) / a; val prev = (f.s.h[i - 1] - f.s.l[i - 1]) / a; val c = clv(f, i)
+            (if (prev < 0.7 && body >= 0.5 && c >= 0.5) 0.75 else if (prev < 0.7 && body <= -0.5 && c <= -0.5) -0.75 else 0.0) to
+                (if (prev < 0.7 && abs(body) >= 0.5 && c * body > 0 && abs(c) >= 0.5) "candle de ${fmt(abs(body))} ATR saindo de um candle estreito" else "sem saída de compressão") },
+        Scalper(33, "Candle Psychology Analyst", 4, 0.3) { f, i -> var num = 0.0; var den = 0.0; var bodyR = 0.0
+            for (m in i - 2..i) { val r = f.s.h[m] - f.s.l[m]; num += clv(f, m) * r; den += r; if (r > 0) bodyR += abs(f.close[m] - f.s.o[m]) / r }
+            if (den <= 0) 0.0 to "candles sem amplitude" else { val s1 = num / den * (0.5 + bodyR / 6); clamp(s1 * 1.4, -1.0, 1.0) to "fechamentos na parte ${if (s1 > 0) "alta" else "baixa"} dos 3 últimos candles (CLV ${fmt(num / den)})" } },
+        Scalper(34, "Wick Rejection Hunter", 8, 0.5) { f, i -> val o = f.s.o[i]; val c = f.close[i]; val h = f.s.h[i]; val l = f.s.l[i]; val r = h - l
+            if (r <= 0) 0.0 to "candle sem amplitude" else { val low = (minOf(o, c) - l) / r; val up = (h - maxOf(o, c)) / r; val pl = loOf(f, i - 5, i - 1); val ph = hiOf(f, i - 5, i - 1)
+                (if (low >= 0.55 && l < pl && c > pl) 0.85 else if (up >= 0.55 && h > ph && c < ph) -0.85 else 0.0) to
+                    (if (low >= 0.55 && l < pl && c > pl) "pavio furou a mínima de 5 candles (${fmt(pl)}) e foi rejeitado" else if (up >= 0.55 && h > ph && c < ph) "pavio furou a máxima de 5 candles (${fmt(ph)}) e foi rejeitado" else "sem rejeição em nível") } },
+        Scalper(35, "Micro Breakout Specialist", 8, 0.5) { f, i -> val h = hiOf(f, i - 5, i - 1); val l = loOf(f, i - 5, i - 1); val a = f.atr[i]; val rv = f.relVol[i]; val volOk = rv.isNaN() || rv >= 1.2
+            val need = if (rv.isNaN()) 0.3 else 0.15; val px = f.close[i]
+            (if (px - h >= need * a && volOk) 0.8 else if (l - px >= need * a && volOk) -0.8 else 0.0) to
+                (if (abs(px - (h + l) / 2) > (h - l) / 2 && volOk) "rompeu a faixa de 5 candles" + (if (rv.isNaN()) "" else " com volume ${fmt(rv)}× a média") else "sem rompimento confirmado") },
+        Scalper(36, "Pullback Scalper", 45, 0.5) { f, i -> val e8 = ema(f.close, i, 8, 40); val e21 = ema(f.close, i, 21, 40); val up = e8 > e21; val dn = e8 < e21
+            val back = f.close[i - 1] - f.close[i - 3]
+            (if (up && back < 0 && f.close[i] > f.s.h[i - 1]) 0.75 else if (dn && back > 0 && f.close[i] < f.s.l[i - 1]) -0.75 else 0.0) to
+                (if (up && back < 0 && f.close[i] > f.s.h[i - 1]) "recuo de 2 candles acabou: fechou acima da máxima anterior" else if (dn && back > 0 && f.close[i] < f.s.l[i - 1]) "repique de 2 candles acabou: fechou abaixo da mínima anterior" else "sem retomada depois de recuo") },
+        Scalper(37, "Momentum Exhaustion Detector", 8, 0.5) { f, i -> val mv = f.move5[i]; val b0 = abs(f.close[i] - f.s.o[i]); val b1 = abs(f.close[i - 1] - f.s.o[i - 1]); val b2 = abs(f.close[i - 2] - f.s.o[i - 2])
+            val volDown = f.s.v[i].isNaN() || f.s.v[i] < f.s.v[i - 1]; val tired = abs(mv) >= 2.0 && b0 < b1 && b1 < b2 && volDown
+            (if (tired) -0.7 * kotlin.math.sign(mv) else 0.0) to (if (tired) "movimento de ${fmt(abs(mv))} ATR com corpos encolhendo: força acabando" else "sem sinal de exaustão") },
+        Scalper(38, "Volume Explosion Analyst", 24, 0.5) { f, i -> if (f.s.v[i].isNaN()) return@Scalper null; val v20 = DoubleArray(20) { f.s.v[i - 20 + it] }; if (v20.any { it.isNaN() }) return@Scalper null
+            val m = v20.average(); val s1 = kotlin.math.sqrt(v20.sumOf { (it - m) * (it - m) } / 20); val z = if (s1 <= 0) 0.0 else (f.s.v[i] - m) / s1; val c = clv(f, i)
+            (if (z >= 2.0 && abs(c) >= 0.3) clamp(c * 1.2, -1.0, 1.0) else 0.0) to (if (z >= 2.0) "volume ${fmt(z)} desvios acima da média, fechamento ${if (c > 0) "em cima" else "embaixo"}" else "volume normal") },
+        Scalper(39, "Buyers vs Sellers Specialist", 8, 0.3) { f, i -> var d = 0.0; var v = 0.0; for (m in i - 4..i) { if (f.s.delta[m].isNaN()) return@Scalper null; d += f.s.delta[m]; v += f.s.v[m] }
+            if (v <= 0) null else { val r = d / v; val mv = f.close[i] - f.close[i - 5]; val absorb = r * mv < 0 && abs(r) >= 0.08
+                clamp(r * 5, -1.0, 1.0) to (if (absorb) "absorção: saldo ${if (r > 0) "comprador" else "vendedor"} de ${(abs(r) * 100).roundToInt()}% em 5 candles contra o preço" else "saldo ${if (r > 0) "comprador" else "vendedor"} de ${(abs(r) * 100).roundToInt()}% do volume em 5 candles") } },
+        Scalper(40, "Volatility Burst Hunter", 24, 0.5) { f, i -> var m = 0.0; for (k in i - 20 until i) m += f.s.h[k] - f.s.l[k]; m /= 20; val r = f.s.h[i] - f.s.l[i]; val c = clv(f, i)
+            (if (m > 0 && r >= 2 * m && abs(c) >= 0.33) 0.8 * kotlin.math.sign(c) else 0.0) to (if (m > 0 && r >= 2 * m) "candle ${fmt(r / m)}× maior que a média de 20" else "sem explosão de volatilidade") },
+        Scalper(41, "False Breakout Hunter", 12, 0.5) { f, i -> val h = hiOf(f, i - 9, i - 2); val l = loOf(f, i - 9, i - 2)
+            (if (f.close[i - 1] > h && f.close[i] < h) -0.8 else if (f.close[i - 1] < l && f.close[i] > l) 0.8 else 0.0) to
+                (if (f.close[i - 1] > h && f.close[i] < h) "rompimento de ${fmt(h)} não se sustentou" else if (f.close[i - 1] < l && f.close[i] > l) "perda de ${fmt(l)} não se sustentou" else "sem rompimento falho") },
+        Scalper(42, "Short-Term Trend Continuation", 10, 0.5) { f, i -> val n = 8; var sx = 0.0; var sy = 0.0; var sxy = 0.0; var sxx = 0.0; var syy = 0.0
+            for (k in 0 until n) { val y = f.close[i - n + 1 + k]; sx += k; sy += y; sxy += k * y; sxx += k * k; syy += y * y }
+            val den = n * sxx - sx * sx; val vy = n * syy - sy * sy; val slope = (n * sxy - sx * sy) / den; val r2 = if (vy <= 0) 0.0 else (n * sxy - sx * sy).let { it * it } / (den * vy)
+            (if (r2 >= 0.6) clamp(slope / f.atr[i] * 4, -1.0, 1.0) else 0.0) to "inclinação de ${fmt(slope / f.atr[i])} ATR por candle, R² ${fmt(r2)}" },
+        Scalper(43, "Mean Reversion Scalper", 14, 0.5) { f, i -> var m = 0.0; for (k in i - 10..i - 1) m += f.close[k]; m /= 10; val s1 = sd(f.close, i - 1, 10); val z = if (s1 <= 0) 0.0 else (f.close[i - 1] - m) / s1
+            // the PREVIOUS close was stretched and this candle closes back towards the mean
+            val turn = (f.close[i] - f.close[i - 1]) * z < 0 && (f.close[i] - f.s.o[i]) * z < 0
+            (if (abs(z) >= 1.8 && turn) -0.75 * kotlin.math.sign(z) else 0.0) to (if (abs(z) >= 1.8) "preço esteve a ${fmt(abs(z))} desvios da média de 10" + (if (turn) " e este candle já voltou" else ", ainda sem virada") else "preço perto da média de 10") },
+        Scalper(44, "Liquidity Sweep Detector", 18, 0.5) { f, i -> val pl = loOf(f, i - 15, i - 1); val ph = hiOf(f, i - 15, i - 1); val rv = f.relVol[i]; val boost = if (!rv.isNaN() && rv >= 1.5) 0.15 else 0.0
+            (if (f.s.l[i] < pl && f.close[i] > pl) 0.75 + boost else if (f.s.h[i] > ph && f.close[i] < ph) -(0.75 + boost) else 0.0) to
+                (if (f.s.l[i] < pl && f.close[i] > pl) "varreu a mínima de 15 candles (${fmt(pl)}) e voltou" else if (f.s.h[i] > ph && f.close[i] < ph) "varreu a máxima de 15 candles (${fmt(ph)}) e voltou" else "sem varredura de liquidez") },
+        Scalper(45, "Precision Exit Specialist", 8, 0.5) { f, i -> val mv = f.close[i - 1] - f.close[i - 5]; val d = kotlin.math.sign(mv); val a = f.atr[i]
+            if (d == 0.0) 0.0 to "sem movimento para acompanhar" else { val ext = if (d > 0) hiOf(f, i - 4, i) else loOf(f, i - 4, i); var n = 0
+                if ((ext - f.close[i]) * d >= 0.6 * a) n++; if (clv(f, i) * d < 0) n++; if (!f.s.delta[i].isNaN() && f.s.delta[i] * d < 0 && !f.s.delta[i - 1].isNaN() && f.s.delta[i - 1] * d > 0) n++
+                (if (n >= 2) -0.8 * d else 0.0) to (if (n >= 2) "$n de 3 sinais de saída contra o movimento ${if (d > 0) "de alta" else "de baixa"}" else "movimento curto ainda íntegro") } },
+    )
+    private val extra: List<Agent> = listOf(Structure(), IndicatorsDesk(), Candles()) + scalpers + oracleScalpers
     private val agents: Map<Int, Agent> = (Agents.specialists() + extra).associateBy { it.id }
 
     /** Raw direction of specialist [id] (2 = unavailable), for the lab. */
@@ -241,7 +320,7 @@ object Specialists {
                 signalDuration?.reversalRisk ?: Level.MODERADO, "histórico das chamadas deste especialista", it.sum()) }
             Opinion(id, titles[id - 1], dir, avail, (r.strength * 100).roundToInt(),
                 if (!avail) r.reasons.joinToString("; ") else if (id == RISK) (if (r.veto) "NÃO OPERAR: " else "sem impedimento: ") + r.reasons.joinToString("; ").ifEmpty { "limites e condições dentro do normal" } else r.reasons.joinToString("; "),
-                pros, cons, if (dir != 0) st?.second else null, st?.first ?: 0, invalidation(id, dir, c), dur, r.veto)
+                pros, cons, if (dir != 0) st?.second else null, st?.first ?: 0, invalidation(id, dir, c) + listOfNotNull(about[id]), dur, r.veto)
                 }.let { all -> val veto = all[RISK - 1].veto; all.map { o -> if (o.id in SCALPERS && o.available) advise(o, c, pos, veto).let { (k, m) -> o.copy(advice = k, message = m) } else o } }
         val voters = ops.filter { it.available && it.id != RISK }
         val net = if (voters.isEmpty()) 0.0 else voters.sumOf { it.dir * it.intensity / 100.0 } / voters.size
@@ -250,14 +329,15 @@ object Specialists {
         val div = voters.filter { overall != 0 && it.dir == -overall && it.intensity >= 40 }.map { "${it.title} vê ${it.stance.lowercase()}: ${it.pros.firstOrNull() ?: it.reading}" }
         val risk = ops[RISK - 1]
         val said = ops.filter { it.advice != null }; val n = said.size
+        val need = maxOf(3, n / 4)     // a quarter of the scalpers that spoke, never fewer than three
         fun cnt(a: Advice, d: Int = 0) = said.count { it.advice == a && (d == 0 || it.dir == d) }
         // Safety first: three scalpers saying SAIA outrank any number saying add or hold; entries are counted per direction.
         val head: Triple<String, Advice, Int>? = when {
             n == 0 -> null
-            pos != null && cnt(Advice.SAIR) >= 3 -> Triple("${cnt(Advice.SAIR)} de $n scalpers: SAIA DA OPERAÇÃO", Advice.SAIR, 0)
-            pos != null && cnt(Advice.SAIR) + cnt(Advice.CUIDADO) >= 3 -> Triple("${cnt(Advice.SAIR) + cnt(Advice.CUIDADO)} de $n scalpers: CUIDADO", Advice.CUIDADO, 0)
+            pos != null && cnt(Advice.SAIR) >= need -> Triple("${cnt(Advice.SAIR)} de $n scalpers: SAIA DA OPERAÇÃO", Advice.SAIR, 0)
+            pos != null && cnt(Advice.SAIR) + cnt(Advice.CUIDADO) >= need -> Triple("${cnt(Advice.SAIR) + cnt(Advice.CUIDADO)} de $n scalpers: CUIDADO", Advice.CUIDADO, 0)
             pos == null -> { val bu = cnt(Advice.ENTRAR, 1); val se = cnt(Advice.ENTRAR, -1)
-                if (bu >= 3 && bu >= se + 2) Triple("$bu de $n scalpers: COMPRE", Advice.ENTRAR, 1) else if (se >= 3 && se >= bu + 2) Triple("$se de $n scalpers: VENDA", Advice.ENTRAR, -1)
+                if (bu >= need && bu >= se + 2) Triple("$bu de $n scalpers: COMPRE", Advice.ENTRAR, 1) else if (se >= need && se >= bu + 2) Triple("$se de $n scalpers: VENDA", Advice.ENTRAR, -1)
                 else if (bu > 0 && se > 0) Triple("Scalpers divididos: $bu compram, $se vendem. AGUARDE", Advice.AGUARDAR, 0) else Triple("${n - bu - se} de $n scalpers: AGUARDE", Advice.AGUARDAR, 0) }
             else -> said.groupingBy { it.advice!! }.eachCount().maxByOrNull { it.value }!!.let { Triple("${it.value} de $n scalpers: ${it.key.label}", it.key, 0) }
         }

@@ -142,6 +142,45 @@ fun scalpLab(args: Array<String>) {
     val featMs = (System.nanoTime() - t1) / 1e6 / 20
     out(); out("## 7. Velocidade")
     out(); out(String.format(Locale.US, "Neste computador de teste: recalcular os indicadores sobre a janela de 500 candles leva %.1f ms e a decisão completa do motor, por perfil: %s. No celular os tempos são maiores; o painel mostra a latência medida em cada análise.", featMs, stepMicros))
+
+    // ---- 8. Oráculo: weighted consensus and price projection ----
+    out(); out("## 8. Oráculo: consenso ponderado e projeção de preço")
+    val oDir = ByteArray(n); val oStrong = BooleanArray(n)
+    IntStream.range(trainA, n).parallel().forEach { i -> val c = Oracle.consensus { id -> spec[id - 1][i].toInt() }; oDir[i] = c.dir.toByte(); oStrong[i] = c.strong }
+    out(); out("Consenso = média por famílias de especialistas (cada família vale uma voz, peso de cada especialista limitado a 0,6–1,4 pelo acerto medido). Direção quando passa de ±${Oracle.DIR}; forte acima de ±${Oracle.STRONG}.")
+    out(); out("| Sinal | $head2")
+    out(line("Consenso do Oráculo (qualquer)", calls(valA, testA, chosen) { oDir[it].toInt() }, calls(testA, n, chosen) { oDir[it].toInt() }))
+    out(line("Consenso do Oráculo (forte)", calls(valA, testA, chosen) { if (oStrong[it]) oDir[it].toInt() else 0 }, calls(testA, n, chosen) { if (oStrong[it]) oDir[it].toInt() else 0 }))
+    // table from the TRAINING period only; validation and test stay untouched for the error measurement
+    val mfeBy = HashMap<Int, ArrayList<Double>>()
+    fun usable(i: Int) = oDir[i].toInt() != 0 && !f.atr[i].isNaN() && f.atr[i] > 0
+    for (i in trainA until valA - Oracle.HORIZON - 1) if (usable(i)) mfeBy.getOrPut(Oracle.cell(bucket[i].toInt(), oStrong[i])) { ArrayList() } += Oracle.outcome(f, i, oDir[i].toInt(), 0.0).first
+    fun q(l: List<Double>, p: Double) = l[((l.size - 1) * p).toInt()]
+    val oTable = HashMap<Int, DoubleArray>()
+    for ((cell, l0) in mfeBy) { if (l0.size < Oracle.MIN_SAMPLES) continue; val l = l0.sorted(); oTable[cell] = doubleArrayOf(l.size.toDouble(), q(l, 0.25), q(l, 0.5), q(l, 0.75), 0.0, 0.0, 0.0) }
+    val hitN = HashMap<Int, Int>(); val barsBy = HashMap<Int, ArrayList<Double>>()
+    for (i in trainA until valA - Oracle.HORIZON - 1) { if (!usable(i)) continue; val cell = Oracle.cell(bucket[i].toInt(), oStrong[i]); val row = oTable[cell] ?: continue
+        val o = Oracle.outcome(f, i, oDir[i].toInt(), row[2]); if (o.second > 0) { hitN[cell] = (hitN[cell] ?: 0) + 1; barsBy.getOrPut(cell) { ArrayList() } += o.second.toDouble() } }
+    for ((cell, row) in oTable) { row[4] = (hitN[cell] ?: 0) / row[0]; val b = barsBy[cell]?.sorted(); if (b != null && b.isNotEmpty()) { row[5] = q(b, 0.25); row[6] = q(b, 0.75) } else { row[5] = 1.0; row[6] = Oracle.HORIZON.toDouble() } }
+    out(); out("Projeção: para cada candle em que o consenso toma um lado, mede-se até onde o preço foi a favor nos ${Oracle.HORIZON} candles seguintes (máximas e mínimas), antes de andar ${Oracle.INVALID_ATR} ATR contra. O alvo é a mediana desses movimentos na mesma condição de mercado; a zona é a metade central. Tabela feita só com o treino.")
+    out(); out("| Condição (treino) | Casos | Alvo (ATR) | Zona (ATR) | Chegou ao alvo antes de invalidar | Candles até o alvo |"); out("|---|---|---|---|---|---|")
+    for (cell in oTable.keys.sorted()) { val r = oTable[cell]!!
+        out(String.format(Locale.US, "| %s, consenso %s | %d | %.2f | %.2f a %.2f | %.1f%% | %d a %d |", DurationModel.describe(cell / 2), if (cell % 2 == 1) "forte" else "moderado", r[0].toInt(), r[2], r[1], r[3], r[4] * 100, r[5].toInt(), r[6].toInt())) }
+    out(); out("| Período | Projeções | Alvo alcançado | Invalidada antes | Chance prevista (média) | Movimento dentro da zona | Erro médio (ATR) | Erro médio (US\$) | Distância média ao alvo (US\$) | Candles até o alvo (média) |"); out("|---|---|---|---|---|---|---|---|---|---|")
+    for ((nm, a, b) in listOf(Triple("Validação", valA, testA), Triple("Teste", testA, n))) {
+        var c = 0; var hit = 0; var dead = 0; var pp = 0.0; var inZone = 0; var errA = 0.0; var errU = 0.0; var dist = 0.0; var bars = 0.0
+        for (i in a until b - Oracle.HORIZON - 1) { if (!usable(i)) continue; val row = oTable[Oracle.cell(bucket[i].toInt(), oStrong[i])] ?: continue
+            val o = Oracle.outcome(f, i, oDir[i].toInt(), row[2]); c++; pp += row[4]; if (o.second > 0) { hit++; bars += o.second } else if (o.third) dead++
+            if (o.first >= row[1] && o.first <= row[3]) inZone++; errA += kotlin.math.abs(o.first - row[2]); errU += kotlin.math.abs(o.first - row[2]) * f.atr[i]; dist += row[2] * f.atr[i] }
+        if (c > 0) out(String.format(Locale.US, "| %s | %d | %.1f%% | %.1f%% | %.1f%% | %.1f%% | %.2f | %.1f | %.1f | %.1f |", nm, c, hit * 100.0 / c, dead * 100.0 / c, pp * 100 / c, inZone * 100.0 / c, errA / c, errU / c, dist / c, if (hit == 0) 0.0 else bars / hit)) }
+    out(); out("Leitura: \"alvo alcançado\" perto da chance prevista significa que a probabilidade mostrada é honesta fora da amostra. O alvo é um movimento curto (fração de ATR): alcançá-lo não significa lucro depois do custo de US\$ $cost.")
+    out(); out("### Independência dos 15 especialistas novos")
+    out(); out("Para cada um: o especialista com quem mais concorda no período de teste (parcela das chamadas dele em que o outro aponta o mesmo lado). Perto de 100% = repete a mesma análise.")
+    out(); out("| # | Especialista | Chamadas no teste | Mais parecido com | Concordância |"); out("|---|---|---|---|---|")
+    for (id in 26..Specialists.COUNT) { var mine = 0; val same = IntArray(Specialists.COUNT + 1)
+        for (i in testA until n) { val dd = spec[id - 1][i].toInt(); if (dd == 0 || dd == 2) continue; mine++; for (o in 1..Specialists.COUNT) if (o != id && o != Specialists.RISK && spec[o - 1][i].toInt() == dd) same[o]++ }
+        val best = (1..Specialists.COUNT).maxByOrNull { same[it] }!!
+        out(String.format(Locale.US, "| %d | %s | %d | %s | %.0f%% |", id, Specialists.titles[id - 1], mine, Specialists.titles[best - 1], if (mine == 0) 0.0 else same[best] * 100.0 / mine)) }
     File(args[2]).writeText(sb.toString())
 
     // ---- generated calibration tables ----
@@ -152,6 +191,8 @@ fun scalpLab(args: Array<String>) {
     g.append("    /** \"SYMBOL/PROFILE\" -> bucket -> share of signals that ended at a loss. */\n    val adverse: Map<String, Map<Int, Double>> = mapOf(" + loseAll.keys.sorted().joinToString(",\n        ") { key -> "\"$key\" to mapOf(" + loseAll[key]!!.keys.sorted().joinToString(", ") { String.format(Locale.US, "%d to %.3f", it, loseAll[key]!![it]!![1].toDouble() / loseAll[key]!![it]!![0]) } + ")" } + ")\n")
     g.append("    val adverseAll: Map<String, Double> = mapOf(" + adverseAll.keys.sorted().joinToString(", ") { String.format(Locale.US, "\"%s\" to %.3f", it, adverseAll[it]) } + ")\n")
     g.append("    /** specialist id -> (validation calls, share right after cost). BTCUSDT only. */\n    val specialist: Map<Int, Pair<Int, Double>> = mapOf(" + specStat.keys.sorted().joinToString(", ") { String.format(Locale.US, "%d to (%d to %.3f)", it, specStat[it]!!.first, specStat[it]!!.second) } + ")\n")
-    g.append("    val specialistDuration: Map<Int, IntArray> = mapOf(\n" + specDur.keys.sorted().joinToString(",\n") { "        $it to ${ia(specDur[it]!!)}" } + ")\n}\n")
+    g.append("    val specialistDuration: Map<Int, IntArray> = mapOf(\n" + specDur.keys.sorted().joinToString(",\n") { "        $it to ${ia(specDur[it]!!)}" } + ")\n")
+    g.append("    /** Oráculo: symbol -> cell -> [samples, MFE q25, q50, q75 (ATR), P(target before invalidation), bars to target q25, q75]. Training period only. */\n    val oracle: Map<String, Map<Int, DoubleArray>> = mapOf(\"BTCUSDT\" to mapOf(\n" +
+        oTable.keys.sorted().joinToString(",\n") { String.format(Locale.US, "        %d to doubleArrayOf(%.1f, %.3f, %.3f, %.3f, %.3f, %.1f, %.1f)", it, oTable[it]!![0], oTable[it]!![1], oTable[it]!![2], oTable[it]!![3], oTable[it]!![4], oTable[it]!![5], oTable[it]!![6]) } + "))\n}\n")
     File(args[3]).writeText(g.toString())
 }

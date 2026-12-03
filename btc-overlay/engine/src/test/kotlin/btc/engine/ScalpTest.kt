@@ -188,7 +188,7 @@ class ScalperSpecialistsTest {
 
     @Test fun tenScalpersUseShortMathAndFollowAFastMove() {
         val p = Specialists.panel(RF.ctx(up), null); val sc = p.opinions.filter { it.id in Specialists.SCALPERS }
-        assertEquals(10, sc.size); assertTrue(sc.all { it.title.startsWith("Scalper") })
+        assertEquals(25, sc.size); assertTrue(sc.filter { it.id <= 25 }.all { it.title.startsWith("Scalper") })
         assertTrue(sc.count { it.dir > 0 } >= 5, "a steady rise is bought by most short-period scalpers: ${sc.map { it.dir }}"); assertTrue(sc.none { it.dir < 0 && it.intensity >= 60 })
         assertTrue(p.opinions.filter { it.id !in Specialists.SCALPERS }.all { it.advice == null && it.message.isEmpty() })
     }
