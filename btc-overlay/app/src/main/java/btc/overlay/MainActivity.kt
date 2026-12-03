@@ -20,7 +20,7 @@ import btc.overlay.ui.Ui.lp
 import btc.overlay.ui.Ui.segmented
 import btc.overlay.ui.Ui.text
 
-/** Home screen of BTC Signal 5.4: start/stop the floating control center, pick the instrument, open the tools. */
+/** Home screen of BTC Signal 5.5: start/stop the floating control center, pick the instrument, open the tools. */
 class MainActivity : Activity() {
     private lateinit var prefs: Prefs
 
@@ -57,7 +57,7 @@ class MainActivity : Activity() {
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dpi(14), 0, 0, 0)
             addView(text("BTC Signal 5.4", 24f, Theme.TEXT, Theme.BOLD))
-            addView(text("Scalping M1 · 50 especialistas · Oráculo", 13f, Theme.MUTED, Theme.REGULAR))
+            addView(text("Scalping M1 · 50 especialistas · 3 salas · Oráculo", 13f, Theme.MUTED, Theme.REGULAR))
         })
     }
 
@@ -75,7 +75,8 @@ class MainActivity : Activity() {
     private fun toolsCard() = card().apply {
         addView(text("Ferramentas", 16f, Theme.TEXT, Theme.MEDIUM))
         fun open(label: String, c: Class<*>, filled: Boolean = false) = addView(button(label, Theme.ACCENT, if (filled) Color.parseColor("#1F1300") else Theme.ACCENT, filled) { startActivity(Intent(this@MainActivity, c)) }, lp(top = 10, h = 46))
-        open("Configurações avançadas", SettingsActivity::class.java, true)
+        open("Salas de operação: 3 salas, 150 traders", RoomsActivity::class.java, true)
+        open("Configurações avançadas", SettingsActivity::class.java)
         open("Paper trading: histórico dos sinais", StatsActivity::class.java)
         open("Indicadores ao vivo, por família", IndicatorsActivity::class.java)
         open("Execução assistida e leitura de tela", RobotSetupActivity::class.java)

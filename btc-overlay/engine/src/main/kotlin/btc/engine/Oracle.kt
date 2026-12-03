@@ -110,7 +110,9 @@ class OracleTick(
 /** Live facts the app adds to an update. */
 data class OracleInput(val closed: Boolean, val now: Long, val eventMs: Long = 0, val receivedMs: Long = 0, val spreadHigh: Boolean = false,
                        /** Exchange event -> app, ms (-1 = unknown). */
-                       val feedLatencyMs: Long = -1)
+                       val feedLatencyMs: Long = -1,
+                       /** Reading of the three operation rooms at this moment; null = not computed. Reported with the entry, never used to gate it. */
+                       val rooms: RoomsView? = null)
 
 data class OracleView(
     val symbol: String, val time: Long, val state: OracleState, val headline: OracleMessage?, val consensus: OracleConsensus?,
@@ -338,6 +340,10 @@ class OracleDesk(val inst: Instrument, var level: OracleLevel = OracleLevel.AGRE
      * One step of the decision engine. Pure with respect to market data: the lab replays history through it.
      * @param project projection for (direction, strong consensus) at this moment, or null when there is no measured history.
      */
+    /** What the operation rooms were saying, appended to the next entry message (empty = no reading). */
+    private var roomsNote = ""
+    private fun noteRooms(v: RoomsView?) { roomsNote = if (v == null) "" else " Salas: " + v.rooms.joinToString(", ") { "${it.name} ${it.label.lowercase()} (${it.buy}×${it.sell})" } + "." }
+
     fun step(t: OracleTick, project: (Int, Boolean) -> Projection?): List<OracleMessage> {
         tick = t; val out = ArrayList<OracleMessage>(); val lv = level; val c = t.cons
         // ---- exits by price: the stop is checked first (pessimistic when one update spans both) ----
@@ -377,7 +383,7 @@ class OracleDesk(val inst: Instrument, var level: OracleLevel = OracleLevel.AGRE
                 op = o; saidOnce.clear(); fresh = false
                 val tgt = if (p != null) "Alvo projetado ${fmt(target)} em ${p.barsLow} a ${p.barsHigh} candles (chance histórica ${(p.probability * 100).roundToInt()}%)" else "Alvo técnico ${fmt(target)} (1 ATR, sem histórico para projetar)"
                 out += say(OracleState.ATIVA, if (det > 0) OracleCommand.COMPRA else OracleCommand.VENDA,
-                    "$name: ${side(det).uppercase()} VALIDADA a ${fmt(t.price)}. Entre no scalp. Motivo: $how. $tgt. Stop técnico ${fmt(o.stop)}. Força $strength.", det, o.time)
+                    "$name: ${side(det).uppercase()} VALIDADA a ${fmt(t.price)}. Entre no scalp. Motivo: $how. $tgt. Stop técnico ${fmt(o.stop)}. Força $strength.$roomsNote", det, o.time)
             }
         }
         // ---- following the operation: warnings once per cause, never an order ----
@@ -407,6 +413,7 @@ class OracleDesk(val inst: Instrument, var level: OracleLevel = OracleLevel.AGRE
     /** Live update: builds the tick from the desk's signal and panel, runs [step] and describes everything for the window. */
     fun update(sig: ScalpSignal, panel: SpecialistPanel?, f: Features?, inp: OracleInput): Pair<OracleView, List<OracleMessage>> {
         val px = sig.price; val now = inp.now
+        noteRooms(inp.rooms)
         val path = if (f == null) emptyList() else (maxOf(0, f.n - 30) until f.n).map { f.close[it] }
         if (panel == null || f == null) {
             val why = sig.blocked.ifEmpty { "dados insuficientes" }; val out = ArrayList<OracleMessage>(); val o = op

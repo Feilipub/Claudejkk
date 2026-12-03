@@ -33,6 +33,12 @@ import btc.engine.Advice
 import btc.engine.Box
 import btc.engine.OracleCommand
 import btc.engine.OracleDesk
+import btc.engine.RoomAlert
+import btc.engine.RoomAlertKind
+import btc.engine.Rooms
+import btc.engine.RoomsDesk
+import btc.engine.RoomsView
+import btc.overlay.ui.RoomsWindow
 import btc.engine.OracleInput
 import btc.engine.OracleMessage
 import btc.engine.OracleState
@@ -163,6 +169,31 @@ class OverlayService : Service() {
         process(candles, closed)
     }
 
+    // ---- operation rooms ----
+    private val roomViews = HashMap<String, RoomsView?>(); private val roomsDesk = RoomsDesk(); private var lastRoomAlert: RoomAlert? = null
+    private var roomsWin: RoomsWindow? = null
+
+    private fun showRooms() {
+        if (roomsWin != null || !prefs.roomsVisible) return
+        val p = overlayParams(wrap(), wrap(), prefs.roomsX, prefs.roomsY); clamp(p, null)
+        val v = RoomsWindow(this)
+        v.setOnTouchListener(Dragger(v, p, pinch = false, onTap = { runCatching { startActivity(Intent(this, RoomsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }, onLong = {}) { clamp(p, v); runCatching { wm.updateViewLayout(v, p) }; prefs.roomsX = p.x; prefs.roomsY = p.y })
+        if (runCatching { wm.addView(v, p) }.isSuccess) roomsWin = v
+    }
+
+    /** An instruction of the rooms reaches the user: its own vibration and tone, so it is recognised without looking. */
+    private fun deliverRoom(a: RoomAlert) {
+        log.event("ROOMS_" + a.kind.name, a.time, (a.text + " | " + a.why).replace(',', ' '))
+        if (!prefs.alertBtc) return
+        lastAlert = "Salas: " + a.text; lastAlertAt = a.time
+        val close = a.kind == RoomAlertKind.FECHE
+        if (prefs.vibrate) { val on = prefs.vibrateStrength.coerceIn(1, 255)
+            val t = if (close) longArrayOf(0, 300, 120, 300, 120, 300) else LongArray(1 + 2 * a.minutes.coerceAtMost(3)) { if (it == 0) 0 else if (it % 2 == 1) 110 else 80 }
+            runCatching { getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createWaveform(t, IntArray(t.size) { if (it % 2 == 1) on else 0 }, -1)) } }
+        if (prefs.sound) runCatching { tone?.startTone(if (close) ToneGenerator.TONE_PROP_NACK else if (a.dir > 0) ToneGenerator.TONE_PROP_BEEP else ToneGenerator.TONE_PROP_BEEP2, if (close) 450 else 220) }
+        render()
+    }
+
     private fun process(candles: List<Candle>, closed: Boolean) {
         val t0 = System.nanoTime(); val now = System.currentTimeMillis()
         val stale = feed?.isStale() == true
@@ -172,6 +203,7 @@ class OverlayService : Service() {
         val f = if (stale || candles.size < ScalpDesk.MIN_CANDLES) null else btcDesk.features(candles)
         if (f != null) { val u = engine.updateDetailed(candles, closed, false, now, f); LiveState.out = u.display; LiveState.sources = src; LiveState.updatedAt = now }
         val q = RobotHub.screen?.takeIf { now - RobotHub.screenAt < 3000 && it.confident && it.instrument == Instrument.BTCUSDT }?.quote
+        roomViews["BTCUSDT"] = if (stale) null else runCatching { Rooms.evaluate(candles, now) }.getOrNull()
         var up = btcDesk.update(candles, closed, q?.spread ?: Double.NaN, stale, problems, f, nowMs = now); btcRecent = candles.takeLast(30)
         up = ScalpDesk.Update(up.signal.copy(latencyMicros = (System.nanoTime() - t0) / 1000), up.panel, up.trades, up.opened, up.change, up.features)
         val fd = feed
@@ -192,6 +224,7 @@ class OverlayService : Service() {
         var up = goldDesk.update(cs, false, q?.spread ?: Double.NaN, stale && cs.size >= ScalpDesk.MIN_CANDLES, listOf("volume (a corretora não mostra)", "livro de ofertas", "futuros"), nowMs = now); goldRecent = cs.takeLast(30)
         if (!reading) up = ScalpDesk.Update(up.signal.copy(blocked = "XAUUSD usa o preço da sua corretora: ligue a leitura da tela do MetaTrader em Configurações › Execução e leitura de tela"), null, emptyList(), false, null, null)
         else if (q == null && cs.size < ScalpDesk.MIN_CANDLES) up = ScalpDesk.Update(up.signal.copy(blocked = "Abra o XAUUSD no MetaTrader para o aplicativo ler o preço · " + up.signal.blocked), null, emptyList(), false, null, null)
+        roomViews["XAUUSD"] = if (stale) null else runCatching { Rooms.evaluate(cs, now, emptyMap()) }.getOrNull()      // no calibration for gold: reading only, no instruction
         val newBar = cs.size != goldBars; goldBars = cs.size
         publish(up, now, reading, stale, q?.let { it.spread > Instrument.XAUUSD.maxSpread } ?: false, newBar, 0L, if (q != null) now else 0L, -1L)     // the broker's screen carries no event time: never estimated
         gold = up; main.post(::render)
@@ -217,11 +250,17 @@ class OverlayService : Service() {
             set.second, set.third))
         if (fired.isNotEmpty()) main.post { fired.forEach(::deliver) }
         val od = if (sym == "XAUUSD") goldOracle else btcOracle
-        val (ov, said) = od.update(g, up.panel, up.features, OracleInput(closedCandle, now, eventMs, receivedMs, spreadHigh, feedLatency)); oracleViews[sym] = ov
+        val (ov, said) = od.update(g, up.panel, up.features, OracleInput(closedCandle, now, eventMs, receivedMs, spreadHigh, feedLatency, roomViews[sym])); oracleViews[sym] = ov
         for (t in od.drainTrades()) log.event("ORACLE_TRADE", t.exitTime, "$sym ${t.level.name} ${t.dir} ${t.why} ${t.kind} entry=${t.entry} exit=${t.exit} net=${"%.2f".format(java.util.Locale.US, t.net)} bars=${t.bars} sec=${t.second}")
         if (closedCandle && up.panel != null) prefs.saveOracleMemory(sym, od.memory.serialize())
         val audible = prefs.alertOn(AlertType.ORACULO) && (if (sym == "XAUUSD") prefs.alertGold else prefs.alertBtc)
         if (said.isNotEmpty()) main.post { said.forEach { deliverOracle(it, audible) } }
+        val rv = roomViews[sym]
+        if (sym == "BTCUSDT") {
+            val ra = if (stale || !connected) emptyList() else roomsDesk.update(rv, g.price, now)
+            if (ra.isNotEmpty()) { lastRoomAlert = ra.last(); main.post { ra.forEach(::deliverRoom) } }
+            LiveState.rooms[sym] = RoomsLive(rv, roomsDesk.op, lastRoomAlert)
+        } else LiveState.rooms[sym] = RoomsLive(rv, null, null)
     }
 
     private fun toTrade(t: ScalpTrade) = Trade(t.dir, t.entryTime, t.exitTime, t.entry, t.exit, t.pnlNet, t.bars, Grade.entries[minOf(t.quality.ordinal, 3)], t.regime, t.reason.replace(',', ' '), 0.0, 0.0)
@@ -362,12 +401,13 @@ class OverlayService : Service() {
             v.setOnTouchListener(Dragger(v, p, pinch = false, onTap = { act(prefs.iconTap, false) }, onLong = {}) { clamp(p, v); runCatching { wm.updateViewLayout(v, p) }; prefs.iconX = p.x; prefs.iconY = p.y; separate() })
             clamp(p, null); runCatching { wm.addView(v, p) }; icon = v; iconParams = p
         }
-        showOracle()
+        showOracle(); showRooms()
         render()
     }
 
     private fun removeWindows() {
-        for (v in listOfNotNull(if (::root.isInitialized) root else null, icon, spec, oracleWin)) runCatching { wm.removeView(v) }
+        for (v in listOfNotNull(if (::root.isInitialized) root else null, icon, spec, oracleWin, roomsWin)) runCatching { wm.removeView(v) }
+        roomsWin = null
         icon = null; iconParams = null; spec = null; specParams = null; oracleWin = null; oracleParams = null
     }
 
@@ -411,7 +451,7 @@ class OverlayService : Service() {
         val secs = (60 - (System.currentTimeMillis() / 1000) % 60).toInt()
         val alert = lastAlert.takeIf { System.currentTimeMillis() - lastAlertAt < 10_000 } ?: ""
         panel.apply(PanelData(up?.signal, if (gold) null else conn, secs, if (gold) "Corretora (tela do MetaTrader)" else "Binance", alert, if (gold) goldRecent else btcRecent))
-        icon?.set(up?.panel); spec?.set(up?.panel, desk.timeline.changes); oracleWin?.set(oracleViews[sym])
+        icon?.set(up?.panel); spec?.set(up?.panel, desk.timeline.changes); oracleWin?.set(oracleViews[sym]); roomsWin?.set(LiveState.rooms[sym])
         LiveState.conn = conn; LiveState.stale = feed?.isStale() ?: true
         val ro = RobotHub.output; strip?.apply(ro)
         if (root.isAttachedToWindow) { val loc = IntArray(2); root.getLocationOnScreen(loc); RobotHub.panelBox = Box(loc[0], loc[1], loc[0] + root.width, loc[1] + root.height) }

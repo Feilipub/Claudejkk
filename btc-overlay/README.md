@@ -1,6 +1,10 @@
-# BTC Signal 5.4 Oráculo Supreme — central de scalping M1 com painéis flutuantes e 50 especialistas
+# BTC Signal 5.5 — central de scalping M1 com painéis flutuantes, 50 especialistas e 3 salas de operação
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
+
+## 5.5.0 — Salas de operação
+
+Três salas (Impulso, Reversão, Tendência) com 50 traders cada: 150 agentes de regras fixas, votando sobre os candles reais. As salas dão instruções com relógio — COMPRA/VENDA — SCALP RÁPIDO (1 MIN), FAÇA 2 MINUTOS DE SCALP, SCALP LONGO — 5 MINUTOS, FECHE A OPERAÇÃO — numa faixa flutuante própria, e a leitura delas segue junto com cada entrada do Oráculo. Tela "Salas de operação" com cada trader, regra, voto ao vivo e acerto medido. Medição em [`docs/rooms-lab.md`](docs/rooms-lab.md) e resumo em [`docs/btc-signal-5.5.md`](docs/btc-signal-5.5.md): 36% de acerto e −US$ 5,16 por operação depois do custo (teste fora da amostra); +US$ 1,24 antes do custo.
 
 ## 5.4.0 — 50 especialistas, preço negócio a negócio e modo Autônomo de volta
 

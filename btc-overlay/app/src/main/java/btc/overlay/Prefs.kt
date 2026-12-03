@@ -118,6 +118,9 @@ class Prefs(ctx: Context) {
     fun oracleMemory(sym: String) = p.getString("omem_" + sym, "") ?: ""
     fun saveOracleMemory(sym: String, s: String) = set("omem_" + sym, s)
     var oracleVisible: Boolean get() = b("ovis", true); set(v) = set("ovis", v)
+    var roomsVisible: Boolean get() = b("rvis", true); set(v) = set("rvis", v)
+    var roomsX: Int get() = i("rx", 24); set(v) = set("rx", v)
+    var roomsY: Int get() = i("ry", 420); set(v) = set("ry", v)
     var oracleX: Int get() = i("ox", 24); set(v) = set("ox", v)
     var oracleY: Int get() = i("oy", 1100); set(v) = set("oy", v)
     var oracleWidth: Int get() = i("ow", ORACLE_W); set(v) = set("ow", v)

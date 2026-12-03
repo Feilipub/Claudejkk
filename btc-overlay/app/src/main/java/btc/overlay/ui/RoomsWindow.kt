@@ -1,0 +1,62 @@
+package btc.overlay.ui
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
+import android.view.Gravity
+import android.widget.LinearLayout
+import android.widget.TextView
+import btc.engine.RoomAlertKind
+import btc.engine.RoomsDesk
+import btc.overlay.RoomsLive
+import btc.overlay.ui.Theme.dp
+import btc.overlay.ui.Theme.dpi
+import java.util.Locale
+
+/**
+ * Floating strip of the operation rooms: one big instruction with a countdown
+ * ("COMPRA — SCALP RÁPIDO (1 MIN) · 0:42", "FECHE A OPERAÇÃO"), the vote of each room and what
+ * history measured for the combination on screen. Drag it anywhere; a tap opens the rooms screen.
+ */
+class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
+    private val head = tv(10f, Theme.MUTED, false); private val big = tv(17f, Color.WHITE, true); private val votes = tv(11f, Theme.TEXT, false); private val stat = tv(10f, Theme.MUTED, false)
+    private val bigBg = GradientDrawable().apply { cornerRadius = ctx.dp(10f) }
+    private var live: RoomsLive? = null
+    private val tick = object : Runnable { override fun run() { paint(); postDelayed(this, 250) } }
+
+    init {
+        orientation = VERTICAL; setPadding(ctx.dpi(10), ctx.dpi(7), ctx.dpi(10), ctx.dpi(8)); minimumWidth = ctx.dpi(230)
+        background = GradientDrawable().apply { cornerRadius = ctx.dp(14f); setColor(Color.parseColor("#F00B1220")); setStroke(ctx.dpi(1), Theme.STROKE) }
+        head.text = "SALA DE OPERAÇÃO · 150 traders"; head.letterSpacing = 0.08f
+        big.background = bigBg; big.gravity = Gravity.CENTER; big.setPadding(ctx.dpi(8), ctx.dpi(7), ctx.dpi(8), ctx.dpi(7)); big.maxLines = 2
+        addView(head); addView(big, lp(5)); addView(votes, lp(5)); addView(stat, lp(2))
+        paint()
+    }
+
+    private fun tv(size: Float, color: Int, bold: Boolean) = TextView(context).apply { textSize = size; setTextColor(color); typeface = if (bold) Theme.BOLD else Theme.MEDIUM; includeFontPadding = false; fontFeatureSettings = Theme.TNUM }
+    private fun lp(top: Int) = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = context.dpi(top) }
+    private fun TextView.put(s: String) { if (!TextUtils.equals(text, s)) text = s }
+
+    fun set(l: RoomsLive?) { live = l; paint() }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); removeCallbacks(tick); post(tick) }
+    override fun onDetachedFromWindow() { removeCallbacks(tick); super.onDetachedFromWindow() }
+
+    private fun paint() {
+        val l = live; val now = System.currentTimeMillis(); val v = l?.view
+        if (l == null || v == null || now - v.time > 15_000) { big.put("AGUARDANDO DADOS"); bigBg.setColor(Theme.STROKE); votes.put("as salas precisam de 140 candles de M1"); stat.put(""); return }
+        val op = l.op; val last = l.last
+        when {
+            op != null -> { val left = ((op.end - now) / 1000).coerceAtLeast(0)
+                big.put((if (op.dir > 0) "COMPRA" else "VENDA") + " — " + RoomsDesk.label(op.minutes) + "\nfaltam " + left / 60 + ":" + String.format(Locale.US, "%02d", left % 60))
+                bigBg.setColor(if (left <= 10 && (now / 400) % 2 == 0L) Theme.ACCENT else if (op.dir > 0) Color.parseColor("#15803D") else Color.parseColor("#B91C1C")) }
+            last != null && last.kind == RoomAlertKind.FECHE && now - last.time < 12_000 -> { big.put("FECHE A OPERAÇÃO\n" + last.why); bigBg.setColor(if ((now / 400) % 2 == 0L) Theme.ACCENT else Color.parseColor("#7C2D12")) }
+            v.dir != 0 && v.plan == null -> { big.put("SEM INSTRUÇÃO\ncombinação sem histórico medido"); bigBg.setColor(Theme.STROKE) }
+            v.dir != 0 -> { big.put("LADO " + (if (v.dir > 0) "COMPRA" else "VENDA") + " MANTIDO\nsem novo sinal: aguarde a próxima virada"); bigBg.setColor(Theme.STROKE) }
+            else -> { big.put("AGUARDE\nsalas sem lado definido"); bigBg.setColor(Theme.STROKE) }
+        }
+        votes.put(v.rooms.joinToString("  ") { it.name + " " + it.buy + "×" + it.sell + (if (it.dir > 0) " ▲" else if (it.dir < 0) " ▼" else " ·") })
+        val p = op?.plan ?: v.plan
+        stat.put(if (p == null) "compra × venda em cada sala de 50" else String.format(Locale("pt", "BR"), "histórico: %.0f%% de acerto, US$ %+.2f por operação a 1 BTC (%d casos)", p.win * 100, p.exp, p.n))
+    }
+}
