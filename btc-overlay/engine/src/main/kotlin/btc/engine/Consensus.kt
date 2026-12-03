@@ -15,7 +15,7 @@ data class Tally(val buy: Int, val sell: Int, val total: Int) {
  */
 class Consensus(
     val threshold: Double = 0.80,
-    val indicators: List<Indicator> = Indicators.all(),
+    val indicators: List<Indicator> = Indicators.original(),
 ) {
     @Volatile var signal: Signal = Signal.NEUTRO
         private set

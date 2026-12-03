@@ -1,45 +1,49 @@
-# BTC Sinal 2.0 — inteligência de scalping BTCUSDT M1
+# BTC Signal 3.0 — 86 indicadores, BTCUSDT, somente M1
 
-App Android que flutua sobre o MetaTrader. **Nunca envia ordens**: mostra o estado e você decide.
+Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
 
-| Estado | Cor | Quando |
-|---|---|---|
-| ▲ COMPRA / ▼ VENDA | verde / vermelho | posição virtual aberta pelo consenso confirmado |
-| ⚠ SAIA DA OPERAÇÃO | laranja | risco da posição ≥ 75 (Exit Intelligence). Não inverte a posição |
-| POSSÍVEL REVERSÃO | amarelo | evidência de virada ≥ 50 (Reversal Intelligence). Não inverte |
-| AGUARDANDO | cinza | sem posição, sem confirmação, ou dados atrasados |
+## O que há na versão 3.0
+
+- **86 indicadores M1** (36 originais + 50 novos) em 10 grupos: tendência, momentum, volatilidade, volume, livro de ofertas, fluxo de negócios, candles, estrutura de preço, reversão à média, derivativos. Lista e fórmulas: `engine/src/main/kotlin/btc/engine/Indicators.kt`.
+- **Dados reais**: velas, número de negócios e volume taker (Binance spot); livro de ofertas de 5 níveis; futuros USDT-M (mark/index, liquidações, vela do perpétuo, open interest). Fonte que não entrega = indicador "indisponível", fora da conta, pesos redistribuídos. Nada é simulado.
+- **Consenso de 86**: voto +1/−1/0, peso por grupo, indicadores correlacionados contam como um voto (`Clusters.kt`, gerado do treino), consenso bruto, ponderado, por grupo e por fonte, conflitos, estabilidade e nota de qualidade 0–100.
+- **Entrada com 10 verificações** simultâneas (direção, momentum, volume, fluxo, estrutura, volatilidade, liquidez, candle, falso rompimento, condições de entrada). Nota A+/A/B/C pelo número de falhas.
+- **Saída em dois níveis**: ATENÇÃO (risco 50) e SAIA DA OPERAÇÃO (risco 75). Nenhum inverte a posição.
+- **Inteligência temporal**: SINAL EM FORMAÇÃO durante o candle, CONFIRMADO NO FECHAMENTO ou INVALIDADO. Decisão só no fechamento do M1; o risco é avaliado em tempo real.
+- **Tela dos 86 indicadores**: valor, voto, peso, disponibilidade e última atualização de cada um.
+
+## Resultado real (detalhes em `docs/backtest-report.md`)
+
+Teste fora da amostra, jul–dez/2026, custo US$ 6,40 por operação por 1 BTC:
+
+| | Operações | Acerto | Profit factor | Líquido |
+|---|---|---|---|---|
+| 86 indicadores, configuração validada | 98 (0,6/dia) | 45,9% | 1,34 | +US$ 16.595 |
+| 36 indicadores, configuração validada | 342 (2,2/dia) | 44,4% | 1,12 | +US$ 11.862 |
+| 86 indicadores em frequência de scalping | 3.931 (25/dia) | 34,6% | 0,89 | −US$ 36.657 |
+
+A configuração validada opera pouco e segura posições por cerca de 38 horas; em 2025 ela perdeu US$ 21.579. A amostra é pequena e o resultado não é garantia. Nove indicadores (livro, open interest, liquidações, prêmio) só existem ao vivo e nunca passaram por backtest. O app não foi testado em um celular real.
 
 ## Arquitetura
 - `engine/` (Kotlin puro, testável no JVM, usado pelo app e pelo backtest):
-  - `Indicators.kt` — 36 indicadores M1, cada um num grupo (médias, osciladores, momentum, tendência, canais, volume, velas).
-  - `Features.kt` — contexto sem dados futuros: ADX, ATR e largura de Bollinger em percentil, volume relativo, topos/fundos confirmados 3 velas depois, divergências RSI/MACD, rompimentos falsos, rejeições.
-  - `Intelligence.kt` — Market Regime Engine, Sideways Detector, consenso ponderado, Entry Confirmation (A+/A/B/C), Reversal Intelligence, Exit Intelligence (risco 0–100), Position Management (stop por ATR, trailing, MFE/MAE).
-  - `SignalEngine.kt` — `Decider` (decisor único) e `LiveEngine`.
-  - `CandleBook.kt`, `BinanceFeed.kt` — vela em formação × fechada, buracos, eventos fora de ordem, backoff exponencial, latência, relógio do servidor, vigia de dados atrasados.
+  - `Indicators.kt` — os 86 indicadores M1 (valor + voto), grupo e fonte de dados de cada um.
+  - `Clusters.kt` — conjuntos de indicadores correlacionados (gerado por `Backtest calibrate`).
+  - `Features.kt` — votos, disponibilidade e contexto sem dados futuros (ADX, ATR, percentis, topos/fundos confirmados, divergências, rompimentos falsos).
+  - `Intelligence.kt` — regime de mercado, detector de lateralidade, consenso de 86, entrada com 10 verificações, reversão, saída (risco 0–100), gestão de posição.
+  - `SignalEngine.kt` — `Decider` (decisor único) e `LiveEngine` (fases do candle, linhas do painel de 86).
+  - `Micro.kt` — agregados por minuto do livro de ofertas e dos futuros.
+  - `CandleBook.kt`, `BinanceFeed.kt` — velas, livro e futuros ao vivo; reconexão, latência, dados atrasados.
   - `EngineConfig.kt` — todos os parâmetros; os padrões são os validados.
-  - `Backtest.kt` — treino 2025 / validação 2026-S1 / teste 2026-S2 → `docs/backtest-report.md`.
-- `app/` — painel flutuante, tela inicial, estatísticas (24 h / 7 d / 30 d), registro local dos sinais simulados.
-
-## Regras de decisão
-1. Entrar ou inverter: consenso bruto **e** ponderado ≥ alvo (85% validado; +5 pontos em mercado lateral) **e** nota ≥ mínima (A validado).
-2. SAIA DA OPERAÇÃO: risco ≥ 75; rearma abaixo de 60; por padrão só avisa (opção de fechar a posição virtual, com 3 velas de espera).
-3. POSSÍVEL REVERSÃO: só aviso, fica visível por 2 velas.
-4. Sem decisões com dados atrasados (mais de 5 s sem mensagem).
-
-## Resultados (ver `docs/backtest-report.md`)
-Teste fora da amostra, jul–dez/2026, custo de US$ 6,40 por operação, por 1 BTC:
-
-| Configuração | Operações | Acerto | Profit factor | Resultado |
-|---|---|---|---|---|
-| Validada: 85%, nota ≥ A, saída só aviso | 1.557 | 36,5% | 0,82 | −US$ 45.012 |
-| Mesma, fechando no alerta SAIA | 2.862 | 25,8% | 0,86 | −US$ 23.651 |
-| v1 (36 votos iguais, 80%) | 17.661 | 30,1% | 0,83 | −US$ 131.343 |
-
-Nenhuma configuração foi lucrativa depois do custo. Use em conta demo.
+  - `Backtest.kt` — comparativo 36 × 86, treino 2025 / validação 2026-S1 / teste 2026-S2, walk-forward → `docs/backtest-report.md`.
+- `app/` — painel flutuante, tela inicial, tela dos 86 indicadores, estatísticas, registro local dos sinais simulados.
 
 ## Comandos
 ```
-./gradlew :engine:test                       # 32 testes (unidade, integração, reconexão, sem look-ahead, desempenho)
-./gradlew :engine:installDist && engine/build/install/engine/bin/engine dados.csv docs/backtest-report.md 6.4
+./gradlew :engine:test                       # 54 testes
+LIVE_SMOKE=1 ./gradlew :engine:test --tests 'btc.engine.LiveSmokeTest' -i   # conferência com a Binance real
+./gradlew :engine:installDist
+engine/build/install/engine/bin/engine calibrate dados.csv engine/src/main/kotlin/btc/engine/Clusters.kt
+engine/build/install/engine/bin/engine run dados.csv docs/backtest-report.md 6.4
 ./gradlew :app:assembleRelease               # exige Android SDK (o CI gera o APK)
 ```
+CSV: `datetime(ms),open,high,low,close,volume,trades,takerBuy,perpClose`.

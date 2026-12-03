@@ -186,4 +186,41 @@ object Ta {
         }
         return ph to pl
     }
+
+    /** Rolling z-score of x over [p] bars (NaN until the window is full of data; 0 when the window is flat). */
+    fun zscore(x: DoubleArray, p: Int): DoubleArray {
+        val out = nan(x.size)
+        for (i in p - 1 until x.size) {
+            var s = 0.0; var bad = false
+            for (k in 0 until p) { val v = x[i - k]; if (v.isNaN()) { bad = true; break }; s += v }
+            if (bad) continue
+            val m = s / p; var q = 0.0
+            for (k in 0 until p) { val d = x[i - k] - m; q += d * d }
+            val sd = sqrt(q / p); out[i] = if (sd > 0) (x[i] - m) / sd else 0.0
+        }
+        return out
+    }
+
+    /** Rolling sum that yields NaN while any input in the window is NaN. */
+    fun sum(x: DoubleArray, p: Int): DoubleArray {
+        val out = nan(x.size)
+        for (i in p - 1 until x.size) {
+            var s = 0.0; var bad = false
+            for (k in 0 until p) { val v = x[i - k]; if (v.isNaN()) { bad = true; break }; s += v }
+            if (!bad) out[i] = s
+        }
+        return out
+    }
+
+    /** SMA that tolerates leading NaNs (NaN until a full window of finite values). */
+    fun mean(x: DoubleArray, p: Int): DoubleArray = sum(x, p).also { for (i in it.indices) it[i] /= p }
+
+    fun median(x: DoubleArray, p: Int): DoubleArray {
+        val out = nan(x.size); val buf = DoubleArray(p)
+        for (i in p - 1 until x.size) { for (k in 0 until p) buf[k] = x[i - k]; buf.sort(); out[i] = if (p % 2 == 1) buf[p / 2] else (buf[p / 2 - 1] + buf[p / 2]) / 2 }
+        return out
+    }
+
+    /** Value of x [n] bars ago (NaN before). */
+    fun lag(x: DoubleArray, n: Int) = DoubleArray(x.size) { if (it < n) Double.NaN else x[it - n] }
 }

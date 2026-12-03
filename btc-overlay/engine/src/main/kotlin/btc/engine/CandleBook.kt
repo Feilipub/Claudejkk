@@ -78,18 +78,68 @@ object BinanceParse {
         val ev = field(msg.substring(0, k), "E")?.toLongOrNull() ?: 0L
         return try {
             Kline(ev, Candle(field(body, "t")!!.toLong(), field(body, "o")!!.toDouble(), field(body, "h")!!.toDouble(),
-                field(body, "l")!!.toDouble(), field(body, "c")!!.toDouble(), field(body, "v")!!.toDouble()),
+                field(body, "l")!!.toDouble(), field(body, "c")!!.toDouble(), field(body, "v")!!.toDouble(),
+                trades = field(body, "n")?.toDoubleOrNull() ?: Double.NaN, takerBuy = field(body, "V")?.toDoubleOrNull() ?: Double.NaN),
                 field(body, "x") == "true")
         } catch (e: Exception) { null }
     }
 
-    private val row = Regex("""\[(\d+),"([\d.]+)","([\d.]+)","([\d.]+)","([\d.]+)","([\d.]+)",(\d+)""")
+    // [openTime, open, high, low, close, volume, closeTime, quoteVolume, trades, takerBuyBase, ...]
+    private val row = Regex("""\[(\d+),"([\d.]+)","([\d.]+)","([\d.]+)","([\d.]+)","([\d.]+)",(\d+)(?:,"([\d.]+)",(\d+),"([\d.]+)")?""")
 
-    /** Parses /api/v3/klines. Returns candles and their close times. */
+    /** Parses /api/v3/klines (spot) or /fapi/v1/klines (futures). Returns candles and their close times. */
     fun klines(json: String): List<Pair<Candle, Long>> = row.findAll(json).map { m ->
         val g = m.groupValues
-        Candle(g[1].toLong(), g[2].toDouble(), g[3].toDouble(), g[4].toDouble(), g[5].toDouble(), g[6].toDouble()) to g[7].toLong()
+        Candle(g[1].toLong(), g[2].toDouble(), g[3].toDouble(), g[4].toDouble(), g[5].toDouble(), g[6].toDouble(),
+            trades = g[9].toDoubleOrNull() ?: Double.NaN, takerBuy = g[10].toDoubleOrNull() ?: Double.NaN) to g[7].toLong()
     }.toList()
+
+    /** Name of the stream in a combined-stream envelope `{"stream":"...","data":{...}}`, or "" for a raw message. */
+    fun stream(msg: String): String = if (msg.startsWith("{\"stream\":\"")) msg.substring(11, msg.indexOf('"', 11)) else ""
+
+    class Depth(val bidP: DoubleArray, val bidQ: DoubleArray, val askP: DoubleArray, val askQ: DoubleArray)
+
+    private fun levels(msg: String, key: String): Pair<DoubleArray, DoubleArray>? {
+        val k = msg.indexOf("\"$key\":[["); if (k < 0) return null
+        val end = msg.indexOf("]]", k); if (end < 0) return null
+        val nums = msg.substring(k + key.length + 4, end).split(',').map { it.trim('[', ']', '"').toDoubleOrNull() ?: return null }
+        if (nums.size < 2 || nums.size % 2 != 0) return null
+        return DoubleArray(nums.size / 2) { nums[2 * it] } to DoubleArray(nums.size / 2) { nums[2 * it + 1] }
+    }
+
+    /** Parses a partial book depth message (`<symbol>@depth5`, one snapshot per second, or REST /api/v3/depth). */
+    fun depth(msg: String): Depth? {
+        val b = levels(msg, "bids") ?: levels(msg, "b") ?: return null
+        val a = levels(msg, "asks") ?: levels(msg, "a") ?: return null
+        return Depth(b.first, b.second, a.first, a.second)
+    }
+
+    data class Mark(val eventTime: Long, val mark: Double, val index: Double)
+
+    /** Parses a futures `<symbol>@markPrice@1s` message ("p" = mark price, "i" = index price). */
+    fun markPrice(msg: String): Mark? {
+        if (!msg.contains("\"markPriceUpdate\"")) return null
+        return try { Mark(field(msg, "E")!!.toLong(), field(msg, "p")!!.toDouble(), field(msg, "i")!!.toDouble()) } catch (e: Exception) { null }
+    }
+
+    data class Liquidation(val eventTime: Long, val buy: Boolean, val qty: Double)
+
+    /** Parses a futures `<symbol>@forceOrder` message ("S" = side, "z" = filled quantity, "q" = order quantity). */
+    fun forceOrder(msg: String): Liquidation? {
+        if (!msg.contains("\"forceOrder\"")) return null
+        val o = msg.indexOf("\"o\":{"); if (o < 0) return null
+        val body = msg.substring(o)
+        return try {
+            val qty = field(body, "z")?.toDoubleOrNull()?.takeIf { it > 0 } ?: field(body, "q")!!.toDouble()
+            Liquidation(field(msg.substring(0, o), "E")!!.toLong(), field(body, "S") == "BUY", qty)
+        } catch (e: Exception) { null }
+    }
+
+    /** Parses GET /fapi/v1/openInterest: (open interest in contracts, exchange time). */
+    fun openInterest(json: String): Pair<Double, Long>? {
+        val oi = field(json, "openInterest")?.toDoubleOrNull() ?: return null
+        return oi to (field(json, "time")?.toLongOrNull() ?: 0L)
+    }
 
     fun serverTime(json: String): Long? = field(json, "serverTime")?.toLongOrNull()
 }

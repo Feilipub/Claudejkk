@@ -9,12 +9,49 @@ import kotlin.math.min
  * uses only bars 0..i (pivots become visible [PIVOT_K] bars after they form), so the same
  * arrays drive both the live engine (last index) and the backtest (every index).
  */
-class Features(val s: Series, val indicators: List<Indicator>) {
+class Features(val s: Series, val indicators: List<Indicator>, keepValues: Boolean = false, useLiveOnly: Boolean = true,
+               excluded: Set<String> = emptySet()) {
     val n = s.size
-    /** votes[k][i]: vote of indicator k at bar i. */
-    val votes: Array<IntArray> = Array(indicators.size) { indicators[it].votes(s) }
+    /** votes[k][i]: vote of indicator k at bar i (-1, 0, +1); always 0 where unavailable. */
+    val votes: Array<ByteArray>
+    /** avail[k][i]: indicator k has real data at bar i and takes part in the consensus. */
+    val avail: Array<BooleanArray>
+    /** hasData[k][i]: the indicator's value is defined (may still be excluded from the consensus). */
+    val hasData: Array<BooleanArray>
+    /** values[k][i], kept only for the live panel (null in the backtest to save memory). */
+    val values: Array<DoubleArray>?
     val groupOf: IntArray = IntArray(indicators.size) { indicators[it].group.ordinal }
-    val groupSize: IntArray = IntArray(Group.entries.size).also { a -> groupOf.forEach { a[it]++ } }
+    val sourceOf: IntArray = IntArray(indicators.size) { indicators[it].source.ordinal }
+    /** Correlation cluster of each indicator (see [Clusters]); indicators in one cluster share one vote. */
+    val clusterOf: IntArray
+    val clusterCount: Int
+    private val index: Map<String, Int> = indicators.withIndex().associate { it.value.name to it.index }
+    fun idx(name: String) = index[name] ?: -1
+    /** Vote of the named indicator at bar i, 0 when absent or unavailable. */
+    fun voteOf(k: Int, i: Int) = if (k < 0) 0 else votes[k][i].toInt()
+
+    init {
+        val vs = ArrayList<DoubleArray>()
+        votes = Array(indicators.size) { ByteArray(n) }
+        hasData = Array(indicators.size) { BooleanArray(n) }
+        avail = Array(indicators.size) { k ->
+            val ind = indicators[k]; val c = ind.calc(s); val counted = (useLiveOnly || !ind.liveOnly) && ind.name !in excluded
+            if (keepValues) vs += c.value
+            val hd = hasData[k]; val vt = votes[k]
+            BooleanArray(n) { i -> val ok = !c.value[i].isNaN(); hd[i] = ok; if (ok && counted) { vt[i] = c.vote[i].toByte(); true } else false }
+        }
+        values = if (keepValues) vs.toTypedArray() else null
+        val ids = HashMap<String, Int>(); var next = 0
+        Clusters.groups.forEach { g -> val id = next++; g.forEach { ids[it] = id } }
+        clusterOf = IntArray(indicators.size) { k ->
+            val id = ids[indicators[k].name]
+            // a stored cluster only applies between indicators of the same group
+            if (id != null) id * Group.entries.size + groupOf[k] + 1_000_000 else -1
+        }
+        val remap = HashMap<Int, Int>(); var cc = 0
+        for (k in clusterOf.indices) clusterOf[k] = if (clusterOf[k] < 0) cc++ else remap.getOrPut(clusterOf[k]) { cc++ }
+        clusterCount = cc
+    }
 
     val close = s.c
     val atr = Ta.atr(s, 14)
@@ -118,18 +155,19 @@ class Features(val s: Series, val indicators: List<Indicator>) {
         }
     }
 
-    /** Raw tally at bar i. */
-    fun tally(i: Int): Tally {
-        var b = 0; var sl = 0
-        for (k in votes.indices) { val v = votes[k][i]; if (v > 0) b++ else if (v < 0) sl++ }
-        return Tally(b, sl, votes.size)
-    }
+    /** Close-to-close move over the last 5 bars in ATR units (late-entry / exhaustion filter). */
+    val move5 = DoubleArray(n) { if (it < 5 || atr[it].isNaN() || atr[it] == 0.0) 0.0 else (s.c[it] - s.c[it - 5]) / atr[it] }
+    /** Signed count of consecutive same-colour candles ending at bar i. */
+    val runLen = IntArray(n)
+    init { var run = 0; for (i in 0 until n) { val d = if (s.c[i] > s.o[i]) 1 else if (s.c[i] < s.o[i]) -1 else 0; run = if (d == 0) 0 else if (d * run > 0) run + d else d; runLen[i] = run } }
+    /** Z-score of the bid-ask spread (NaN without order-book data). */
+    val spreadZ = Ta.zscore(s.spreadBps, 10)
 
-    /** Mean vote per group at bar i, in [-1, 1], indexed by [Group.ordinal]. */
-    fun groupMeans(i: Int): DoubleArray {
-        val sum = DoubleArray(Group.entries.size)
-        for (k in votes.indices) sum[groupOf[k]] += votes[k][i]
-        return DoubleArray(sum.size) { if (groupSize[it] == 0) 0.0 else sum[it] / groupSize[it] }
+    /** Raw tally at bar i over the available indicators. */
+    fun tally(i: Int): Tally {
+        var b = 0; var sl = 0; var t = 0
+        for (k in votes.indices) { if (!avail[k][i]) continue; t++; val v = votes[k][i]; if (v > 0) b++ else if (v < 0) sl++ }
+        return Tally(b, sl, t)
     }
 
     companion object { const val PIVOT_K = 3 }

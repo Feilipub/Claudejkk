@@ -17,10 +17,16 @@ data class ConnStatus(
     enum class State { CONECTANDO, AO_VIVO, ATRASADO, RECONECTANDO }
 }
 
+/** Which real-time sources are delivering right now (drives the "indisponível" marks on the panel). */
+data class SourceStatus(val book: Boolean, val futures: Boolean, val openInterest: Boolean)
+
 /**
- * Binance 1-minute kline feed: REST history + server-clock sync, then the kline WebSocket.
- * Exponential-backoff reconnects across mirror hosts, stale-data watchdog, latency from the
- * exchange event time, and REST resync when a minute is missing.
+ * Binance 1-minute feed: REST history + server-clock sync, then one combined WebSocket with the
+ * spot kline (price, volume, trades, taker flow) and the 5-level order book. A second, optional
+ * connection reads the USDT-M futures market (mark/index price, liquidations, perpetual kline)
+ * and polls open interest. Exponential-backoff reconnects across mirror hosts, stale-data
+ * watchdog, latency from the exchange event time, REST resync when a minute is missing.
+ * If the futures or book source is down, its indicators become unavailable; nothing is estimated.
  */
 class BinanceFeed(
     private val symbol: String,
@@ -31,12 +37,20 @@ class BinanceFeed(
     private val staleMs: Long = 5_000,
     private val backoff: Backoff = Backoff(),
     private val clock: () -> Long = System::currentTimeMillis,
+    /** Futures REST / WebSocket hosts; empty lists disable the futures sources. */
+    private val futRestHosts: List<String> = listOf("https://fapi.binance.com"),
+    private val futWsHosts: List<String> = listOf("wss://fstream.binance.com/market"),
+    private val oiPollMs: Long = 10_000,
 ) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS).readTimeout(0, TimeUnit.SECONDS)
         .pingInterval(15, TimeUnit.SECONDS).build()
     private val exec: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
     val book = CandleBook()
+    val micro = MicroAggregator()
+    @Volatile private var futWs: WebSocket? = null
+    private val futBackoff = Backoff(2_000, 60_000)
+    private var futGeneration = 0
     @Volatile private var ws: WebSocket? = null
     @Volatile private var running = false
     @Volatile private var lastMsgAt = 0L
@@ -52,10 +66,18 @@ class BinanceFeed(
         running = true
         exec.execute { syncHistory(); connect() }
         watchdog = exec.scheduleWithFixedDelay(::checkStale, 1, 1, TimeUnit.SECONDS)
+        if (futWsHosts.isNotEmpty()) exec.execute { syncPerpHistory(); connectFutures() }
+        if (futRestHosts.isNotEmpty()) exec.scheduleWithFixedDelay(::pollOpenInterest, 0, oiPollMs, TimeUnit.MILLISECONDS)
+    }
+
+    /** Sources that delivered within the last few seconds. */
+    fun sources(): SourceStatus {
+        val now = clock()
+        return SourceStatus(now - micro.lastDepthAt < staleMs, now - micro.lastFuturesAt < staleMs, now - micro.lastOiAt < 3 * oiPollMs)
     }
 
     fun stop() {
-        running = false; ws?.cancel(); watchdog?.cancel(false)
+        running = false; ws?.cancel(); futWs?.cancel(); watchdog?.cancel(false)
         exec.shutdownNow(); client.dispatcher.executorService.shutdown(); client.connectionPool.evictAll()
     }
 
@@ -64,8 +86,8 @@ class BinanceFeed(
 
     private fun status(s: ConnStatus.State, note: String = "") { state = s; onStatus(ConnStatus(s, latency, reconnects, note)) }
 
-    private fun get(path: String): String? {
-        for (host in restHosts) {
+    private fun get(path: String, hosts: List<String> = restHosts): String? {
+        for (host in hosts) {
             try {
                 client.newCall(Request.Builder().url(host + path).build()).execute().use { r ->
                     if (r.isSuccessful) return r.body!!.string()
@@ -89,7 +111,8 @@ class BinanceFeed(
         if (!running) return
         val gen = ++generation
         status(if (reconnects == 0) ConnStatus.State.CONECTANDO else ConnStatus.State.RECONECTANDO)
-        val url = "${wsHosts[wsIndex % wsHosts.size]}/ws/${symbol.lowercase()}@kline_1m"
+        val sym = symbol.lowercase(); micro.resetBook()
+        val url = "${wsHosts[wsIndex % wsHosts.size]}/stream?streams=$sym@kline_1m/$sym@depth5"
         ws = client.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
             override fun onMessage(webSocket: WebSocket, text: String) { if (gen == generation) handle(text) }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { if (gen == generation) scheduleReconnect("falha: ${t.javaClass.simpleName}") }
@@ -107,7 +130,49 @@ class BinanceFeed(
         try { exec.schedule({ if (book.size == 0) syncHistory(); connect() }, delay, TimeUnit.MILLISECONDS) } catch (_: Exception) { }
     }
 
+    // ---- futures: mark/index, liquidations, perpetual kline, open interest ----
+    private fun syncPerpHistory() {
+        val json = get("/fapi/v1/klines?symbol=$symbol&interval=1m&limit=400", futRestHosts) ?: return
+        BinanceParse.klines(json).forEach { micro.onPerpClose(it.first.openTime, it.first.close) }
+    }
+
+    private fun pollOpenInterest() {
+        if (!running) return
+        val oi = get("/fapi/v1/openInterest?symbol=$symbol", futRestHosts)?.let { BinanceParse.openInterest(it) } ?: return
+        micro.onOpenInterest(clock() + clockOffset, oi.first, clock())
+    }
+
+    private fun connectFutures() {
+        if (!running) return
+        val gen = ++futGeneration; val sym = symbol.lowercase()
+        val url = "${futWsHosts[gen % futWsHosts.size]}/stream?streams=$sym@markPrice@1s/$sym@forceOrder/$sym@kline_1m"
+        fun retry() {
+            if (!running || gen != futGeneration) return
+            futGeneration++; futWs?.cancel()
+            try { exec.schedule({ syncPerpHistory(); connectFutures() }, futBackoff.next(), TimeUnit.MILLISECONDS) } catch (_: Exception) { }
+        }
+        futWs = client.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
+            override fun onMessage(webSocket: WebSocket, text: String) { if (gen == futGeneration) handleFutures(text) }
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = retry()
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = retry()
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null) }
+        })
+    }
+
+    private fun handleFutures(text: String) {
+        val stream = BinanceParse.stream(text); val now = clock()
+        when {
+            stream.contains("@markPrice") -> BinanceParse.markPrice(text)?.let { futBackoff.reset(); micro.onMark(it.eventTime, it.mark, it.index, now) }
+            stream.contains("@forceOrder") -> BinanceParse.forceOrder(text)?.let { micro.onLiquidation(it.eventTime, it.buy, it.qty) }
+            stream.contains("@kline") -> BinanceParse.kline(text)?.let { micro.onPerpClose(it.candle.openTime, it.candle.close) }
+        }
+    }
+
     private fun handle(text: String) {
+        if (BinanceParse.stream(text).contains("@depth")) {
+            BinanceParse.depth(text)?.let { micro.onDepth(clock() + clockOffset, it.bidP, it.bidQ, it.askP, it.askQ, clock()) }
+            return
+        }
         val k = BinanceParse.kline(text) ?: return
         lastMsgAt = clock(); backoff.reset()
         if (k.eventTime > 0) latency = (clock() + clockOffset - k.eventTime).coerceAtLeast(0)
@@ -121,7 +186,7 @@ class BinanceFeed(
 
     private fun publish() {
         val snap = book.snapshot()
-        if (snap.size >= MIN_BARS) onUpdate(snap, book.lastIsFinal)
+        if (snap.size >= MIN_BARS) onUpdate(micro.attach(snap), book.lastIsFinal)
     }
 
     private fun checkStale() {

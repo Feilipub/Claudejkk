@@ -27,4 +27,15 @@ object Fixtures {
 
     /** Wavy market used for no-look-ahead checks. */
     fun wave(n: Int) = fromCloses(List(n) { BASE + 300 * sin(it / 17.0) + 120 * sin(it / 5.0) + it * 0.5 }) { 5.0 + (it % 13) }
+
+    /**
+     * Adds deterministic trade-flow, perpetual and order-book/derivatives fields to plain candles,
+     * biased in the direction of each bar. Unit-test data only; the app and the backtest use real feeds.
+     */
+    fun withFlow(cs: List<Candle>, micro: Boolean = true) = cs.mapIndexed { i, c ->
+        val d = if (c.close > c.open) 1 else if (c.close < c.open) -1 else 0
+        c.copy(trades = 100.0 + (i % 7) * 10, takerBuy = c.volume * (0.5 + 0.2 * d), perpClose = c.close * (1 + 0.0002 * d) + 3,
+            micro = if (!micro) null else Micro(0.3 * d, 0.2 * d, 0.15 * d, 0.8 * d, 0.2 + (i % 5) * 0.01, 80_000.0 + i * 3.0 * d,
+                if (d < 0 && i % 9 == 0) 0.0 else (i % 4).toDouble() * maxOf(d, 0), (i % 3).toDouble() * maxOf(-d, 0), 0.0001 * d + (i % 6) * 1e-6))
+    }
 }
