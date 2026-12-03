@@ -1,6 +1,10 @@
-# BTC Signal 5.2 Oráculo — central de scalping M1 com painéis flutuantes e 40 especialistas
+# BTC Signal 5.3 Oráculo Supreme — central de scalping M1 com painéis flutuantes e 40 especialistas
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
+
+## Oráculo Supreme (5.3.0)
+
+O Oráculo passa a dar quatro comandos reais do motor de decisão: ENTRE NO SCALP — COMPRA, ENTRE NO SCALP — VENDA, SAIA DO SCALP e ATENÇÃO, com alvo, stop técnico, acompanhamento da operação e trilha de latência. Decide dentro da vela em três níveis de agressividade. Medido fora da amostra: os comandos saem 45–71 s mais cedo, mas nenhum nível tem resultado positivo depois do custo (profit factor 0,72–0,77). Detalhes e a revisão dos cinco agentes em `docs/btc-signal-5.3.md`.
 
 ## Oráculo (5.2.1)
 

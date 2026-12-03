@@ -2,6 +2,7 @@ package btc.overlay.ui
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
@@ -15,7 +16,6 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
-import android.text.style.RelativeSizeSpan
 import android.text.style.StyleSpan
 import android.util.TypedValue
 import android.view.Choreographer
@@ -26,6 +26,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import btc.engine.OracleCommand
 import btc.engine.OracleMessage
 import btc.engine.OracleState
 import btc.engine.OracleView
@@ -38,34 +39,47 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 
 // ---------------------------------------------------------------------------------------------
 // Helpers of the oracle window. Everything drawn below comes from real fields of [OracleView];
-// with no projection nothing that looks like one is drawn.
+// with no projection nothing that looks like one is drawn, and a missing stamp is shown as "–".
 // ---------------------------------------------------------------------------------------------
 
 private const val O_AA = Paint.ANTI_ALIAS_FLAG
 private val O_BR = Locale("pt", "BR")
+private val O_GOLD = Color.parseColor("#FFD54A")
+private val O_DARK = Color.parseColor("#0B1220")
 
 /** [color] with alpha 0..255. */
 private fun oa(color: Int, alpha: Int) = (color and 0xFFFFFF) or (alpha.coerceIn(0, 255) shl 24)
 private fun Context.osp(v: Float, scale: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v, resources.displayMetrics) * scale
 private fun TextView.oput(s: CharSequence) { if (!TextUtils.equals(text, s)) text = s }
 private fun View.oshow(on: Boolean) { val v = if (on) View.VISIBLE else View.GONE; if (visibility != v) visibility = v }
-private fun oprice(x: Double) = if (x.isNaN()) "–" else String.format(O_BR, "%,.2f", x)
-private fun opct(x: Double) = if (x.isNaN()) "–" else String.format(O_BR, "%.2f%%", x)
+/** Price: BTCUSDT without decimals, everything else with two; '.' separates thousands. */
+private fun oprice(x: Double, btc: Boolean) = if (x.isNaN() || x.isInfinite()) "–" else String.format(O_BR, if (btc) "%,.0f" else "%,.2f", x)
+private fun osigned(x: Double, btc: Boolean) = if (x.isNaN() || x.isInfinite()) "–" else String.format(O_BR, if (btc) "%+,.0f" else "%+,.2f", x)
+private fun opct(x: Double) = if (x.isNaN() || x.isInfinite()) "–" else String.format(O_BR, "%.2f%%", x)
+/** Readable ink over a filled band of colour [c]. */
+private fun oink(c: Int) = if (0.299f * Color.red(c) + 0.587f * Color.green(c) + 0.114f * Color.blue(c) > 110f) O_DARK else Color.WHITE
+/** Opaque blend of [a] towards [b] by [t]. */
+private fun omix(a: Int, b: Int, t: Float): Int {
+    val r = Color.red(a) + ((Color.red(b) - Color.red(a)) * t).toInt(); val g = Color.green(a) + ((Color.green(b) - Color.green(a)) * t).toInt()
+    val bl = Color.blue(a) + ((Color.blue(b) - Color.blue(a)) * t).toInt(); return Color.rgb(r, g, bl)
+}
 
 /**
  * The oracle's own mark: a prism holding an eye, with a scanning arc around it. Frame and arc use the theme
- * accent, the pupil the colour of the current state. [angle] and [pulse] are driven by the window's loop.
+ * accent, the pupil the colour of the current command or state. [angle] and [pulse] are driven by the window's loop.
  */
 private class OracleAvatar(ctx: Context, private val accent: Int) : View(ctx) {
     private val pen = Paint(O_AA).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val fill = Paint(O_AA); private val prism = Path(); private val eye = Path(); private val box = RectF()
     var tint = accent; var angle = -90f
-    /** 0 = no pulse, otherwise progress 0..1 of the new-message ring. */
+    /** 0 = no pulse, otherwise progress 0..1 of the activity ring (a new message arrived). */
     var pulse = 0f
     var drawMs = 0L
 
@@ -108,9 +122,127 @@ private class OracleScoreBar(ctx: Context, private val th: PanelTheme, private v
 }
 
 /**
+ * COMMAND BAND: the one thing read first. A full-width coloured plate with the command (or, with no command,
+ * the state) in the largest bold text that fits: one line, or two when [maxLines] allows and one is too narrow.
+ * A thin bar at the bottom shows how long a forming setup has held. [flash] (0..1, colour [flashColor]) is the
+ * overlay the window's loop animates; scale and alpha are plain view properties, so nothing here relayouts.
+ */
+private class OracleBand(ctx: Context, sc: Float) : View(ctx) {
+    private val d = resources.displayMetrics.density
+    private val p = Paint(O_AA); private val pen = Paint(O_AA).apply { style = Paint.Style.STROKE; strokeWidth = d }
+    private val txt = TextPaint(O_AA).apply { typeface = Theme.BOLD; textAlign = Paint.Align.CENTER }
+    private val minPx = ctx.osp(9f, sc); private val padH = 8f * d; private val capW = (270f * d).toInt()
+    private var base = ctx.osp(19f, sc); private var maxLines = 2; private var padV = 6f * d
+    private var text = ""; private var l1 = ""; private var l2 = ""; private var size = base; private var fitW = -1
+    private var fill = 0; private var ink = 0; private var stroke = 0; private var prog = -1f; private var progCol = 0
+    /** true = the band sizes itself to its text (minimised pill); false = it fills the given width. */
+    var wrap = false
+    var flash = 0f; var flashColor = 0; var drawMs = 0L
+
+    /** Text size (px), lines allowed and vertical padding (px) of the current size tier. Never requests a layout by itself. */
+    fun mode(basePx: Float, lines: Int, padVPx: Float) {
+        if (basePx == base && lines == maxLines && padVPx == padV) return
+        base = basePx; maxLines = lines; padV = padVPx; fitW = -1; forceLayout()
+    }
+
+    /** [prog] < 0 = no progress bar. Relayouts only when the text no longer fits the height it has. */
+    fun content(s: String, fill: Int, ink: Int, stroke: Int, prog: Float, progCol: Int) {
+        if (s == text && fill == this.fill && ink == this.ink && stroke == this.stroke && prog == this.prog && progCol == this.progCol) return
+        this.fill = fill; this.ink = ink; this.stroke = stroke; this.prog = prog; this.progCol = progCol
+        if (s != text) { text = s
+            if (wrap || width <= 0) requestLayout() else { fit(width); if (heightFor() != height) requestLayout() } }
+        invalidate()
+    }
+
+    private fun heightFor() = (2f * padV + (if (l2.isEmpty()) 1 else 2) * size * LINE).toInt()
+
+    /** Chooses the lines and the text size for a band [w] px wide. */
+    private fun fit(w: Int) {
+        fitW = w; val avail = w - 2f * padH; l1 = text; l2 = ""; size = base; txt.textSize = base
+        if (avail <= 0f || text.isEmpty()) return
+        val full = txt.measureText(text); if (full <= avail) return
+        var cut = -1; var skip = 1
+        if (maxLines >= 2) {
+            cut = text.indexOf(" — ")
+            if (cut >= 0) skip = 3 else { val mid = text.length / 2; var best = -1
+                for (i in text.indices) if (text[i] == ' ' && (best < 0 || abs(i - mid) < abs(best - mid))) best = i
+                cut = best }
+        }
+        var m = full
+        if (cut > 0) { l1 = text.substring(0, cut); l2 = text.substring(cut + skip); m = max(txt.measureText(l1), txt.measureText(l2)) }
+        if (m > avail) { size = max(minPx, base * avail / m); txt.textSize = size
+            if (l2.isEmpty() && txt.measureText(l1) > avail) l1 = TextUtils.ellipsize(l1, txt, avail, TextUtils.TruncateAt.END).toString() }
+    }
+
+    override fun onMeasure(ws: Int, hs: Int) {
+        val mode = MeasureSpec.getMode(ws); val given = MeasureSpec.getSize(ws)
+        val w = if (mode == MeasureSpec.EXACTLY) given else { txt.textSize = base
+            val want = min(capW, (txt.measureText(text) + 2f * padH).toInt() + 1); if (mode == MeasureSpec.AT_MOST) min(want, given) else want }
+        fit(w); setMeasuredDimension(w, heightFor())
+    }
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { if (w != fitW) fit(w) }
+
+    override fun onDraw(c: Canvas) {
+        val t0 = System.nanoTime(); val w = width.toFloat(); val h = height.toFloat(); val r = min(10f * d, h / 2f)
+        p.color = fill; c.drawRoundRect(0f, 0f, w, h, r, r, p)
+        if (stroke != 0) { pen.color = stroke; c.drawRoundRect(d / 2f, d / 2f, w - d / 2f, h - d / 2f, r, r, pen) }
+        if (flash > 0f) { p.color = oa(flashColor, (flash * 175f).toInt()); c.drawRoundRect(0f, 0f, w, h, r, r, p) }
+        txt.textSize = size; txt.color = ink
+        val lh = size * LINE; val n = if (l2.isEmpty()) 1 else 2; val shift = if (prog >= 0f) 1.5f * d else 0f
+        val y = (h - n * lh) / 2f - shift + lh / 2f - (txt.ascent() + txt.descent()) / 2f
+        c.drawText(l1, w / 2f, y, txt); if (n == 2) c.drawText(l2, w / 2f, y + lh, txt)
+        if (prog >= 0f) { val x0 = padH; val x1 = w - padH; val yb = h - 2f * d; val yt = yb - 2.5f * d
+            p.color = oa(progCol, 70); c.drawRoundRect(x0, yt, x1, yb, d, d, p)
+            if (prog > 0f) { p.color = progCol; c.drawRoundRect(x0, yt, x0 + (x1 - x0) * min(1f, prog), yb, d, d, p) } }
+        drawMs = (System.nanoTime() - t0) / 1_000_000
+    }
+
+    private companion object { const val LINE = 1.16f }
+}
+
+/**
+ * The six numbers of the followed operation as label / value cells: three columns when the width allows,
+ * otherwise two. A value too wide for its cell is drawn smaller, never clipped. Fixed height for a given width.
+ */
+private class OracleGrid(ctx: Context, private val th: PanelTheme, sc: Float) : View(ctx) {
+    private val d = resources.displayMetrics.density
+    private val lab = TextPaint(O_AA).apply { typeface = Theme.MEDIUM; textSize = ctx.osp(8.5f, sc); color = th.muted }
+    private val valp = TextPaint(O_AA).apply { typeface = Theme.BOLD; fontFeatureSettings = Theme.TNUM }
+    private val vs = ctx.osp(12.5f, sc); private val ls = lab.textSize; private val plate = Paint(O_AA).apply { color = oa(th.muted, 26) }
+    private val labels = Array(N) { "" }; private val values = Array(N) { "" }; private val colors = IntArray(N) { th.text }
+    private val gap = 3f * d; private val cellH = 4f * d + ls + 2f * d + vs + 5f * d
+    private val minCell = 76f * d * sc; private var ncol = 3
+
+    fun put(i: Int, label: String, value: String, color: Int) {
+        if (labels[i] == label && values[i] == value && colors[i] == color) return
+        labels[i] = label; values[i] = value; colors[i] = color; invalidate()
+    }
+
+    override fun onMeasure(ws: Int, hs: Int) {
+        val w = MeasureSpec.getSize(ws); ncol = if (w / 3f >= minCell) 3 else 2; val rows = N / ncol
+        setMeasuredDimension(w, (rows * cellH + (rows - 1) * gap).toInt())
+    }
+
+    override fun onDraw(c: Canvas) {
+        val cw = (width - (ncol - 1) * gap) / ncol; val avail = cw - 10f * d; if (avail <= 0f) return
+        for (i in 0 until N) {
+            val x = (i % ncol) * (cw + gap); val top = (i / ncol) * (cellH + gap)
+            c.drawRoundRect(x, top, x + cw, top + cellH, 5f * d, 5f * d, plate)
+            c.drawText(labels[i], x + 5f * d, top + 4f * d + ls * 0.85f, lab)
+            val s = values[i]; valp.textSize = vs; valp.color = colors[i]
+            val tw = valp.measureText(s); if (tw > avail) valp.textSize = vs * avail / tw
+            c.drawText(s, x + 5f * d, top + 4f * d + ls + 2f * d + vs * 0.86f, valp)
+        }
+    }
+
+    private companion object { const val N = 6 }
+}
+
+/**
  * Projection chart. Solid line = observed closes; dashed line = statistical projection to the target at the
  * right edge; band = target zone; dotted line = invalidation level; small dots = how the target moved.
- * Without a projection only the observed path and the reason text are drawn.
+ * With a followed operation its entry, target and stop are drawn as full-width lines.
+ * Without a projection only the observed path, the operation lines and the reason text are drawn.
  */
 private class OracleChart(ctx: Context, private val th: PanelTheme, private val cols: SignalColors, sc: Float) : View(ctx) {
     private val d = resources.displayMetrics.density; private val ts = ctx.osp(9f, sc)
@@ -124,6 +256,7 @@ private class OracleChart(ctx: Context, private val th: PanelTheme, private val 
     private val trail = DoubleArray(MAX_T); private var nT = 0
     private var has = false; private var dir = 0; private var wide = false
     private var target = 0.0; private var zLo = 0.0; private var zHi = 0.0; private var inv = 0.0; private var start = 0.0
+    private var hasOp = false; private var opDir = 0; private var opEntry = 0.0; private var opTarget = 0.0; private var opStop = 0.0
     private var lo = 0.0; private var hi = 0.0
     private var sPrice = ""; private var sTarget = ""; private var sTargetShort = ""
     private var msg = ""; private var msgLayout: StaticLayout? = null
@@ -131,7 +264,7 @@ private class OracleChart(ctx: Context, private val th: PanelTheme, private val 
     /** true when there is anything real to draw. */
     var hasContent = false; private set
 
-    fun bind(v: OracleView?) {
+    fun bind(v: OracleView?, btc: Boolean) {
         val p = v?.projection; val src = v?.path ?: emptyList()
         n = min(MAX_P, src.size); val off = src.size - n; var a = Double.MAX_VALUE; var b = -Double.MAX_VALUE
         for (i in 0 until n) { val x = src[off + i]; pts[i] = x; if (!x.isNaN()) { a = min(a, x); b = max(b, x) } }
@@ -144,16 +277,19 @@ private class OracleChart(ctx: Context, private val th: PanelTheme, private val 
             val tr = v.targetTrail; nT = if (wide) 0 else min(MAX_T, tr.size); val o = tr.size - nT
             for (i in 0 until nT) { trail[i] = tr[o + i]; a = min(a, trail[i]); b = max(b, trail[i]) }
             val dist = opct(p.distancePct)
-            sTarget = if (wide) "zona ${oprice(zLo)}–${oprice(zHi)} · $dist" else "alvo ${oprice(target)} · $dist"
+            sTarget = if (wide) "zona ${oprice(zLo, btc)}–${oprice(zHi, btc)} · $dist" else "alvo ${oprice(target, btc)} · $dist"
             sTargetShort = if (wide) "zona · $dist" else "alvo · $dist"
         }
+        val op = v?.op; hasOp = op != null
+        if (op != null) { opDir = op.dir; opEntry = op.entry; opTarget = op.target; opStop = op.stop
+            a = min(a, min(opEntry, min(opTarget, opStop))); b = max(b, max(opEntry, max(opTarget, opStop))) }
         if (a > b) { a = 0.0; b = 0.0 }
         if (b - a <= 0.0) { val e = max(abs(b) * 1e-4, 1e-9); a -= e; b += e }
         lo = a; hi = b
-        sPrice = if (v == null || v.price.isNaN()) "" else oprice(v.price)
+        sPrice = if (v == null || v.price.isNaN()) "" else oprice(v.price, btc)
         val m = if (v == null || p != null) "" else v.unavailable
         if (m != msg) { msg = m; layoutMsg() }
-        hasContent = n > 0 || has || msg.isNotEmpty()
+        hasContent = n > 0 || has || hasOp || msg.isNotEmpty()
         invalidate()
     }
 
@@ -174,8 +310,9 @@ private class OracleChart(ctx: Context, private val th: PanelTheme, private val 
         val w = width.toFloat(); val h = height.toFloat(); val ml = msgLayout
         val top = ts + 6f * d; val bot = if (ml != null) h - ml.height - 5f * d else h - ts - 6f * d
         if (ml != null) { c.save(); c.translate(0f, h - ml.height); ml.draw(c); c.restore() }
-        if (bot - top < 6f * d || (n == 0 && !has)) return
+        if (bot - top < 6f * d || (n == 0 && !has && !hasOp)) return
         val span = hi - lo; val col = if (dir > 0) cols.buy else if (dir < 0) cols.sell else th.muted
+        val opCol = if (opDir > 0) cols.buy else cols.sell
         val xNow = if (has) w * 0.6f else w - 4f * d
         fun y(v: Double) = (bot - (v - lo) / span * (bot - top)).toFloat()
 
@@ -183,7 +320,14 @@ private class OracleChart(ctx: Context, private val th: PanelTheme, private val 
             val yA = y(zHi); val yB = y(zLo)
             pFill.color = oa(col, 40); c.drawRect(xNow, yA, w, yB, pFill)
             pLine.strokeWidth = d; pLine.color = oa(col, 110); c.drawLine(xNow, yA, w, yA, pLine); c.drawLine(xNow, yB, w, yB, pLine)
-            val yI = y(inv); aux.rewind(); aux.moveTo(0f, yI); aux.lineTo(w, yI); c.drawPath(aux, pDot)
+            if (!hasOp) { val yI = y(inv); aux.rewind(); aux.moveTo(0f, yI); aux.lineTo(w, yI); c.drawPath(aux, pDot) }
+        }
+        // the followed operation: entry, target and stop across the whole chart
+        if (hasOp) {
+            pLine.strokeWidth = d
+            val yE = y(opEntry); pLine.color = oa(th.muted, 210); c.drawLine(0f, yE, w, yE, pLine)
+            val yT = y(opTarget); pLine.color = oa(opCol, 220); c.drawLine(0f, yT, w, yT, pLine)
+            val yS = y(opStop); pLine.color = Theme.EXIT; c.drawLine(0f, yS, w, yS, pLine)
         }
         // observed path: solid
         if (n > 0) {
@@ -204,17 +348,25 @@ private class OracleChart(ctx: Context, private val th: PanelTheme, private val 
             pFill.color = th.text; c.drawCircle(xNow, yS, 2.6f * d, pFill)
         } else if (n > 0 && !pts[n - 1].isNaN()) { pFill.color = th.text; c.drawCircle(xNow, y(pts[n - 1]), 2.6f * d, pFill) }
 
-        // labels: price and target share one edge (top when the target is above), "invalida" sits on the other side
-        val up = !has || dir >= 0; val edge = if (up) ts + 1f * d else h - 3f * d
+        // labels: price and target share one edge (top when the target is above), "invalida" / "stop" sits on the other side
+        val topBase = ts + 1f * d; val botBase = h - 3f * d
+        val up = if (has) dir >= 0 else if (hasOp) opDir >= 0 else true; val edge = if (up) topBase else botBase
         var wP = if (sPrice.isEmpty()) 0f else txt.measureText(sPrice)
         if (has) {
             var st = sTarget; var wT = txt.measureText(st)
             if (wT + wP + 10f * d > w) { st = sTargetShort; wT = txt.measureText(st) }
             if (wT + wP + 10f * d > w) wP = 0f
             if (wT <= w) label(c, st, w - wT, edge, col)
-            val yI = y(inv); val wI = txt.measureText("invalida")
-            val base = if (up) min(h - 3f * d, yI + ts + 2f * d) else max(ts + 1f * d, yI - 4f * d)
-            label(c, "invalida", min(xNow + 4f * d, w - wI), base, Theme.EXIT)
+            if (!hasOp) { val yI = y(inv); val wI = txt.measureText("invalida")
+                val base = if (up) min(botBase, yI + ts + 2f * d) else max(topBase, yI - 4f * d)
+                label(c, "invalida", min(xNow + 4f * d, w - wI), base, Theme.EXIT) }
+        }
+        if (hasOp) {
+            val yE = y(opEntry); val yS = y(opStop); val wS = txt.measureText("stop")
+            label(c, "entrada", 3f * d, (yE - 4f * d).coerceIn(topBase, botBase), th.muted)
+            label(c, "stop", w - wS - 2f * d, (if (opDir > 0) yS - 4f * d else yS + ts + 2f * d).coerceIn(topBase, botBase), Theme.EXIT)
+            if (!has) { val yT = y(opTarget); val wA = txt.measureText("alvo")
+                label(c, "alvo", w - wA - 2f * d, (if (opDir > 0) yT + ts + 2f * d else yT - 4f * d).coerceIn(topBase, botBase), opCol) }
         }
         if (wP > 0f && wP <= w) label(c, sPrice, 0f, edge, th.text)
     }
@@ -223,49 +375,52 @@ private class OracleChart(ctx: Context, private val th: PanelTheme, private val 
 }
 
 /**
- * ORACLE WINDOW: the spokesman of the specialists. A small message window that shows the [OracleView] built
- * by the engine: the current state, the most important message, a chart of the statistical projection, its
- * numbers, the consensus and the message history. It adapts to whatever size the service gives it by hiding
- * lower-priority blocks; [set] returns at once when the content did not change.
+ * ORACLE WINDOW: the operational message centre of the Oráculo, meant to be read in under a second. On top,
+ * in every size, the COMMAND BAND (entre / saia / atenção, or the current state). Below it, by size tier:
+ * tiny bar and minimised pill = one line; compact = the numbers of the followed operation (or the reading
+ * when there is none); full = also the projection chart, the latency trail of the command, the session
+ * record, the auditor's findings and the message history. It only shows the [OracleView] built by the engine:
+ * a statistical reading that never sends orders. Blocks that do not fit whole are hidden, never clipped.
  */
 class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) : FrameLayout(ctx), FloatWindow {
     private val th = prefs.theme; private val cols = prefs.colors; private val sc = prefs.textScale / 100f
     private val anim = prefs.animLevel.coerceIn(0, 3); private val den = ctx.resources.displayMetrics.density
-    private val hhmmss = SimpleDateFormat("HH:mm:ss", Locale.US)
+    private val hhmmss = SimpleDateFormat("HH:mm:ss", Locale.US); private val hhmmssMs = SimpleDateFormat("HH:mm:ss.SSS", Locale.US); private val date = Date()
 
     private val avatar = OracleAvatar(ctx, th.accent)
     private val title = tv(10f, true, th.muted).apply { text = "ORÁCULO"; letterSpacing = 0.08f; one() }
-    private val pillChipBg = chipBg(); private val pillChip = tv(8.5f, true, th.muted).apply { letterSpacing = 0.05f; one(); pad(6, 3); background = pillChipBg; maxWidth = ctx.dpi(150) }
-    private val pillHead = tv(11.5f, true, th.text).apply { one(); maxWidth = ctx.dpi(180) }
+    private val symbol = tv(9.5f, true, th.muted).apply { one() }
     private val btnMin = ctl("–") { onMinimize?.invoke() }; private val btnSize = ctl("⤢") { onCycleSize?.invoke() }; private val btnClose = ctl("✕") { onClose() }
-    private val row1 = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+    private val header = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         addView(avatar, LinearLayout.LayoutParams(ctx.dpi(24), ctx.dpi(24)))
         addView(title, LinearLayout.LayoutParams(0, WRAP, 1f).apply { leftMargin = ctx.dpi(6) })
-        addView(pillChip, LinearLayout.LayoutParams(WRAP, WRAP).apply { leftMargin = ctx.dpi(6) })
-        addView(pillHead, LinearLayout.LayoutParams(WRAP, WRAP).apply { leftMargin = ctx.dpi(6); rightMargin = ctx.dpi(2) })
+        addView(symbol, LinearLayout.LayoutParams(WRAP, WRAP).apply { leftMargin = ctx.dpi(6); rightMargin = ctx.dpi(2) })
         addView(btnMin); addView(btnSize); addView(btnClose) }
-    private val chipBg = chipBg(); private val chip = tv(8.5f, true, th.muted).apply { letterSpacing = 0.05f; one(); pad(7, 3); background = chipBg }
-    private val symbol = tv(9.5f, true, th.muted).apply { one() }
-    private val chipRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-        addView(FrameLayout(ctx).apply { addView(chip, LayoutParams(WRAP, WRAP)) }, LinearLayout.LayoutParams(0, WRAP, 1f))
-        addView(symbol, LinearLayout.LayoutParams(WRAP, WRAP).apply { leftMargin = ctx.dpi(6) }) }
-    private val header = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; addView(row1); addView(chipRow, lp(1)) }
-    private val divider = View(ctx).apply { setBackgroundColor(oa(th.muted, 50)) }
-    private val headline = tv(13.5f, true, th.text).apply { ellipsize = TextUtils.TruncateAt.END; maxLines = 4 }
+    private val band = OracleBand(ctx, sc)
+    private val line = tv(10.5f, false, th.text).apply { one(); fontFeatureSettings = Theme.TNUM; setPadding(0, 0, ctx.dpi(14), 0) }
+    private val grid = OracleGrid(ctx, th, sc)
+    private val info = tv(10.5f, false, th.text).apply { maxLines = 4; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(ctx.dp(1.5f), 1f) }
+    private val blockedTv = tv(10.5f, true, Theme.REVERSAL).apply { maxLines = 3; ellipsize = TextUtils.TruncateAt.END }
+    private val headTv = tv(11f, false, th.text).apply { maxLines = 3; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(ctx.dp(1.5f), 1f) }
     private val chart = OracleChart(ctx, th, cols, sc)
-    private val stats = tv(10.5f, false, th.text).apply { maxLines = 5; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(ctx.dp(1.5f), 1f) }
     private val bar = OracleScoreBar(ctx, th, cols)
+    private val meta = tv(9f, false, th.muted).apply { maxLines = 7; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(ctx.dp(1.5f), 1f) }
+    private val audit = tv(9f, false, th.muted).apply { maxLines = 6; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(ctx.dp(1.5f), 1f) }
     private val histBox = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, ctx.dpi(12), ctx.dpi(16)) }
     private val scroll = ScrollView(ctx).apply { isVerticalScrollBarEnabled = false; addView(histBox, LayoutParams(MATCH, WRAP)) }
-    private val disclaimer = tv(8.5f, false, th.muted).apply { text = "Projeção estatística de movimentos passados parecidos. Não é garantia."; maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+    private val disclaimer = tv(8.5f, false, th.muted).apply { text = "Leitura estatística, não é garantia. O Oráculo nunca envia ordens."; maxLines = 2; ellipsize = TextUtils.TruncateAt.END
         setPadding(0, 0, ctx.dpi(16), 0) }
     private val column = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
     private val circuit = Path(); private val trace = Paint(O_AA).apply { style = Paint.Style.STROKE; strokeWidth = ctx.dp(1f); color = oa(th.accent, (70 * th.decor).toInt()) }
 
     // ---- what set() cached ----
-    private var cur: OracleView? = null; private var started = false; private var key = 0L
-    private var headTime = 0L; private var histKey = 0L; private var histN = 0; private var statsHas = false; private var hasCons = false
-    private var headLines = 4; private var natText: CharSequence = ""; private var natW = -1; private var natN = 1
+    private var cur: OracleView? = null; private var started = false; private var seen = false; private var btc = false
+    private var headTime = 0L; private var cmdKey = 0L; private var chartKey = 0L; private var chartBound = false
+    private var histKey = 0L; private var histN = 0
+    private var hasOp = false; private var infoHas = false; private var blockHas = false; private var metaHas = false; private var auditHas = false; private var hasCons = false
+    /** Which blocks have content; a layout is requested only when this changes. */
+    private var mask = -1
+    private var tier = -1
 
     override val handle: View = header
     override val grip: View = OracleGrip(ctx, oa(th.muted, 200))
@@ -274,8 +429,9 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
     override var minimized: Boolean = false
         set(v) { if (field != v) { field = v; applyMinimized() } }
 
-    // ---- the one animation loop: scanning arc (speed = |consensus score|) and the new-message pulse ----
+    // ---- the one animation loop: scanning arc (speed = |consensus score|), activity pulse and the band's one-shot ----
     private var running = false; private var speed = 0f; private var pulseStart = 0L; private var tPrev = 0L
+    private var bandKind = 0; private var bandStart = 0L; private var bandDur = 1L; private var bandC1 = 0; private var bandC2 = 0
     private val frame = object : Choreographer.FrameCallback {
         override fun doFrame(nanos: Long) {
             if (!running) return
@@ -283,9 +439,11 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
             avatar.angle = (avatar.angle + speed * dt / 1000f) % 360f
             if (pulseStart != 0L) { val t = (now - pulseStart) / PULSE_MS.toFloat(); if (t >= 1f) { pulseStart = 0L; avatar.pulse = 0f } else avatar.pulse = max(0.01f, t) }
             avatar.invalidate()
-            if (speed <= 0f && pulseStart == 0L) { running = false; return }
-            // 10 / 15 / 20 fps by animLevel (30 during the short pulse); never more than about a fifth of the main thread
-            Choreographer.getInstance().postFrameCallbackDelayed(this, maxOf(if (pulseStart != 0L) 33L else if (anim >= 3) 50L else if (anim == 2) 66L else 100L, avatar.drawMs * 4))
+            if (bandKind != 0) { val t = (now - bandStart) / bandDur.toFloat(); if (t >= 1f) endBand() else bandStep(t) }
+            val busy = pulseStart != 0L || bandKind != 0
+            if (speed <= 0f && !busy) { running = false; return }
+            // 10 / 15 / 20 fps by animLevel (30 during a short one-shot); never more than about a fifth of the main thread
+            Choreographer.getInstance().postFrameCallbackDelayed(this, maxOf(if (busy) 33L else if (anim >= 3) 50L else if (anim == 2) 66L else 100L, max(avatar.drawMs, band.drawMs) * 4))
         }
     }
 
@@ -293,10 +451,12 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
         setWillNotDraw(false); alpha = prefs.oracleAlpha.coerceIn(30, 100) / 100f
         background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(th.surface2, th.surface)).apply { cornerRadius = ctx.dp(16f); setStroke(ctx.dpi(1), oa(th.accent, 70)) }
         setPadding(ctx.dpi(10), ctx.dpi(5), ctx.dpi(10), ctx.dpi(8))
-        column.addView(header); column.addView(divider, LinearLayout.LayoutParams(MATCH, ctx.dpi(1)).apply { topMargin = ctx.dpi(3) })
-        column.addView(headline, lp(5)); column.addView(chart, LinearLayout.LayoutParams(MATCH, 0, 1f).apply { topMargin = ctx.dpi(5) })
-        column.addView(stats, lp(5)); column.addView(bar, LinearLayout.LayoutParams(MATCH, ctx.dpi(4)).apply { topMargin = ctx.dpi(4) })
-        column.addView(scroll, LinearLayout.LayoutParams(MATCH, 0, 1f).apply { topMargin = ctx.dpi(6) }); column.addView(disclaimer, lp(3))
+        column.addView(header); column.addView(band, lp(BAND_TOP)); column.addView(line, lp(3))
+        column.addView(grid, lp(5)); column.addView(info, lp(5)); column.addView(blockedTv, lp(4)); column.addView(headTv, lp(5))
+        column.addView(chart, LinearLayout.LayoutParams(MATCH, 0, 1f).apply { topMargin = ctx.dpi(5) })
+        column.addView(bar, LinearLayout.LayoutParams(MATCH, ctx.dpi(4)).apply { topMargin = ctx.dpi(4) })
+        column.addView(meta, lp(5)); column.addView(audit, lp(4))
+        column.addView(scroll, LinearLayout.LayoutParams(MATCH, 0, 1f).apply { topMargin = ctx.dpi(6) }); column.addView(disclaimer, lp(4))
         addView(column, LayoutParams(MATCH, MATCH)); addView(grip, LayoutParams(ctx.dpi(26), ctx.dpi(26), Gravity.BOTTOM or Gravity.END))
         applyMinimized(); set(null)
     }
@@ -306,159 +466,256 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
     private fun TextView.one() { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
     private fun ctl(s: String, f: () -> Unit) = tv(15f, true, th.text).apply { text = s; gravity = Gravity.CENTER; minWidth = context.dpi(27); setPadding(context.dpi(5), context.dpi(5), context.dpi(5), context.dpi(5)); setOnClickListener { f() } }
     private fun lp(top: Int) = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = context.dpi(top) }
-    private fun View.pad(h: Int, v: Int) = setPadding(context.dpi(h), context.dpi(v), context.dpi(h), context.dpi(v))
-    private fun chipBg() = GradientDrawable().apply { cornerRadius = context.dp(20f) }
     private fun sig(dir: Int) = if (dir > 0) cols.buy else if (dir < 0) cols.sell else th.text
+    private fun px(x: Double) = oprice(x, btc)
+    private fun clock(t: Long): String { date.time = t; return hhmmss.format(date) }
     private fun stateColor(s: OracleState, dir: Int) = when (s) {
         OracleState.COMPRA_DEV -> cols.buy; OracleState.VENDA_DEV -> cols.sell
         OracleState.ATIVA, OracleState.BUSCANDO, OracleState.PROXIMO -> sig(dir)
-        OracleState.ENFRAQUECENDO, OracleState.INVALIDADA -> Theme.EXIT; OracleState.REVERSAO -> Theme.REVERSAL
-        OracleState.ANALISANDO -> th.muted; OracleState.ATUALIZADA -> th.accent }
+        OracleState.ENFRAQUECENDO, OracleState.INVALIDADA -> Theme.EXIT; OracleState.REVERSAO, OracleState.BLOQUEADA -> Theme.REVERSAL
+        OracleState.ALVO -> O_GOLD; OracleState.ANALISANDO, OracleState.ENCERRADA -> th.muted; OracleState.ATUALIZADA -> th.accent }
+    private fun cmdColor(c: OracleCommand) = when (c) {
+        OracleCommand.COMPRA -> cols.buy; OracleCommand.VENDA -> cols.sell; OracleCommand.SAIA -> Theme.EXIT
+        OracleCommand.ATENCAO -> Theme.REVERSAL; OracleCommand.NENHUM -> th.text }
 
-    /** Pill mode: avatar + state chip + one-line headline + restore control; the window wraps it. */
+    /** Pill mode: avatar + restore control, the command band and one line; the window wraps it. */
     private fun applyMinimized() {
         val m = minimized
-        title.oshow(!m); pillChip.oshow(m); pillHead.oshow(m); btnSize.oshow(!m); btnClose.oshow(!m); grip.oshow(!m); btnMin.text = if (m) "+" else "–"
-        if (m) { chipRow.oshow(false); divider.oshow(false); headline.oshow(false); chart.oshow(false); stats.oshow(false); bar.oshow(false); scroll.oshow(false); disclaimer.oshow(false) }
-        else { divider.oshow(true); headline.oshow(true) }      // the rest is decided by plan() from the real size
+        symbol.oshow(!m); btnSize.oshow(!m); btnClose.oshow(!m); grip.oshow(!m); btnMin.text = if (m) "+" else "–"
+        band.wrap = m; line.maxWidth = if (m) context.dpi(250) else Int.MAX_VALUE
+        tier = -1                                               // plan() sets the band for the real size again
+        if (m) { band.mode(context.osp(13f, sc), 1, context.dp(4f)); line.oshow(true)
+            grid.oshow(false); info.oshow(false); blockedTv.oshow(false); headTv.oshow(false); chart.oshow(false); bar.oshow(false)
+            meta.oshow(false); audit.oshow(false); scroll.oshow(false); disclaimer.oshow(false) }
         column.layoutParams = LayoutParams(if (m) WRAP else MATCH, if (m) WRAP else MATCH)
-        requestLayout(); invalidate(); updateLoop()
+        if (!m && started) render(cur)                          // the blocks below the band were not kept up to date while minimised
+        band.requestLayout(); requestLayout(); invalidate(); updateLoop()
     }
 
     private fun updateLoop() {
-        val want = isAttachedToWindow && windowVisibility == VISIBLE && isShown && anim > 0 && !minimized && (speed > 0f || pulseStart != 0L)
+        val want = isAttachedToWindow && windowVisibility == VISIBLE && isShown && anim > 0 && !minimized && (speed > 0f || pulseStart != 0L || bandKind != 0)
+        if (!want) { pulseStart = 0L; if (avatar.pulse != 0f) { avatar.pulse = 0f; avatar.invalidate() }; endBand() }
         if (want == running) return
         running = want; val ch = Choreographer.getInstance(); ch.removeFrameCallback(frame)
-        if (want) { tPrev = SystemClock.uptimeMillis(); ch.postFrameCallback(frame) } else { pulseStart = 0L; avatar.pulse = 0f; avatar.invalidate() }
+        if (want) { tPrev = SystemClock.uptimeMillis(); ch.postFrameCallback(frame) }
     }
     override fun onAttachedToWindow() { super.onAttachedToWindow(); updateLoop() }
-    override fun onDetachedFromWindow() { running = false; Choreographer.getInstance().removeFrameCallback(frame); super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() { running = false; Choreographer.getInstance().removeFrameCallback(frame); endBand(); super.onDetachedFromWindow() }
     override fun onVisibilityChanged(v: View, vis: Int) { super.onVisibilityChanged(v, vis); updateLoop() }
     override fun onWindowVisibilityChanged(vis: Int) { super.onWindowVisibilityChanged(vis); updateLoop() }
 
-    /** Fingerprint of everything the window shows, with prices rounded to what is displayed. */
-    private fun keyOf(v: OracleView): Long {
+    // ---- one-shot animation of the band: only its scale, alpha and flash overlay ----
+    private fun startBand(m: OracleMessage) {
+        val kind = if (m.state == OracleState.ALVO) A_TARGET else when (m.command) {
+            OracleCommand.COMPRA -> A_BUY; OracleCommand.VENDA -> A_SELL; OracleCommand.SAIA -> A_EXIT; OracleCommand.ATENCAO -> A_WARN; OracleCommand.NENHUM -> 0 }
+        if (kind == 0) return
+        endBand(); bandKind = kind; bandStart = SystemClock.uptimeMillis()
+        when (kind) {
+            A_BUY -> { bandDur = 500L; bandC1 = omix(cols.buy, Color.WHITE, 0.6f) }
+            A_SELL -> { bandDur = 500L; bandC1 = omix(cols.sell, Color.WHITE, 0.6f) }
+            A_EXIT -> bandDur = 600L
+            A_WARN -> { bandDur = 600L; bandC1 = omix(Theme.REVERSAL, Color.WHITE, 0.6f) }
+            else -> { bandDur = 700L; bandC1 = sig(m.dir); bandC2 = O_GOLD }
+        }
+        bandStep(0f)
+        if (running) { val ch = Choreographer.getInstance(); ch.removeFrameCallback(frame); ch.postFrameCallback(frame) }
+    }
+
+    private fun bandStep(t: Float) {
+        when (bandKind) {
+            A_BUY, A_SELL -> { val e = 1f - (1f - t) * (1f - t); val s = 0.9f + 0.1f * e; band.scaleX = s; band.scaleY = s; band.flashColor = bandC1; band.flash = 1f - t }
+            A_EXIT -> band.alpha = 0.3f + 0.7f * abs(cos(2.0 * Math.PI * t).toFloat())             // two quick blinks
+            A_WARN -> { band.flashColor = bandC1; band.flash = sin(Math.PI * t).toFloat() }
+            A_TARGET -> if (t < 0.45f) { band.flashColor = bandC1; band.flash = 1f - 0.7f * t / 0.45f }
+                else { band.flashColor = bandC2; band.flash = 0.8f * sin(Math.PI * (t - 0.45f) / 0.55f).toFloat() }
+        }
+        band.invalidate()
+    }
+
+    private fun endBand() {
+        bandKind = 0
+        if (band.scaleX != 1f) { band.scaleX = 1f; band.scaleY = 1f }
+        if (band.alpha != 1f) band.alpha = 1f
+        if (band.flash != 0f) { band.flash = 0f; band.invalidate() }
+    }
+
+    /** Called about once a second and on every message, on the main thread. */
+    fun set(v: OracleView?) {
+        val al = prefs.oracleAlpha.coerceIn(30, 100) / 100f; if (alpha != al) alpha = al
+        if (v == null && started && cur == null) return
+        started = true; cur = v; render(v)
+    }
+
+    private fun tint(col: Int) { if (avatar.tint != col) { avatar.tint = col; avatar.invalidate() } }
+    private fun blocks(m: Int) { if (m != mask) { mask = m; requestLayout() } }
+
+    /** Fingerprint of what the chart draws, with prices rounded to what is displayed. */
+    private fun chartKeyOf(v: OracleView): Long {
         var k = 17L
         fun add(x: Long) { k = k * 31 + x }
-        fun num(x: Double, m: Double = 100.0) = add(if (x.isNaN()) -1L else Math.round(x * m))
-        add(v.symbol.hashCode().toLong()); add(v.state.ordinal.toLong()); num(v.price); add(v.unavailable.hashCode().toLong())
-        val h = v.headline; if (h != null) { add(h.time); add(h.text.hashCode().toLong()); add(h.dir.toLong()) } else add(-7)
+        fun num(x: Double) = add(if (x.isNaN()) -1L else Math.round(x * 100.0))
+        add(v.symbol.hashCode().toLong()); num(v.price); add(v.unavailable.hashCode().toLong())
         val p = v.projection
-        if (p != null) { add(p.dir.toLong()); num(p.target); num(p.zoneLow); num(p.zoneHigh); num(p.invalidation); num(p.distancePct); add(p.barsLow.toLong()); add(p.barsHigh.toLong())
-            num(p.probability); add(p.reversalRisk.ordinal.toLong()); add(if (p.wide) 1 else 0) } else add(-3)
-        val c = v.consensus
-        if (c != null) { num(c.score); add(c.agree.toLong()); add(c.voters.toLong()); add(c.dir.toLong()); add(c.divergence.hashCode().toLong()) } else add(-5)
-        add(v.history.size.toLong()); if (v.history.isNotEmpty()) { add(v.history[0].time); add(v.history[0].text.hashCode().toLong()) }
+        if (p != null) { add(p.dir.toLong()); num(p.target); num(p.zoneLow); num(p.zoneHigh); num(p.invalidation); num(p.distancePct); add(if (p.wide) 1L else 0L) } else add(-3L)
+        val o = v.op
+        if (o != null) { add(o.dir.toLong()); num(o.entry); num(o.target); num(o.stop) } else add(-5L)
         add(v.path.size.toLong()); if (v.path.isNotEmpty()) { num(v.path[v.path.size - 1]); num(v.path[0]) }
         add(v.targetTrail.size.toLong()); if (v.targetTrail.isNotEmpty()) num(v.targetTrail[v.targetTrail.size - 1])
         return k
     }
 
-    /** Called about once a second on the main thread. Returns at once when nothing shown has changed. */
-    fun set(v: OracleView?) {
-        val al = prefs.oracleAlpha.coerceIn(30, 100) / 100f; if (alpha != al) alpha = al
+    /** Updates the texts and repaints; asks for a layout only when the set of blocks with content changed. */
+    private fun render(v: OracleView?) {
         if (v == null) {
-            if (started && cur == null) return
-            started = true; cur = null; key = 0L; headTime = 0L; histKey = 0L; histN = 0; statsHas = false; hasCons = false; speed = 0f
-            chip.oput("AGUARDANDO"); pillChip.oput("AGUARDANDO"); paintChip(th.muted); symbol.oput(""); avatar.tint = th.muted; avatar.invalidate()
-            headline.oput(WAITING); pillHead.oput(WAITING); chart.bind(null); stats.oput(""); bar.set(Float.NaN)
-            for (i in 0 until histBox.childCount) histBox.getChildAt(i).oshow(false)
-            requestLayout(); updateLoop(); return
+            seen = false; cmdKey = 0L; headTime = 0L; speed = 0f
+            band.content("AGUARDANDO", oa(th.muted, 46), th.muted, oa(th.muted, 120), -1f, 0)
+            line.oput(WAITING); symbol.oput(""); tint(th.muted)
+            if (!minimized) {
+                hasOp = false; infoHas = false; blockHas = false; metaHas = false; auditHas = false; hasCons = false; histKey = 0L; histN = 0
+                info.oput(""); blockedTv.oput(""); headTv.oput(WAITING); meta.oput(""); audit.oput(""); bar.set(Float.NaN)
+                chart.bind(null, false); chartBound = false
+                for (i in 0 until histBox.childCount) histBox.getChildAt(i).oshow(false)
+                blocks(0)
+            }
+            updateLoop(); return
         }
-        val k = keyOf(v); if (started && cur != null && k == key) return
-        val first = cur == null; started = true; cur = v; key = k
-        val p = v.projection; val c = v.consensus; val h = v.headline
-        val dir = p?.dir ?: h?.dir ?: c?.dir ?: 0; val col = stateColor(v.state, dir)
-        chip.oput(v.state.label); pillChip.oput(v.state.label); paintChip(col); symbol.oput(v.symbol)
-        if (avatar.tint != col) { avatar.tint = col; avatar.invalidate() }
-        val text = h?.text?.takeIf { it.isNotEmpty() } ?: WAITING
-        headline.oput(text); pillHead.oput(text)
-        // real events only: a new headline pulses once, the arc turns faster the stronger the consensus
-        if (!first && h != null && headTime != 0L && h.time != headTime && anim > 0) pulseStart = SystemClock.uptimeMillis()
+        val first = !seen; seen = true; btc = v.symbol == "BTCUSDT"
+        val p = v.projection; val c = v.consensus; val h = v.headline; val o = v.op; val cmd = v.command; val cm = v.commandMessage
+        val dir = o?.dir ?: (if (v.forming != 0) v.forming else (p?.dir ?: h?.dir ?: c?.dir ?: 0))
+        val sCol = stateColor(v.state, dir); val col = if (cmd == OracleCommand.NENHUM) sCol else cmdColor(cmd)
+        val prog = if (v.forming != 0 && v.needSeconds > 0) (v.heldSeconds.toFloat() / v.needSeconds).coerceIn(0f, 1f) else -1f
+
+        // ---- the command band ----
+        if (cmd == OracleCommand.NENHUM) band.content(v.state.label, oa(th.muted, 46), if (v.state == OracleState.ANALISANDO) th.text else sCol, oa(sCol, 150), prog, sig(v.forming))
+        else { val ink = oink(col); band.content(cmd.label, col, ink, 0, prog, ink) }
+        symbol.oput(v.symbol); tint(col)
+        // real events only: a new command animates the band once, a new headline pulses the avatar
+        val ck = if (cm == null) 0L else cm.time * 31 + cm.command.ordinal + 1
+        if (ck != cmdKey) { cmdKey = ck
+            if (cm != null && anim > 0 && !minimized && (!first || abs(v.time - cm.time) < FRESH_MS)) startBand(cm) }
+        if (!first && h != null && headTime != 0L && h.time != headTime && anim > 0 && !minimized) pulseStart = SystemClock.uptimeMillis()
         headTime = h?.time ?: 0L
         speed = if (c == null) 0f else 25f + 110f * abs(c.score).toFloat().coerceAtMost(1f)
-        chart.bind(v)
+
+        // ---- the one line of the tiny bar and of the pill ----
+        val head = h?.text?.takeIf { it.isNotEmpty() } ?: WAITING
+        line.oput(if (o != null) "alvo ${px(o.target)} · ${px(abs(o.target - v.price))} · ${v.opBars} candles"
+            else if (head.length > LINE_CHARS) head.substring(0, LINE_CHARS).trimEnd() + "…" else head)
+        if (minimized) { updateLoop(); return }
+
+        // ---- the operation, or the reading when there is none ----
+        hasOp = o != null; infoHas = true
+        val sb = SpannableStringBuilder()
+        if (o != null) {
+            val dist = abs(o.target - v.price); val pr = o.projection
+            grid.put(0, "Entrada", px(o.entry), th.text); grid.put(1, "Agora", px(v.price), th.text)
+            grid.put(2, if (o.projected) "Alvo" else "Alvo técnico", px(o.target), sig(o.dir))
+            grid.put(3, "Distância", if (v.price > 0.0) "${px(dist)} · ${opct(100.0 * dist / v.price)}" else px(dist), th.text)
+            grid.put(4, "Candles", if (pr != null) "${v.opBars} de ${pr.barsLow}–${pr.barsHigh}" else v.opBars.toString(), th.text)
+            grid.put(5, "Stop", px(o.stop), Theme.EXIT)
+            sb.append("Momentum: ${v.momentum.ifEmpty { "–" }} · Reversão: ${v.reversalRisk?.risk ?: "–"} · Força ${v.strength}")
+            sb.append("\nResultado pelo preço: "); val s = sb.length; sb.append(osigned(v.opPnl, btc))
+            if (v.opPnl != 0.0) sb.setSpan(ForegroundColorSpan(if (v.opPnl > 0.0) cols.buy else cols.sell), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.setSpan(StyleSpan(Typeface.BOLD), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.append(" (não é a posição da corretora)")
+        } else {
+            sb.append("Preço ${px(v.price)} · Força ${v.strength} · Momentum ${v.momentum.ifEmpty { "–" }}")
+            if (p != null) {
+                sb.append(if (p.wide) "\nZona indicativa ${px(min(p.zoneLow, p.zoneHigh))} a ${px(max(p.zoneLow, p.zoneHigh))}"
+                    else "\nAlvo indicativo ${px(p.target)} (zona ${px(min(p.zoneLow, p.zoneHigh))} a ${px(max(p.zoneLow, p.zoneHigh))})")
+                sb.append(" · ${p.barsLow}–${p.barsHigh} candles · chance histórica ${Math.round(p.probability * 100)}%")
+            } else if (v.unavailable.isNotEmpty()) sb.append('\n').append(v.unavailable)
+        }
+        info.oput(sb)
+        blockHas = o == null && v.blocked.isNotEmpty(); blockedTv.oput(if (blockHas) "Entradas bloqueadas: ${v.blocked}" else "")
+        headTv.oput(head)
+
+        // ---- full tier: chart, consensus, clock, level, session record, latency trail, auditor, history ----
+        val ckey = chartKeyOf(v); if (!chartBound || ckey != chartKey) { chartBound = true; chartKey = ckey; chart.bind(v, btc) }
         hasCons = c != null; bar.set(c?.score?.toFloat() ?: Float.NaN)
-        val sb = StringBuilder()
-        if (p != null) {
-            sb.append(if (p.wide) "Zona provável ${oprice(min(p.zoneLow, p.zoneHigh))} a ${oprice(max(p.zoneLow, p.zoneHigh))}" else "Alvo ${oprice(p.target)}")
-            sb.append("  ·  ").append(p.barsLow).append('–').append(p.barsHigh).append(" candles")
-            sb.append("\nChance histórica ").append(Math.round(p.probability * 100)).append("%  ·  Risco de reversão ").append(p.reversalRisk.risk)
-        }
-        if (c != null) {
-            if (sb.isNotEmpty()) sb.append('\n')
-            sb.append("Consenso ").append(c.agree).append("% · ").append(c.voters).append(" especialistas")
-            if (c.divergence.isNotEmpty()) sb.append("\nDivergem: ").append(c.divergence.joinToString(", "))
-        }
-        statsHas = sb.isNotEmpty(); stats.oput(sb)
+        val mb = StringBuilder(200)
+        mb.append("Atualizado ").append(clock(v.time)).append(" · Nível: ").append(v.level.label)
+        if (c != null) { mb.append("\nConsenso ").append(c.agree).append("% · ").append(c.voters).append(" especialistas")
+            if (c.divergence.isNotEmpty()) mb.append(" · Divergem: ").append(c.divergence.joinToString(", ")) }
+        val r = v.record
+        mb.append("\nSessão: ").append(r.ops).append(" operações · ").append(r.wins).append(" com ganho · ").append(r.targets).append(" no alvo · ")
+            .append(r.stops).append(" no stop · líquido ").append(osigned(r.net, btc)).append(" (resultado virtual)")
+        if (cm != null) { val e = cm.eventMs; val tot = cm.totalLatency
+            mb.append("\nevento "); if (e > 0L) { date.time = e; mb.append(hhmmssMs.format(date)) } else mb.append('–')
+            mb.append(" · recebido ").append(delta(e, cm.receivedMs)).append(" · calculado ").append(delta(e, cm.computedMs))
+                .append(" · exibido ").append(delta(e, cm.emittedMs)).append(" · total ").append(if (tot >= 0L) "$tot ms" else "–") }
+        metaHas = true; meta.oput(mb)
+        auditHas = v.audit.isNotEmpty()
+        if (auditHas) { val ab = StringBuilder(); for (i in v.audit.indices) { if (i > 0) ab.append('\n'); ab.append("Auditor: ").append(v.audit[i]) }; audit.oput(ab) } else audit.oput("")
         history(v.history)
-        requestLayout(); updateLoop()
+        blocks(1 or (if (hasOp) 2 else 0) or (if (blockHas) 4 else 0) or (if (chart.hasContent) 8 else 0) or (if (hasCons) 16 else 0) or (if (auditHas) 32 else 0) or (if (histN > 0) 64 else 0))
+        updateLoop()
     }
 
-    private fun paintChip(col: Int) {
-        chip.setTextColor(col); pillChip.setTextColor(col)
-        for (g in arrayOf(chipBg, pillChipBg)) { g.setColor(oa(col, 40)); g.setStroke(context.dpi(1), oa(col, 150)) }
-    }
+    /** Delay of stamp [s] after the exchange event [e]; "–" when either was not measured (never estimated). */
+    private fun delta(e: Long, s: Long) = if (e > 0L && s > 0L) (if (s >= e) "+" else "") + (s - e) + " ms" else "–"
 
-    /** Rebuilt only when the newest message changed; rows are reused. */
+    /** Rebuilt only when the newest message changed; rows are reused. Command messages are bold in the command's colour. */
     private fun history(l: List<OracleMessage>) {
         val n = min(MAX_ROWS, l.size); val hk = if (n == 0) 0L else l[0].time * 31 + l[0].text.hashCode() + l.size * 1_000_003L
         if (hk == histKey && n == histN) return
         histKey = hk; histN = n
         for (i in 0 until n) { val m = l[i]
-            val row = (histBox.getChildAt(i) as TextView?) ?: tv(10.5f, false, th.text).also { it.setLineSpacing(context.dp(1.5f), 1f); histBox.addView(it, lp(if (i == 0) 0 else 7)) }
-            val sb = SpannableStringBuilder(); sb.append(hhmmss.format(Date(m.time))); sb.setSpan(ForegroundColorSpan(th.muted), 0, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            sb.append("  "); val s = sb.length; sb.append(m.state.label)
-            sb.setSpan(ForegroundColorSpan(stateColor(m.state, m.dir)), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            sb.setSpan(RelativeSizeSpan(0.82f), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); sb.setSpan(StyleSpan(Typeface.BOLD), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            sb.append('\n').append(m.text)
+            val row = (histBox.getChildAt(i) as TextView?) ?: tv(10f, false, th.text).also { it.maxLines = 3; it.ellipsize = TextUtils.TruncateAt.END; it.setLineSpacing(context.dp(1.5f), 1f); histBox.addView(it, lp(if (i == 0) 0 else 6)) }
+            val sb = SpannableStringBuilder(); sb.append(clock(m.time)); sb.setSpan(ForegroundColorSpan(th.muted), 0, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.append("  "); val s = sb.length; sb.append(if (m.text.length > ROW_CHARS) m.text.substring(0, ROW_CHARS).trimEnd() + "…" else m.text)
+            if (m.command != OracleCommand.NENHUM) { sb.setSpan(ForegroundColorSpan(cmdColor(m.command)), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                sb.setSpan(StyleSpan(Typeface.BOLD), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
             row.text = sb; row.oshow(true) }
         for (i in n until histBox.childCount) histBox.getChildAt(i).oshow(false)
     }
 
-    /** Lines the headline would take at [w] px, up to 4 (cached). */
-    private fun naturalLines(w: Int): Int {
-        val t = headline.text
-        if (w != natW || !TextUtils.equals(t, natText)) { natW = w; natText = t.toString()
-            natN = if (w <= 0 || t.isEmpty()) 1 else StaticLayout.Builder.obtain(t, 0, t.length, headline.paint, w).build().lineCount.coerceIn(1, 4) }
-        return natN
-    }
-
     /**
-     * Decides, from the real window size, which blocks fit. Priority: header, headline, chart (+ disclaimer),
-     * statistics, history. A block that does not fit whole is hidden, never clipped.
+     * Decides, from the real window size, which blocks fit. The band is always there. Tiny bar: band + one line.
+     * Compact: operation grid, reading, block reason, last message, disclaimer. Full: also chart, consensus,
+     * clock / record / latency, auditor and history. A block that does not fit whole is hidden, never clipped;
+     * the first to go are the auditor, the last message, the history, then the rest from the bottom up.
      */
     private fun plan(w: Int, h: Int) {
         val iw = w - paddingLeft - paddingRight; val ih = h - paddingTop - paddingBottom; if (iw <= 0 || ih <= 0) return
-        val wd = w / den; val hd = h / den; val v = cur
+        val wd = w / den; val hd = h / den
+        val t = if (hd < 120f || wd < 200f) TINY else if (hd >= 300f && wd >= 240f) FULL else COMPACT
+        if (t != tier) { tier = t
+            if (t == TINY) band.mode(context.osp(15f, sc), 1, context.dp(3f)) else band.mode(context.osp(19f, sc), 2, context.dp(6f))
+            column.forceLayout() }
         val exact = MeasureSpec.makeMeasureSpec(iw, MeasureSpec.EXACTLY); val free = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
-        chipRow.oshow(hd >= 100f); divider.oshow(true); headline.oshow(true)
-        header.measure(exact, free)
-        val rest = ih - header.measuredHeight - context.dpi(4)
-        val lineH = headline.lineHeight; val nat = naturalLines(iw); val gap = context.dpi(7)
-        fun headH(n: Int) = n * lineH + gap
-        val tiny = hd < 120f || wd < 200f; val large = !tiny && hd >= 300f && wd >= 240f
-        val proj = v?.projection != null
-        var showChart = !tiny && chart.hasContent; var showStats = large && statsHas; var showHist = large && histN > 0
-        var n = min(nat, if (large) 4 else 3)
-        val chartMin = context.dpi(52); val histMin = context.dpi(64)
-        var discH = 0; var statsH = 0
-        if (showChart && proj) { disclaimer.measure(exact, free); discH = disclaimer.measuredHeight + context.dpi(3) }
-        if (showStats) { stats.measure(exact, free); statsH = stats.measuredHeight + context.dpi(5) + (if (hasCons) context.dpi(8) else 0) }
-        fun need() = headH(n) + (if (showChart) chartMin + context.dpi(5) + discH else 0) + (if (showStats) statsH else 0) + (if (showHist) histMin + context.dpi(6) else 0)
-        while (need() > rest && n > 2) n--
-        if (need() > rest) showHist = false
-        if (need() > rest) showStats = false
-        while (need() > rest && n > 1) n--
-        if (need() > rest) showChart = false
-        if (!showChart && !showStats && !showHist) n = min(nat, max(1, (rest - gap) / max(1, lineH)))
-        if (n != headLines) { headLines = n; headline.maxLines = n }
-        // the last visible text keeps clear of the corner grip
-        val padR = if (!showChart && !showStats && !showHist) context.dpi(12) else 0
-        if (headline.paddingRight != padR) headline.setPadding(0, 0, padR, 0)
-        chart.oshow(showChart); disclaimer.oshow(showChart && proj); stats.oshow(showStats); bar.oshow(showStats && hasCons); scroll.oshow(showHist)
+        fun mh(v: View, top: Int): Int { v.measure(exact, free); return v.measuredHeight + context.dpi(top) }
+        val rest = ih - mh(header, 0) - mh(band, BAND_TOP)
+        if (t == TINY) {
+            line.oshow(rest >= mh(line, 3)); grid.oshow(false); info.oshow(false); blockedTv.oshow(false); headTv.oshow(false); chart.oshow(false); bar.oshow(false)
+            meta.oshow(false); audit.oshow(false); scroll.oshow(false); disclaimer.oshow(false); return
+        }
+        val full = t == FULL; val chartMin = context.dpi(52); val histMin = context.dpi(64)
+        var sGrid = hasOp; var sInfo = infoHas; var sBlock = blockHas; var sDisc = true
+        var sChart = full && chart.hasContent; var sBar = full && hasCons; var sMeta = full && metaHas; var sAudit = full && auditHas; var sHist = full && histN > 0
+        var sHead = !sHist                                    // with the history on screen its first row already is the last message
+        val hGrid = if (sGrid) mh(grid, 5) else 0; val hInfo = if (sInfo) mh(info, 5) else 0; val hBlock = if (sBlock) mh(blockedTv, 4) else 0
+        val hHead = mh(headTv, 5); val hDisc = mh(disclaimer, 4); val hBar = context.dpi(8)
+        val hMeta = if (sMeta) mh(meta, 5) else 0; val hAudit = if (sAudit) mh(audit, 4) else 0
+        val hChart = chartMin + context.dpi(5); val hHist = histMin + context.dpi(6)
+        fun need() = (if (sGrid) hGrid else 0) + (if (sInfo) hInfo else 0) + (if (sBlock) hBlock else 0) + (if (sHead) hHead else 0) + (if (sDisc) hDisc else 0) +
+            (if (sChart) hChart else 0) + (if (sBar) hBar else 0) + (if (sMeta) hMeta else 0) + (if (sAudit) hAudit else 0) + (if (sHist) hHist else 0)
+        if (need() > rest) sAudit = false
+        if (need() > rest) sHead = false
+        if (need() > rest) sHist = false
+        if (need() > rest) sBar = false
+        if (need() > rest) sMeta = false
+        if (need() > rest) sChart = false
+        if (need() > rest) sDisc = false
+        if (need() > rest) sBlock = false
+        if (need() > rest) sInfo = false
+        if (need() > rest) sGrid = false
+        if (!sHead && !sHist && need() + hHead <= rest) sHead = true
+        line.oshow(false); grid.oshow(sGrid); info.oshow(sInfo); blockedTv.oshow(sBlock); headTv.oshow(sHead); chart.oshow(sChart); bar.oshow(sBar)
+        meta.oshow(sMeta); audit.oshow(sAudit); scroll.oshow(sHist); disclaimer.oshow(sDisc)
+        // chart and history share what is left; alone, either takes it all
         val cl = chart.layoutParams as LinearLayout.LayoutParams; var ch = 0; var cw = 1f
-        if (showChart && showHist) { val flex = rest - headH(n) - discH - (if (showStats) statsH else 0) - context.dpi(11)
+        if (sChart && sHist) { val flex = rest - need() + chartMin + histMin
             ch = (flex * 0.45f).toInt().coerceIn(chartMin, max(chartMin, min(context.dpi(170), flex - histMin))); cw = 0f }
         if (cl.height != ch || cl.weight != cw) { cl.height = ch; cl.weight = cw; chart.forceLayout(); column.forceLayout() }
     }
@@ -481,5 +738,8 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
     private companion object {
         const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT; const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
         const val MAX_ROWS = 40; const val PULSE_MS = 700L; const val WAITING = "Aguardando a primeira leitura…"
+        const val TINY = 0; const val COMPACT = 1; const val FULL = 2; const val BAND_TOP = 3
+        const val LINE_CHARS = 40; const val ROW_CHARS = 160; const val FRESH_MS = 5000L
+        const val A_BUY = 1; const val A_SELL = 2; const val A_EXIT = 3; const val A_WARN = 4; const val A_TARGET = 5
     }
 }
