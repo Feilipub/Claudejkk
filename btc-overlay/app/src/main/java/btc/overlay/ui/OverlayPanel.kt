@@ -36,7 +36,7 @@ class OverlayPanel(ctx: Context, private val symbol: String, private val onDetai
     private val raw = text(11.5f, Theme.TEXT, Theme.MEDIUM).apply { fontFeatureSettings = Theme.TNUM }
     private val weighted = text(11.5f, Theme.MUTED, Theme.REGULAR).apply { fontFeatureSettings = Theme.TNUM; gravity = Gravity.END }
     private val countLine = text(11.5f, Theme.TEXT, Theme.MEDIUM).apply { fontFeatureSettings = Theme.TNUM }
-    private val detailsLink = text(11.5f, Theme.ACCENT, Theme.MEDIUM).apply { text = "ver os 86 ›"; gravity = Gravity.END; setPadding(context.dpi(8), context.dpi(4), 0, context.dpi(4)) }
+    private val detailsLink = text(11.5f, Theme.ACCENT, Theme.MEDIUM).apply { text = "ver ›"; gravity = Gravity.END; setPadding(context.dpi(8), context.dpi(4), 0, context.dpi(4)) }
     private val qualityLine = text(11f, Theme.MUTED, Theme.REGULAR).apply { fontFeatureSettings = Theme.TNUM }
     private val phaseLine = text(11.5f, Theme.ACCENT, Theme.BOLD).apply { letterSpacing = 0.02f; visibility = GONE }
     private val riskLabel = text(11.5f, Theme.MUTED, Theme.MEDIUM).apply { fontFeatureSettings = Theme.TNUM }
@@ -139,7 +139,7 @@ class OverlayPanel(ctx: Context, private val symbol: String, private val onDetai
         if (o == null) {
             setChip(gradeChip, "Nota –", Theme.MUTED); setChip(regimeChip, "Regime –", Theme.MUTED)
             raw.text = ""; weighted.text = ""; riskLabel.text = ""; riskBar.value = 0; posLine.text = ""
-            countLine.text = "86 indicadores"; qualityLine.text = ""; phaseLine.visibility = GONE
+            countLine.text = "86 ind."; qualityLine.text = ""; phaseLine.visibility = GONE
             hint.text = c?.note?.ifEmpty { null } ?: "Carregando histórico da Binance…"; return
         }
         setChip(gradeChip, "Nota ${o.grade.label}", when (o.grade) { btc.engine.Grade.A_PLUS, btc.engine.Grade.A -> Theme.BUY; btc.engine.Grade.B -> Theme.REVERSAL; else -> Theme.MUTED })
@@ -149,15 +149,15 @@ class OverlayPanel(ctx: Context, private val symbol: String, private val onDetai
         // gauge: agreement among the indicators that took a side; ticks at the minimum agreement
         val votes = IntArray(v.buy + v.sell) { i -> if (i < v.buy) 1 else -1 }
         gauge.set(votes, o.agreeMin)
-        countLine.text = "${v.total} indicadores · ▲${v.buy} ▼${v.sell} ●${v.neutral}" + if (v.unavailable > 0) " · ${v.unavailable} indisp." else ""
+        countLine.text = "${v.total} ind. · ▲${v.buy} ▼${v.sell} ●${v.neutral}" + if (v.unavailable > 0) " ✕${v.unavailable}" else ""
         val buyLead = o.weightedBuy >= o.weightedSell
         raw.text = "Concordância ${((if (buyLead) v.agreeBuy else v.agreeSell) * 100).toInt()}%"
-        weighted.text = "ponderado ${(maxOf(o.weightedBuy, o.weightedSell) * 100).toInt()}% / ${(o.effectiveThreshold * 100).toInt()}%"
+        weighted.text = "pond. ${(maxOf(o.weightedBuy, o.weightedSell) * 100).toInt()}% / ${(o.effectiveThreshold * 100).toInt()}%"
         qualityLine.text = "Qualidade ${v.quality} · estabilidade ${(v.stability * 100).toInt()}%" + if (v.conflicts.isNotEmpty()) " · ${v.conflicts.size} grupo(s) contra" else ""
         if (o.phase == Phase.NENHUM || st.stale) phaseLine.visibility = GONE
         else {
             phaseLine.visibility = VISIBLE
-            phaseLine.text = "${o.phase.label} ${if (o.phaseDir > 0) "▲ compra" else "▼ venda"}"
+            phaseLine.text = (when (o.phase) { Phase.EM_FORMACAO -> "EM FORMAÇÃO"; Phase.CONFIRMADO -> "CONFIRMADO"; else -> "INVALIDADO" }) + if (o.phaseDir > 0) " ▲ compra" else " ▼ venda"
             phaseLine.setTextColor(when (o.phase) { Phase.EM_FORMACAO -> Theme.ACCENT; Phase.CONFIRMADO -> if (o.phaseDir > 0) Theme.BUY else Theme.SELL; else -> Theme.MUTED })
         }
 

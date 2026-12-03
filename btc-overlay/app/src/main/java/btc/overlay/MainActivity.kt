@@ -158,7 +158,7 @@ class MainActivity : Activity() {
 
     private fun gesturesCard() = card().apply {
         addView(text("Gestos no painel", 16f, Theme.TEXT, Theme.MEDIUM))
-        for ((k, v) in listOf("Toque" to "compacto / detalhado", "Arrastar" to "mover", "Segurar 1,5 s" to "fechar", "“ver os 86 ›”" to "lista completa")) {
+        for ((k, v) in listOf("Toque" to "compacto / detalhado", "Arrastar" to "mover", "Segurar 1,5 s" to "fechar", "“ver ›”" to "os 86 indicadores")) {
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 addView(text(k, 13f, Theme.TEXT, Theme.MEDIUM), LinearLayout.LayoutParams(dpi(120), LinearLayout.LayoutParams.WRAP_CONTENT))
