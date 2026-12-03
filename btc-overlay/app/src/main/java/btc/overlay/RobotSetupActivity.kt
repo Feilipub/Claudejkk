@@ -40,6 +40,7 @@ class RobotSetupActivity : Activity() {
     private lateinit var permStatus: TextView
     private lateinit var venueStatus: TextView
     private val fields = LinkedHashMap<String, EditText>()
+    private val labels = HashMap<String, String>()
 
     override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); s = RobotSettings(this); build() }
     override fun onResume() { super.onResume(); refreshStatus() }
@@ -120,7 +121,7 @@ class RobotSetupActivity : Activity() {
             val e = EditText(context).apply { setText(value); setTextColor(Theme.TEXT); textSize = 15f; setSingleLine()
                 inputType = InputType.TYPE_CLASS_NUMBER or (if (decimal) InputType.TYPE_NUMBER_FLAG_DECIMAL else 0)
                 background = GradientDrawable().apply { cornerRadius = dp(10f); setColor(Color.TRANSPARENT); setStroke(dpi(1), Theme.STROKE) }; setPadding(dpi(12), dpi(8), dpi(12), dpi(8)) }
-            fields[key] = e; addView(e, lp(top = 4))
+            fields[key] = e; labels[key] = label.substringBefore(" (").substringBefore(":"); addView(e, lp(top = 4))
         }
         fun n(x: Double?) = x?.let { if (it == it.toLong().toDouble()) it.toLong().toString() else it.toString() } ?: ""
         f("risk", "Risco máximo por operação (moeda da conta)", n(l?.maxRiskPerTrade))
@@ -145,11 +146,14 @@ class RobotSetupActivity : Activity() {
         fun i(k: String) = fields[k]!!.text.toString().toIntOrNull()
         val from = i("from"); val to = i("to")
         val missing = fields.filter { it.value.text.isNullOrBlank() }.keys
-        if (missing.isNotEmpty() || from == null || to == null || from !in 0..23 || to !in 0..23 || from > to) { say("Preencha todos os campos. Horas entre 0 e 23, início ≤ fim."); return }
+        if (missing.isNotEmpty()) { say("Falta preencher: " + missing.joinToString { labels[it] ?: it }); fields[missing.first()]?.requestFocus(); return }
+        if (from == null || to == null || from !in 0..23 || to !in 0..23 || from > to) { say("Horas entre 0 e 23, e a hora inicial não pode ser maior que a final (para o dia inteiro: 0 até 23)."); return }
         val l = RiskLimits(d("risk") ?: 0.0, d("daily") ?: 0.0, i("trades") ?: 0, i("losses") ?: 0, d("lots") ?: 0.0, d("spread") ?: 0.0, d("slip") ?: -1.0, i("gap") ?: -1, (from..to).toSet(), (i("stale") ?: 0).toLong())
         val bad = l.problems()
         if (bad.isNotEmpty()) { say("Valor inválido em: " + bad.joinToString()); return }
-        s.limits = l; applyNow(); say("Limites salvos. O robô volta pausado.")
+        s.limits = l; applyNow()
+        val warn = if (l.maxSpread < s.instrument.defaultCost) " Atenção: o spread máximo (${l.maxSpread}) é menor que o spread normal de ${s.instrument.symbol} (${s.instrument.defaultCost}); assim o robô nunca entra." else ""
+        say("Limites salvos. O robô volta pausado: toque em INICIAR.$warn")
     }
 
     // ---- venue ----
