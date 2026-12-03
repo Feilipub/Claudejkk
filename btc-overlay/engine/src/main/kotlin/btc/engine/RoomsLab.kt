@@ -7,10 +7,11 @@ import java.util.stream.IntStream
 /** ROOMS LAB: `rooms <csv> <report.md> <RoomStats.kt> [cost]`. Chooses each holding time on the first 60% of the data and reports the last 40% untouched. */
 fun roomsLab(args: Array<String>) {
     val candles = loadCsv(args[1]); val cost = args.getOrNull(4)?.toDouble() ?: 6.4; val n = candles.size; val w = RoomCtx.WINDOW
+    val atrs = DoubleArray(n) { Double.NaN }
     val nt = Rooms.traders.size; val votes = ByteArray(n * nt); val dirs = ByteArray(n); val keys = ByteArray(n) { -1 }
     IntStream.range(w - 1, n).parallel().forEach { i ->
         val v = Rooms.evaluate(candles.subList(i - w + 1, i + 1), candles[i].openTime, emptyMap()) ?: return@forEach
-        dirs[i] = v.dir.toByte(); keys[i] = v.key.toByte()
+        dirs[i] = v.dir.toByte(); keys[i] = v.key.toByte(); atrs[i] = v.atr
         var k = 0; for (r in v.rooms) for (t in r.votes) { votes[i * nt + k] = (if (!t.available) 9 else t.dir).toByte(); k++ }
     }
     val split = (n * 0.6).toInt(); val hs = intArrayOf(1, 2, 5); val c = DoubleArray(n) { candles[it].close }
@@ -40,9 +41,21 @@ fun roomsLab(args: Array<String>) {
         out("| ${combo(k)} | ${a[0].cnt} | ${f(a[0].exp)} | ${f(a[1].exp)} | ${f(a[2].exp)} | ${if (best >= 0) "${hs[best]} min" else "sem histórico"} | ${t?.cnt ?: "–"} | ${t?.let { f(it.wr * 100, 1) + "%" } ?: "–"} | ${t?.let { f(it.exp) } ?: "–"} |") }
 
     // ---- 2. the alert machine itself, on the test period ----
-    val desk = RoomsDesk(holdMs = 0)
-    for (i in split until n) { val d = dirs[i].toInt(); val k = if (d == 0) -1 else keys[i].toInt()
-        desk.update(RoomsView(candles[i].openTime + 60_000, emptyList(), d, k, plans[k]), c[i], candles[i].openTime + 60_000) }
+    fun runDesk(a: Int, b: Int, tA: Double, sA: Double): List<RoomTrade> { val dk = RoomsDesk(0, 0, tA, sA, 0.0)
+        for (i in maxOf(a, w) until b) { val d = dirs[i].toInt(); val k = if (d == 0) -1 else keys[i].toInt(); val t = candles[i].openTime + 60_000
+            dk.update(RoomsView(t, emptyList(), d, k, plans[k], c[i], atrs[i]), c[i], t, candles[i].high, candles[i].low) }
+        return dk.trades.toList() }
+    fun expOf(l: List<RoomTrade>) = if (l.isEmpty()) Double.NaN else l.sumOf { (it.exit - it.entry) * it.dir - cost } / l.size
+    // exits by price: chosen on the selection period only
+    val variants = listOf(0.0 to 0.0, 0.75 to 0.75, 1.0 to 1.0, 1.5 to 1.0, 2.0 to 1.0, 1.0 to 1.5, 2.0 to 2.0, 3.0 to 1.5)
+    val selExp = variants.map { expOf(runDesk(0, split, it.first, it.second)) }
+    val bestV = variants[selExp.indices.maxByOrNull { selExp[it] }!!]
+    val selTrades = runDesk(0, split, bestV.first, bestV.second)
+    val q = selTrades.map { it.atr }.filter { !it.isNaN() }.sorted(); val cuts = listOf(q[q.size / 4], q[q.size / 2], q[q.size * 3 / 4])
+    fun bucket(a: Double) = cuts.count { a >= it }
+    val selBy = (0..3).map { b -> expOf(selTrades.filter { bucket(it.atr) == b }) }
+    val strongAtr = if (selBy[3] > expOf(selTrades) + 0.5 && selBy[3] >= selBy.max() - 1e-9) cuts[2] else 0.0
+    val desk = object { val trades = runDesk(split, n, bestV.first, bestV.second) }
     val days = (n - split) / 1440.0
     out(); out("## 2. A máquina de alertas no período de teste"); out()
     out("Mesma regra do aplicativo: um alerta de entrada por mudança de lado, FECHE A OPERAÇÃO no fim do tempo ou quando as salas viram para o lado oposto."); out()
@@ -53,6 +66,17 @@ fun roomsLab(args: Array<String>) {
     row("Todos os alertas", desk.trades)
     for (m in hs) row(RoomsDesk.label(m), desk.trades.filter { it.minutes == m })
     row("Fechou pelo tempo", desk.trades.filter { it.why == "TEMPO" }); row("Fechou pela virada das salas", desk.trades.filter { it.why == "VIRADA" })
+    row("Fechou no alvo", desk.trades.filter { it.why == "ALVO" }); row("Fechou no stop", desk.trades.filter { it.why == "STOP" })
+    out(); out("### Saída por preço: alvo e stop em múltiplos do ATR"); out()
+    out("Stop conferido antes do alvo dentro do mesmo candle. A variante usada no aplicativo é a de maior expectativa no período de escolha: alvo ${bestV.first} ATR, stop ${bestV.second} ATR (0 = sem saída por preço)."); out()
+    out("| Alvo (ATR) | Stop (ATR) | Escolha: expectativa | Teste: operações | Teste: acerto líquido | Teste: expectativa |"); out("|---|---|---|---|---|---|")
+    for ((j, vr) in variants.withIndex()) { val t = runDesk(split, n, vr.first, vr.second)
+        out("| ${vr.first} | ${vr.second} | ${f(selExp[j])} | ${t.size} | ${f(t.count { (it.exit - it.entry) * it.dir - cost > 0 } * 100.0 / t.size, 1)}% | ${f(expOf(t))} |") }
+    out(); out("### Volatilidade na entrada (ATR de 14 candles, em US$)"); out()
+    out("Faixas pelos quartis do período de escolha: ${cuts.joinToString(" / ") { f(it, 1) }}. " + (if (strongAtr > 0) "A faixa mais alta foi a melhor na escolha: entradas com ATR a partir de ${f(strongAtr, 1)} recebem o selo SINAL FORTE." else "Nenhuma faixa se destacou o bastante na escolha: o selo SINAL FORTE fica desligado.")); out()
+    out("| Faixa de ATR | Escolha: expectativa | Teste: operações | Teste: acerto líquido | Teste: expectativa | Teste: antes do custo |"); out("|---|---|---|---|---|---|")
+    for (b in 0..3) { val t = desk.trades.filter { bucket(it.atr) == b }
+        out("| ${listOf("baixa", "média-baixa", "média-alta", "alta")[b]} | ${f(selBy[b])} | ${t.size} | ${if (t.isEmpty()) "–" else f(t.count { (it.exit - it.entry) * it.dir - cost > 0 } * 100.0 / t.size, 1) + "%"} | ${f(expOf(t))} | ${f(expOf(t) + cost)} |") }
 
     // ---- 3. each trader, test period ----
     out(); out("## 3. Cada trader no período de teste"); out()
@@ -81,6 +105,7 @@ fun roomsLab(args: Array<String>) {
     File(args[2]).writeText(sb.toString())
 
     val g = StringBuilder("package btc.engine\n\n/** Calibration of the operation rooms. GENERATED by `Backtest rooms` from real data (${day(w)} to ${day(n - 1)}); do not edit by hand. */\nobject RoomStats {\n")
+    g.append("    const val targetAtr = ${bestV.first}; const val stopAtr = ${bestV.second}; const val strongAtr = ${f(strongAtr, 2)}\n")
     g.append("    /** [Rooms.key] -> holding time chosen on the selection period, with its out-of-sample cases, net hit rate and expectancy (USD per 1 BTC after cost). */\n")
     g.append("    val plans: Map<Int, RoomPlan> = mapOf(" + plans.toSortedMap().entries.joinToString(", ") { e -> e.key.toString() + " to RoomPlan(" + e.value.minutes + ", " + e.value.n + ", " + f(e.value.win, 4) + ", " + f(e.value.exp) + ")" } + ")\n")
     g.append("    /** Trader id -> (calls in the test period, share that ended in profit after cost holding 2 candles). */\n")

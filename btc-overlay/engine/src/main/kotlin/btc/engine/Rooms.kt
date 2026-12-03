@@ -192,13 +192,17 @@ object Rooms {
 enum class RoomAlertKind { ENTRADA, FECHE }
 
 /** One alert of the rooms. [text] is the whole instruction, ready to show. */
-data class RoomAlert(val time: Long, val kind: RoomAlertKind, val dir: Int, val minutes: Int, val text: String, val why: String)
+data class RoomAlert(val time: Long, val kind: RoomAlertKind, val dir: Int, val minutes: Int, val text: String, val why: String,
+                     /** Entry taken with volatility above the level where history did best ([RoomStats.strongAtr]). */
+                     val strong: Boolean = false)
 
-data class RoomOp(val dir: Int, val entry: Double, val start: Long, val minutes: Int, val plan: RoomPlan) {
+data class RoomOp(val dir: Int, val entry: Double, val start: Long, val minutes: Int, val plan: RoomPlan,
+                  /** Exit levels in price; NaN = this operation only leaves by the clock or by the rooms turning. */
+                  val target: Double = Double.NaN, val stop: Double = Double.NaN, val atr: Double = Double.NaN, val strong: Boolean = false) {
     val end get() = start + minutes * 60_000L
 }
 
-data class RoomTrade(val dir: Int, val entry: Double, val exit: Double, val start: Long, val end: Long, val minutes: Int, val why: String)
+data class RoomTrade(val dir: Int, val entry: Double, val exit: Double, val start: Long, val end: Long, val minutes: Int, val why: String, val atr: Double = Double.NaN)
 
 /**
  * Turns the rooms' reading into instructions with a clock: "COMPRA — SCALP RÁPIDO (1 MIN)",
@@ -206,14 +210,17 @@ data class RoomTrade(val dir: Int, val entry: Double, val exit: Double, val star
  * the one that did best in history for that combination of rooms ([RoomPlan]); a combination never
  * measured gives no instruction. One instruction per change of side: a standing reading is not repeated.
  */
-class RoomsDesk(private val holdMs: Long = 3000, /** The opposite side must stand this long before an early FECHE (avoids closing on a flicker). */ private val flipMs: Long = holdMs) {
+class RoomsDesk(private val holdMs: Long = 3000, /** The opposite side must stand this long before an early FECHE (avoids closing on a flicker). */ private val flipMs: Long = holdMs,
+                /** Target and stop distance in ATR, chosen by the lab; 0 = no price exit. */
+                private val targetAtr: Double = RoomStats.targetAtr, private val stopAtr: Double = RoomStats.stopAtr, private val strongAtr: Double = RoomStats.strongAtr) {
     var op: RoomOp? = null; private set
     private var lastDir = 0; private var seenDir = 0; private var seenSince = 0L
     val trades = ArrayList<RoomTrade>()
 
     fun reset() { op = null; lastDir = 0; seenDir = 0; seenSince = 0; trades.clear() }
 
-    fun update(v: RoomsView?, price: Double, now: Long): List<RoomAlert> {
+    /** [high] and [low] are the extremes since the last call (the lab passes the candle's; live they are the price itself). */
+    fun update(v: RoomsView?, price: Double, now: Long, high: Double = price, low: Double = price): List<RoomAlert> {
         if (v == null) return emptyList()
         if (v.dir != seenDir) { seenDir = v.dir; seenSince = now }
         val steady = now - seenSince >= holdMs
@@ -221,18 +228,22 @@ class RoomsDesk(private val holdMs: Long = 3000, /** The opposite side must stan
         val cur = op
         if (cur != null) {
             val flipped = v.dir == -cur.dir && now - seenSince >= flipMs
-            if (now >= cur.end || flipped) {
-                val why = if (flipped) "as salas viraram para ${if (v.dir > 0) "COMPRA" else "VENDA"}" else "tempo do scalp de ${cur.minutes} min encerrado"
+            val hitStop = !cur.stop.isNaN() && (if (cur.dir > 0) low <= cur.stop else high >= cur.stop)          // the stop is checked first: when both are inside one candle the loss counts
+            val hitTarget = !hitStop && !cur.target.isNaN() && (if (cur.dir > 0) high >= cur.target else low <= cur.target)
+            if (hitStop || hitTarget || now >= cur.end || flipped) {
+                val why = if (hitStop) "stop técnico atingido" else if (hitTarget) "ALVO ATINGIDO" else if (flipped) "as salas viraram para ${if (v.dir > 0) "COMPRA" else "VENDA"}" else "tempo do scalp de ${cur.minutes} min encerrado"
                 out += RoomAlert(now, RoomAlertKind.FECHE, cur.dir, cur.minutes, "FECHE A OPERAÇÃO", why)
-                trades += RoomTrade(cur.dir, cur.entry, price, cur.start, now, cur.minutes, if (flipped) "VIRADA" else "TEMPO"); op = null
+                trades += RoomTrade(cur.dir, cur.entry, if (hitStop) cur.stop else if (hitTarget) cur.target else price, cur.start, now, cur.minutes,
+                    if (hitStop) "STOP" else if (hitTarget) "ALVO" else if (flipped) "VIRADA" else "TEMPO", cur.atr); op = null
             }
         }
         if (steady && v.dir == 0) lastDir = 0
         val plan = v.plan
         if (op == null && steady && v.dir != 0 && v.dir != lastDir && plan != null) {
-            lastDir = v.dir; op = RoomOp(v.dir, price, now, plan.minutes, plan)
+            val a = v.atr; val levels = !a.isNaN() && targetAtr > 0 && stopAtr > 0; val strong = !a.isNaN() && strongAtr > 0 && a >= strongAtr
+            lastDir = v.dir; op = RoomOp(v.dir, price, now, plan.minutes, plan, if (levels) price + v.dir * targetAtr * a else Double.NaN, if (levels) price - v.dir * stopAtr * a else Double.NaN, a, strong)
             out += RoomAlert(now, RoomAlertKind.ENTRADA, v.dir, plan.minutes, (if (v.dir > 0) "COMPRA" else "VENDA") + " — " + label(plan.minutes),
-                "${v.agree} de 3 salas a favor" + (if (v.against > 0) ", ${v.against} contra" else "") + " · ${v.summary}")
+                "${v.agree} de 3 salas a favor" + (if (v.against > 0) ", ${v.against} contra" else "") + " · ${v.summary}", strong)
         }
         return out
     }

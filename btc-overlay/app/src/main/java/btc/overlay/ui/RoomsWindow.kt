@@ -21,16 +21,17 @@ import java.util.Locale
  */
 class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
     private val head = tv(10f, Theme.MUTED, false); private val big = tv(17f, Color.WHITE, true); private val votes = tv(11f, Theme.TEXT, false); private val stat = tv(10f, Theme.MUTED, false); private val team = tv(12f, Theme.TEXT, true); private val story = tv(11.5f, Theme.ACCENT, false)
+    private val bar = PulseBar(ctx); private val frame = GradientDrawable().apply { cornerRadius = ctx.dp(14f); setColor(Color.parseColor("#F00B1220")) }
     private val bigBg = GradientDrawable().apply { cornerRadius = ctx.dp(10f) }
     private var live: RoomsLive? = null
-    private val tick = object : Runnable { override fun run() { paint(); postDelayed(this, 250) } }
+    private val tick = object : Runnable { override fun run() { paint(); postDelayed(this, 100) } }
 
     init {
         orientation = VERTICAL; setPadding(ctx.dpi(10), ctx.dpi(7), ctx.dpi(10), ctx.dpi(8)); minimumWidth = ctx.dpi(230)
-        background = GradientDrawable().apply { cornerRadius = ctx.dp(14f); setColor(Color.parseColor("#F00B1220")); setStroke(ctx.dpi(1), Theme.STROKE) }
+        background = frame
         head.text = "SALA DE OPERAÇÃO · 50 especialistas + 150 traders"; head.letterSpacing = 0.08f
-        big.background = bigBg; big.gravity = Gravity.CENTER; big.setPadding(ctx.dpi(8), ctx.dpi(7), ctx.dpi(8), ctx.dpi(7)); big.maxLines = 2
-        addView(head); addView(big, lp(5)); addView(team, lp(6)); addView(story, lp(2)); addView(votes, lp(5)); addView(stat, lp(2))
+        big.background = bigBg; big.gravity = Gravity.CENTER; big.setPadding(ctx.dpi(8), ctx.dpi(7), ctx.dpi(8), ctx.dpi(7)); big.maxLines = 3
+        addView(head); addView(big, lp(5)); addView(bar, lp(4)); addView(team, lp(6)); addView(story, lp(2)); addView(votes, lp(5)); addView(stat, lp(2))
         paint()
     }
 
@@ -44,17 +45,24 @@ class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
 
     private fun paint() {
         val l = live; val now = System.currentTimeMillis(); val v = l?.view
-        if (l == null || v == null || now - v.time > 15_000) { big.put("AGUARDANDO DADOS"); bigBg.setColor(Theme.STROKE); votes.put("as salas precisam de 140 candles de M1"); stat.put(""); team.put(""); story.put(""); return }
+        if (l == null || v == null || now - v.time > 15_000) { big.put("AGUARDANDO DADOS"); bigBg.setColor(Theme.STROKE); votes.put("as salas precisam de 140 candles de M1"); stat.put(""); team.put(""); story.put(""); bar.frac = -1f; bar.invalidate(); frame.setStroke(context.dpi(1), Theme.STROKE); return }
         val op = l.op; val last = l.last
         when {
             op != null -> { val left = ((op.end - now) / 1000).coerceAtLeast(0)
-                big.put((if (op.dir > 0) "COMPRA" else "VENDA") + " — " + RoomsDesk.label(op.minutes) + "\nfaltam " + left / 60 + ":" + String.format(Locale.US, "%02d", left % 60))
+                big.put((if (op.dir > 0) "COMPRA" else "VENDA") + " — " + RoomsDesk.label(op.minutes) + "\nfaltam " + left / 60 + ":" + String.format(Locale.US, "%02d", left % 60) +
+                    (if (op.target.isNaN()) "" else String.format(Locale("pt", "BR"), "\nALVO %,.0f · STOP %,.0f", op.target, op.stop)))
                 bigBg.setColor(if (left <= 10 && (now / 400) % 2 == 0L) Theme.ACCENT else if (op.dir > 0) Color.parseColor("#15803D") else Color.parseColor("#B91C1C")) }
             last != null && last.kind == RoomAlertKind.FECHE && now - last.time < 12_000 -> { big.put("FECHE A OPERAÇÃO\n" + last.why); bigBg.setColor(if ((now / 400) % 2 == 0L) Theme.ACCENT else Color.parseColor("#7C2D12")) }
             v.dir != 0 && v.plan == null -> { big.put("SEM INSTRUÇÃO\ncombinação sem histórico medido"); bigBg.setColor(Theme.STROKE) }
             v.dir != 0 -> { big.put("LADO " + (if (v.dir > 0) "COMPRA" else "VENDA") + " MANTIDO\nsem novo sinal: aguarde a próxima virada"); bigBg.setColor(Theme.STROKE) }
             else -> { big.put("AGUARDE\nsalas sem lado definido"); bigBg.setColor(Theme.STROKE) }
         }
+        // the frame breathes with the instruction: side colour while an operation runs, orange on FECHE
+        val live = op != null || (last != null && last.kind == RoomAlertKind.FECHE && now - last.time < 12_000)
+        val glow = if (op != null) (if (op.dir > 0) Theme.BUY else Theme.SELL) else Theme.ACCENT
+        val k = (Math.sin(now / 260.0) * 0.5 + 0.5)
+        frame.setStroke(context.dpi(if (live) 2 else 1), if (live) ((glow and 0xFFFFFF) or ((90 + (165 * k).toInt()) shl 24)) else Theme.STROKE)
+        bar.color = glow; bar.frac = if (op != null) ((op.end - now).toFloat() / (op.minutes * 60_000f)) else -1f; bar.invalidate()
         val t = l.team
         team.put(if (t == null) "" else "EQUIPE " + t.label + " · " + t.buy + " × " + t.sell); team.setTextColor(if (t == null || t.dir == 0) Theme.TEXT else if (t.dir > 0) Theme.BUY else Theme.SELL)
         story.put(t?.story ?: "")

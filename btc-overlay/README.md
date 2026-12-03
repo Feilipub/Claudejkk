@@ -2,6 +2,10 @@
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
 
+## 5.7.0 — Saída por alvo/stop medida, criptomoedas em dois modos e cockpit animado
+
+As instruções das salas ganharam alvo (2 ATR) e stop (1 ATR), escolhidos no período de escolha entre oito variantes: no teste a perda média caiu de −5,16 para −4,43 por operação (continua negativa; `docs/rooms-lab.md` §2). O selo de volatilidade alta foi testado e ficou desligado. Criptomoedas: modo de operação em destaque (SCALP M1, SWING TRADE ou OS DOIS), cada um com entrada, alvo, stop e saída. Visual: radar animado (HudView) nas telas de salas e criptomoedas, barra de contagem e moldura pulsante na faixa flutuante.
+
 ## 5.6.0 — Equipe, alvo/reversão, criptomoedas e swing
 
 Voto único da equipe (50 especialistas + 150 traders, vantagem de 4 votos: lado em 93% das leituras), linha de leitura do mercado ("O preço está buscando o alvo…", "Mercado preparando reversão…") com níveis reais, preço publicado a cada 150 ms, FECHE por virada só depois de 10 s de confirmação, e a tela Criptomoedas (8 moedas da Binance, scalp M1 e swing H1 com entrada, stop e saída). Medição em [`docs/rooms-lab.md`](docs/rooms-lab.md) §4–5: a equipe continua negativa depois do custo e o swing não mostrou vantagem; as outras moedas não têm medição.

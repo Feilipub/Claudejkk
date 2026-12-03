@@ -193,7 +193,7 @@ class IntroActivity : Activity() {
 
         private val logoA = "BTC "
         private val logoB = "SIGNAL"
-        private val subText = "5.6 · EQUIPE E CRIPTOMOEDAS"
+        private val subText = "5.7 · COCKPIT"
 
         init {
             density = resources.displayMetrics.density

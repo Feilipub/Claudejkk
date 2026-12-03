@@ -20,7 +20,7 @@ import btc.overlay.ui.Ui.lp
 import btc.overlay.ui.Ui.segmented
 import btc.overlay.ui.Ui.text
 
-/** Home screen of BTC Signal 5.6: start/stop the floating control center, pick the instrument, open the tools. */
+/** Home screen of BTC Signal 5.7: start/stop the floating control center, pick the instrument, open the tools. */
 class MainActivity : Activity() {
     private lateinit var prefs: Prefs
 

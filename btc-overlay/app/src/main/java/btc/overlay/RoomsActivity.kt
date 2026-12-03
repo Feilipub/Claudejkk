@@ -11,6 +11,7 @@ import android.widget.TextView
 import btc.engine.RoomStats
 import btc.engine.Rooms
 import btc.engine.RoomsDesk
+import btc.overlay.ui.HudView
 import btc.overlay.ui.Theme
 import btc.overlay.ui.Theme.dpi
 import btc.overlay.ui.Ui.button
@@ -24,7 +25,7 @@ import java.util.Locale
 class RoomsActivity : Activity() {
     private val h = Handler(Looper.getMainLooper()); private val br = Locale("pt", "BR")
     private lateinit var status: TextView; private lateinit var roomHead: TextView; private lateinit var list: LinearLayout
-    private val voteViews = ArrayList<TextView>(); private var room = 0
+    private val voteViews = ArrayList<TextView>(); private var room = 0; private lateinit var hud: HudView
     private val tick = object : Runnable { override fun run() { refresh(); h.postDelayed(this, 1000) } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -36,15 +37,16 @@ class RoomsActivity : Activity() {
             orientation = LinearLayout.VERTICAL; setPadding(dpi(20), dpi(28), dpi(20), dpi(28))
             addView(text("Salas de operação", 24f, Theme.TEXT, Theme.BOLD))
             addView(text("Três salas com 50 traders cada. Cada trader é um agente com uma regra fixa e parâmetros próprios; o voto dele é calculado dos candles reais do momento. São agentes de regras, não pessoas: nenhum nome ou opinião de trader real é usado. Quando a regra não tem dados, o trader se abstém.", 13f, Theme.MUTED, Theme.REGULAR), lp(top = 6))
+            hud = HudView(this@RoomsActivity)
             addView(card().apply {
-                addView(text("Agora (${prefs.symbol})", 15f, Theme.TEXT, Theme.MEDIUM)); addView(status, lp(top = 8))
+                addView(text("Agora (${prefs.symbol})", 15f, Theme.TEXT, Theme.MEDIUM)); addView(hud, lp(top = 6)); addView(status, lp(top = 8))
                 addView(button(if (prefs.roomsVisible) "Esconder a faixa flutuante das salas" else "Mostrar a faixa flutuante das salas", Theme.ACCENT, Theme.ACCENT, false) {
                     prefs.roomsVisible = !prefs.roomsVisible
                     if (LiveState.running) startService(Intent(this@RoomsActivity, OverlayService::class.java).setAction(OverlayService.ACTION_RELOAD)); recreate() }, lp(top = 12, h = 44))
             }, lp(top = 14))
             addView(card(stroke = android.graphics.Color.parseColor("#78350F"), fill = android.graphics.Color.parseColor("#1C1408")).apply {
                 addView(text("O que o laboratório mediu", 15f, android.graphics.Color.parseColor("#FBBF24"), Theme.MEDIUM))
-                addView(text("BTCUSDT M1 real, teste fora da amostra (fev–dez 2026), custo de US$ 6,40 por operação a 1 BTC: os alertas das salas acertaram 36% depois do custo e perderam em média US$ 5,16 por operação (cerca de 5 centavos no lote 0,01). Antes do custo o resultado médio foi de +US$ 1,24: existe um pequeno sinal, menor que o spread. A duração de cada alerta (1, 2 ou 5 minutos) é a que foi menos ruim no histórico daquela combinação de salas. A leitura do candle em formação não foi medida. As salas informam; não garantem resultado.", 13f, Theme.TEXT, Theme.REGULAR), lp(top = 6))
+                addView(text("BTCUSDT M1 real, teste fora da amostra (fev–dez 2026), custo de US$ 6,40 por operação a 1 BTC: os alertas das salas acertaram 36% depois do custo e perderam em média US$ 4,43 por operação com a saída por alvo de 2 ATR e stop de 1 ATR (US$ 5,16 sem ela; cerca de 4 centavos no lote 0,01). Antes do custo o resultado médio foi de +US$ 1,97: existe um pequeno sinal, menor que o spread. A duração de cada alerta (1, 2 ou 5 minutos) é a que foi menos ruim no histórico daquela combinação de salas. A leitura do candle em formação não foi medida. As salas informam; não garantem resultado.", 13f, Theme.TEXT, Theme.REGULAR), lp(top = 6))
             }, lp(top = 14))
             addView(card().apply {
                 addView(text("Traders", 15f, Theme.TEXT, Theme.MEDIUM))
@@ -74,8 +76,9 @@ class RoomsActivity : Activity() {
     private fun refresh() {
         val live = LiveState.rooms[Prefs(this).symbol]; val v = live?.view?.takeIf { System.currentTimeMillis() - it.time < 15_000 }
         if (v == null) { status.text = if (LiveState.running) "Aguardando dados: as salas precisam de 140 candles de M1." else "A central está parada. Inicie a central para ver as salas ao vivo."
-            roomHead.text = Rooms.focus[room]; voteViews.forEach { it.text = "–"; it.setTextColor(Theme.MUTED) }; return }
+            roomHead.text = Rooms.focus[room]; voteViews.forEach { it.text = "–"; it.setTextColor(Theme.MUTED) }; hud.set(0, 0, 0, "AGUARDANDO", ""); return }
         val op = live.op
+        (live.team ?: v.team()).let { hud.set(it.dir, it.buy, it.sell, it.label, "${it.buy} × ${it.sell}") }
         val line = if (op != null) (if (op.dir > 0) "COMPRA" else "VENDA") + " — " + RoomsDesk.label(op.minutes) + " · faltam " + ((op.end - System.currentTimeMillis()) / 1000).coerceAtLeast(0) + " s"
             else if (v.dir == 0) "AGUARDE: salas sem lado definido" else "Lado " + (if (v.dir > 0) "COMPRA" else "VENDA") + " mantido, sem novo sinal"
         status.text = line + "\n" + v.rooms.joinToString("\n") { "Sala ${it.name}: ${it.label} · ${it.buy} compra, ${it.sell} venda, ${it.neutral} neutros, ${50 - it.buy - it.sell - it.neutral} sem dados" } +

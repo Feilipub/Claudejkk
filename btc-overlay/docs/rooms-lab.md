@@ -26,12 +26,40 @@ Mesma regra do aplicativo: um alerta de entrada por mudança de lado, FECHE A OP
 
 | Grupo | Operações | Por dia | Acerto líquido | Profit factor | Expectativa | Expectativa antes do custo |
 |---|---|---|---|---|---|---|
-| Todos os alertas | 71064 | 253.1 | 36.2% | 0.76 | -5.16 | 1.24 |
-| SCALP RÁPIDO (1 MIN) | 33087 | 117.8 | 37.0% | 0.66 | -5.33 | 1.07 |
-| FAÇA 2 MINUTOS DE SCALP | 1871 | 6.7 | 38.9% | 0.83 | -3.02 | 3.38 |
-| SCALP LONGO — 5 MINUTOS | 36106 | 128.6 | 35.3% | 0.81 | -5.12 | 1.28 |
-| Fechou pelo tempo | 47945 | 170.7 | 52.1% | 2.12 | 12.69 | 19.09 |
-| Fechou pela virada das salas | 23119 | 82.3 | 3.2% | 0.01 | -42.19 | -35.79 |
+| Todos os alertas | 72522 | 258.3 | 35.9% | 0.76 | -4.43 | 1.97 |
+| SCALP RÁPIDO (1 MIN) | 33640 | 119.8 | 36.4% | 0.66 | -4.74 | 1.66 |
+| FAÇA 2 MINUTOS DE SCALP | 1944 | 6.9 | 38.7% | 0.84 | -2.54 | 3.86 |
+| SCALP LONGO — 5 MINUTOS | 36938 | 131.5 | 35.3% | 0.81 | -4.25 | 2.15 |
+| Fechou pelo tempo | 31908 | 113.6 | 47.7% | 1.62 | 4.89 | 11.29 |
+| Fechou pela virada das salas | 10893 | 38.8 | 5.1% | 0.02 | -24.90 | -18.50 |
+| Fechou no alvo | 10413 | 37.1 | 98.4% | 1333.61 | 56.37 | 62.77 |
+| Fechou no stop | 19308 | 68.8 | 0.0% | 0.00 | -41.06 | -34.66 |
+
+### Saída por preço: alvo e stop em múltiplos do ATR
+
+Stop conferido antes do alvo dentro do mesmo candle. A variante usada no aplicativo é a de maior expectativa no período de escolha: alvo 2.0 ATR, stop 1.0 ATR (0 = sem saída por preço).
+
+| Alvo (ATR) | Stop (ATR) | Escolha: expectativa | Teste: operações | Teste: acerto líquido | Teste: expectativa |
+|---|---|---|---|---|---|
+| 0.0 | 0.0 | -3.93 | 71064 | 36.2% | -5.16 |
+| 0.75 | 0.75 | -6.29 | 73946 | 40.9% | -6.45 |
+| 1.0 | 1.0 | -5.91 | 73296 | 40.4% | -6.29 |
+| 1.5 | 1.0 | -4.07 | 72827 | 37.4% | -5.12 |
+| 2.0 | 1.0 | -3.00 | 72522 | 35.9% | -4.43 |
+| 1.0 | 1.5 | -7.18 | 72853 | 41.8% | -7.24 |
+| 2.0 | 2.0 | -5.21 | 71802 | 37.4% | -5.98 |
+| 3.0 | 1.5 | -3.40 | 71738 | 36.0% | -4.78 |
+
+### Volatilidade na entrada (ATR de 14 candles, em US$)
+
+Faixas pelos quartis do período de escolha: 27.3 / 44.5 / 70.9. Nenhuma faixa se destacou o bastante na escolha: o selo SINAL FORTE fica desligado.
+
+| Faixa de ATR | Escolha: expectativa | Teste: operações | Teste: acerto líquido | Teste: expectativa | Teste: antes do custo |
+|---|---|---|---|---|---|
+| baixa | -3.15 | 30674 | 32.7% | -4.56 | 1.84 |
+| média-baixa | -2.98 | 20849 | 36.9% | -4.56 | 1.84 |
+| média-alta | -3.25 | 13646 | 38.8% | -4.73 | 1.67 |
+| alta | -2.61 | 7353 | 40.9% | -2.95 | 3.45 |
 
 ## 3. Cada trader no período de teste
 
