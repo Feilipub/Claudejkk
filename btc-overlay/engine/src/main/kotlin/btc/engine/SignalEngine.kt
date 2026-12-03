@@ -106,6 +106,8 @@ object Decider {
 
     fun step(st: EngineStateData, f: Features, i: Int, times: LongArray, c: EngineConfig): Step {
         val bar = barId(f, i, times); val px = f.close[i]; val atr = f.atr[i]
+        /** Bars since [x]; "never" (the MIN_VALUE sentinel) is infinitely long ago, not an overflowed negative. */
+        fun since(x: Long) = if (x == Long.MIN_VALUE) Long.MAX_VALUE else bar - x
         val sideways = SidewaysDetector.score(f, i, c)
         val regime = RegimeEngine.classify(f, i, c, sideways)
         val v = ConsensusEngine.view(f, i, c, regime)
@@ -164,13 +166,13 @@ object Decider {
         // alerts hold for a few bars instead of flickering bar to bar (hysteresis)
         var lastRev = st.lastReversalAlertBar
         val revNow = pos != null && rev >= c.reversalScoreOn
-        val reversalFired = revNow && bar - lastRev > REVERSAL_HOLD
+        val reversalFired = revNow && since(lastRev) > REVERSAL_HOLD
         if (revNow) lastRev = bar
-        val reversalActive = pos != null && bar - lastRev <= REVERSAL_HOLD
+        val reversalActive = pos != null && since(lastRev) <= REVERSAL_HOLD
 
         val p = pos
         val display = when {
-            p == null && bar - lastExit <= 2 -> Display.SAIA
+            p == null && since(lastExit) <= 2 -> Display.SAIA
             p != null && !c.exitEnabled && !armed -> Display.SAIA      // advisory exit active until risk < rearm
             p != null && reversalActive -> Display.REVERSAO
             p != null -> if (p.dir > 0) Display.COMPRA else Display.VENDA

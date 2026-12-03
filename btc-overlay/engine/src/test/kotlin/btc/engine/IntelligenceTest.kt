@@ -265,4 +265,20 @@ class PerformanceTest {
         println("LIVE_UPDATE_MS=%.2f".format(ms))
         kotlin.test.assertTrue(ms < 50.0, "live update took $ms ms")
     }
+
+    /** Regression (user report, 2026-12-03): with no position and no exit ever, the panel showed SAIA DA OPERAÇÃO forever. */
+    @Test fun freshStateWithRealEpochTimesNeverShowsExitOrReversalWithoutCause() {
+        for (cs in listOf(Fixtures.trendThenRange(), Fixtures.withFlow(Fixtures.wave(400)), Fixtures.withFlow(Fixtures.upThenCrash()))) {
+            val f = Features(Series(cs), Indicators.all()); val times = LongArray(cs.size) { cs[it].openTime }; var st = EngineStateData()
+            var everExit = false
+            for (i in LiveEngine.WARMUP until cs.size) {
+                val s = Decider.step(st, f, i, times, EngineConfig()); st = s.state
+                if (s.out.exitFired) everExit = true
+                if (s.out.position == null && !everExit) assertNotEquals(Display.SAIA, s.out.display, "bar $i: SAIA with no position and no exit")
+                if (s.out.position == null) assertTrue(s.out.display == Display.AGUARDANDO || s.out.display == Display.SAIA)
+                if (s.out.display == Display.REVERSAO) assertTrue(s.out.reversal >= EngineConfig().reversalScoreOn || st.lastReversalAlertBar != Long.MIN_VALUE, "bar $i: REVERSÃO without a reversal score")
+                if (s.out.display == Display.SAIA) assertTrue(s.out.position != null, "bar $i: with the advisory exit, SAIA needs an open position")
+            }
+        }
+    }
 }
