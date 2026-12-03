@@ -29,6 +29,7 @@ import btc.engine.AlertEngine
 import btc.engine.AlertSnapshot
 import btc.engine.AlertType
 import btc.engine.BinanceFeed
+import btc.engine.Advice
 import btc.engine.Box
 import btc.engine.Candle
 import btc.engine.ConnStatus
@@ -61,11 +62,12 @@ class OverlayService : Service() {
     private lateinit var wm: WindowManager
     private lateinit var prefs: Prefs
     private lateinit var root: LinearLayout
+    @Volatile private var btcRecent: List<Candle> = emptyList(); @Volatile private var goldRecent: List<Candle> = emptyList()
     private lateinit var panel: SignalPanel
     private lateinit var panelParams: WindowManager.LayoutParams
     private var strip: RobotStrip? = null
     private var icon: SpecialistsIcon? = null; private var iconParams: WindowManager.LayoutParams? = null
-    private var spec: SpecialistsWindow? = null
+    private var spec: SpecialistsWindow? = null; private var specParams: WindowManager.LayoutParams? = null
 
     private val main = Handler(Looper.getMainLooper())
     private val worker = HandlerThread("engine").apply { start() }
@@ -145,7 +147,7 @@ class OverlayService : Service() {
         val f = if (stale || candles.size < ScalpDesk.MIN_CANDLES) null else btcDesk.features(candles)
         if (f != null) { val u = engine.updateDetailed(candles, closed, false, now, f); LiveState.out = u.display; LiveState.sources = src; LiveState.updatedAt = now }
         val q = RobotHub.screen?.takeIf { now - RobotHub.screenAt < 3000 && it.confident && it.instrument == Instrument.BTCUSDT }?.quote
-        var up = btcDesk.update(candles, closed, q?.spread ?: Double.NaN, stale, problems, f)
+        var up = btcDesk.update(candles, closed, q?.spread ?: Double.NaN, stale, problems, f, nowMs = now); btcRecent = candles.takeLast(30)
         up = ScalpDesk.Update(up.signal.copy(latencyMicros = (System.nanoTime() - t0) / 1000), up.panel, up.trades, up.opened, up.change, up.features)
         publish(up, now, conn?.state != ConnStatus.State.RECONECTANDO, stale, q?.let { it.spread > Instrument.BTCUSDT.maxSpread } ?: false)
         btc = up; main.post(::render)
@@ -161,7 +163,7 @@ class OverlayService : Service() {
         val run = goldCandles.contiguous(); if (run < goldRun) goldDesk.reset(); goldRun = run          // a gap in the quotes restarts the analysis
         val cs = goldCandles.candles().takeLast(run + 1)
         val stale = now - goldQuoteAt > engine.config.staleMs
-        var up = goldDesk.update(cs, false, q?.spread ?: Double.NaN, stale && cs.size >= ScalpDesk.MIN_CANDLES, listOf("volume (a corretora não mostra)", "livro de ofertas", "futuros"))
+        var up = goldDesk.update(cs, false, q?.spread ?: Double.NaN, stale && cs.size >= ScalpDesk.MIN_CANDLES, listOf("volume (a corretora não mostra)", "livro de ofertas", "futuros"), nowMs = now); goldRecent = cs.takeLast(30)
         if (!reading) up = ScalpDesk.Update(up.signal.copy(blocked = "XAUUSD usa o preço da sua corretora: ligue a leitura da tela do MetaTrader em Configurações › Execução e leitura de tela"), null, emptyList(), false, null, null)
         else if (q == null && cs.size < ScalpDesk.MIN_CANDLES) up = ScalpDesk.Update(up.signal.copy(blocked = "Abra o XAUUSD no MetaTrader para o aplicativo ler o preço · " + up.signal.blocked), null, emptyList(), false, null, null)
         publish(up, now, reading, stale, q?.let { it.spread > Instrument.XAUUSD.maxSpread } ?: false)
@@ -176,7 +178,8 @@ class OverlayService : Service() {
         val pos = RobotHub.screen?.takeIf { now - RobotHub.screenAt < 3000 && it.confident && it.instrument?.symbol == sym && it.positionVisible }?.let { it.position != null }
         val fired = alerts.update(AlertSnapshot(sym, now, g.state, g.quality, g.early, g.exit, g.attention, g.reversal, connected, stale, spreadHigh,
             up.panel?.opinions?.lastOrNull()?.veto == true, up.panel?.overall ?: 0, g.duration?.takeIf { g.state != ScalpState.AGUARDAR }?.likely ?: "", pos,
-            if (g.exit) g.exitWhy else if (g.state != ScalpState.AGUARDAR) "força ${g.strength}" else ""))
+            if (g.exit) g.exitWhy else if (g.state != ScalpState.AGUARDAR) "força ${g.strength}" else "",
+            up.panel?.headline ?: "", up.panel?.headlineAdvice?.takeIf { it != Advice.AGUARDAR && it != Advice.MANTER }?.name ?: ""))
         if (fired.isNotEmpty()) main.post { fired.forEach(::deliver) }
     }
 
@@ -210,17 +213,47 @@ class OverlayService : Service() {
     private fun overlayParams(w: Int, h: Int, x: Int, y: Int) = WindowManager.LayoutParams(w, h, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START; this.x = x; this.y = y }
 
-    private fun panelWidth() = if (panel.mode == PanelMode.COMPACTO) WindowManager.LayoutParams.WRAP_CONTENT else dpi(prefs.panelWidth)
+    private val density get() = resources.displayMetrics.density
+    private fun wrap() = WindowManager.LayoutParams.WRAP_CONTENT
+
+    /** Size of the main panel's content: explicit when open, wrapping the pill when minimised. The window itself wraps it. */
+    private fun sizePanel() {
+        panel.minimized = prefs.panelMin
+        panel.layoutParams = LinearLayout.LayoutParams(if (prefs.panelMin) wrap() else dpi(prefs.panelWidth), if (prefs.panelMin) wrap() else dpi(prefs.panelHeight))
+    }
+
+    private fun sizeSpec() {
+        val v = spec ?: return; val p = specParams ?: return; val dm = resources.displayMetrics
+        v.minimized = prefs.specMin
+        p.width = if (prefs.specMin) wrap() else minOf(dpi(prefs.specWidth), dm.widthPixels); p.height = if (prefs.specMin) wrap() else minOf(dpi(prefs.specHeight), dm.heightPixels - dpi(40))
+        runCatching { wm.updateViewLayout(v, p) }
+    }
+
+    /** Quick sizes: compact → standard → expanded → compact. */
+    private fun cyclePanel() {
+        val next = when { prefs.panelWidth < 240 -> Prefs.PANEL_W to Prefs.PANEL_H; prefs.panelWidth < 330 -> 360 to 400; else -> 200 to 70 }
+        prefs.panelWidth = next.first; prefs.panelHeight = next.second; prefs.panelMin = false; sizePanel(); root.post { separate() }
+    }
+
+    private fun cycleSpec() {
+        val dm = resources.displayMetrics; val fullW = (dm.widthPixels / density).toInt() - 12; val fullH = (dm.heightPixels / density * 0.82f).toInt()
+        val next = when { prefs.specWidth < 300 -> Prefs.SPEC_W to Prefs.SPEC_H; prefs.specWidth < fullW - 20 -> fullW to fullH; else -> 260 to 300 }
+        prefs.specWidth = next.first; prefs.specHeight = next.second; prefs.specMin = false; sizeSpec()
+    }
 
     private fun buildWindows() {
         panel = SignalPanel(this, prefs)
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(panel) }
+        sizePanel()
         strip = if (prefs.execEnabled) RobotStrip(this, robotListener).also {
             it.background = GradientDrawable().apply { cornerRadius = dp(16f); setColor(prefs.theme.surface) }; it.setPadding(dpi(10), dpi(6), dpi(10), dpi(8))
             root.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dpi(4) }) } else null
-        panelParams = overlayParams(panelWidth(), WindowManager.LayoutParams.WRAP_CONTENT, prefs.panelX, prefs.panelY)
+        panelParams = overlayParams(wrap(), wrap(), prefs.panelX, prefs.panelY)
         root.visibility = if (prefs.panelVisible) View.VISIBLE else View.GONE
-        root.setOnTouchListener(Dragger(root, panelParams, pinch = true, onTap = { act(prefs.panelTap, true) }, onLong = { stopSelf() }) { prefs.panelX = panelParams.x; prefs.panelY = panelParams.y; separate() })
+        panel.handle.setOnTouchListener(Dragger(root, panelParams, pinch = true, onTap = { act(prefs.panelTap, true) }, onLong = { stopSelf() }) { prefs.panelX = panelParams.x; prefs.panelY = panelParams.y; separate() })
+        panel.grip.setOnTouchListener(Resizer(150, 60, 420, 460, { prefs.panelWidth to prefs.panelHeight }) { w, h, done -> prefs.panelWidth = w; prefs.panelHeight = h; sizePanel(); if (done) root.post { separate() } })
+        panel.onMinimize = { prefs.panelMin = !prefs.panelMin; sizePanel(); root.post { separate() } }
+        panel.onCycleSize = { cyclePanel() }
         wm.addView(root, panelParams)
         if (prefs.iconVisible) {
             val v = SpecialistsIcon(this, prefs); val p = overlayParams(dpi(prefs.iconSize), dpi(prefs.iconSize), prefs.iconX, prefs.iconY)
@@ -232,7 +265,7 @@ class OverlayService : Service() {
 
     private fun removeWindows() {
         for (v in listOfNotNull(if (::root.isInitialized) root else null, icon, spec)) runCatching { wm.removeView(v) }
-        icon = null; iconParams = null; spec = null
+        icon = null; iconParams = null; spec = null; specParams = null
     }
 
     /** Keeps the specialists icon from sitting on top of the main panel: it is moved just above or below it. */
@@ -247,10 +280,7 @@ class OverlayService : Service() {
 
     private fun act(a: TapAction, fromPanel: Boolean) {
         when (a) {
-            TapAction.ALTERNAR -> if (fromPanel) {
-                panel.restyle(if (panel.mode == PanelMode.COMPACTO) (prefs.mode.takeIf { it != PanelMode.COMPACTO } ?: PanelMode.DETALHADO) else PanelMode.COMPACTO)
-                panelParams.width = panelWidth(); wm.updateViewLayout(root, panelParams); root.post { separate() }
-            } else toggleSpecialists()
+            TapAction.ALTERNAR -> if (fromPanel) cyclePanel() else toggleSpecialists()
             TapAction.ESPECIALISTAS -> toggleSpecialists()
             TapAction.INDICADORES -> startActivity(Intent(this, IndicatorsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             TapAction.CONFIGURAR -> startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -259,12 +289,15 @@ class OverlayService : Service() {
     }
 
     private fun toggleSpecialists() {
-        spec?.let { runCatching { wm.removeView(it) }; spec = null; return }
-        val dm = resources.displayMetrics; val w = minOf(dpi(320), dm.widthPixels - dpi(24))
-        val p = overlayParams(w, (dm.heightPixels * 0.62f).toInt(), prefs.specX.coerceIn(0, maxOf(0, dm.widthPixels - w)), prefs.specY.coerceIn(0, (dm.heightPixels * 0.35f).toInt()))
+        spec?.let { runCatching { wm.removeView(it) }; spec = null; specParams = null; return }
+        val dm = resources.displayMetrics
+        val p = overlayParams(wrap(), wrap(), prefs.specX.coerceIn(0, maxOf(0, dm.widthPixels - dpi(120))), prefs.specY.coerceIn(0, maxOf(0, dm.heightPixels - dpi(120))))
         val v = SpecialistsWindow(this, prefs) { toggleSpecialists() }
         v.handle.setOnTouchListener(Dragger(v, p, pinch = false, onTap = {}, onLong = {}) { prefs.specX = p.x; prefs.specY = p.y })
-        wm.addView(v, p); spec = v; render()
+        v.grip.setOnTouchListener(Resizer(240, 260, 2000, 3000, { prefs.specWidth to prefs.specHeight }) { w, h, _ -> prefs.specWidth = w; prefs.specHeight = h; sizeSpec() })
+        v.onMinimize = { prefs.specMin = !prefs.specMin; sizeSpec() }
+        v.onCycleSize = { cycleSpec() }
+        wm.addView(v, p); spec = v; specParams = p; sizeSpec(); render()
     }
 
     private fun render() {
@@ -273,7 +306,7 @@ class OverlayService : Service() {
         val up = if (gold) this.gold else btc; val desk = if (gold) goldDesk else btcDesk
         val secs = (60 - (System.currentTimeMillis() / 1000) % 60).toInt()
         val alert = lastAlert.takeIf { System.currentTimeMillis() - lastAlertAt < 10_000 } ?: ""
-        panel.apply(PanelData(up?.signal, if (gold) null else conn, secs, if (gold) "Corretora (tela do MetaTrader)" else "Binance", alert))
+        panel.apply(PanelData(up?.signal, if (gold) null else conn, secs, if (gold) "Corretora (tela do MetaTrader)" else "Binance", alert, if (gold) goldRecent else btcRecent))
         icon?.set(up?.panel); spec?.set(up?.panel, desk.timeline.changes)
         LiveState.conn = conn; LiveState.stale = feed?.isStale() ?: true
         val ro = RobotHub.output; strip?.apply(ro)
@@ -303,15 +336,15 @@ class OverlayService : Service() {
                                 private val onTap: () -> Unit, private val onLong: () -> Unit, private val onEnd: () -> Unit) : View.OnTouchListener {
         private var sx = 0f; private var sy = 0f; private var px = 0; private var py = 0; private var downAt = 0L; private var moved = false
         private val longPress = Runnable { moved = true; onLong() }
-        private var span = 0f; private var spanW = 0
+        private var span = 0f; private var spanW = 0; private var spanH = 0
         private fun spread(e: MotionEvent) = kotlin.math.hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1))
         override fun onTouch(v: View, e: MotionEvent): Boolean {
             if (pinch && e.pointerCount >= 2) {
                 main.removeCallbacks(longPress); moved = true
-                if (e.actionMasked == MotionEvent.ACTION_POINTER_DOWN || span == 0f) { span = spread(e); spanW = view.width }
-                else if (e.actionMasked == MotionEvent.ACTION_MOVE && span > 0f && panel.mode != PanelMode.COMPACTO) {
-                    p.width = (spanW * spread(e) / span).toInt().coerceIn(dpi(200), dpi(380)); wm.updateViewLayout(view, p)
-                    prefs.panelWidth = (p.width / resources.displayMetrics.density).toInt()
+                if (e.actionMasked == MotionEvent.ACTION_POINTER_DOWN || span == 0f) { span = spread(e); spanW = panel.width; spanH = panel.height }
+                else if (e.actionMasked == MotionEvent.ACTION_MOVE && span > 0f && !prefs.panelMin) {
+                    val k = spread(e) / span
+                    prefs.panelWidth = (spanW * k / density).toInt().coerceIn(150, 420); prefs.panelHeight = (spanH * k / density).toInt().coerceIn(60, 460); sizePanel()
                 }
                 return true
             }
@@ -332,10 +365,25 @@ class OverlayService : Service() {
         }
     }
 
+    /** The corner grip: free resize in dp between the given limits; [apply] gets (width, height, finished). */
+    private inner class Resizer(private val minW: Int, private val minH: Int, private val maxW: Int, private val maxH: Int,
+                                private val current: () -> Pair<Int, Int>, private val apply: (Int, Int, Boolean) -> Unit) : View.OnTouchListener {
+        private var sx = 0f; private var sy = 0f; private var w0 = 0; private var h0 = 0
+        override fun onTouch(v: View, e: MotionEvent): Boolean {
+            val dm = resources.displayMetrics; val capW = minOf(maxW, (dm.widthPixels / density).toInt()); val capH = minOf(maxH, (dm.heightPixels / density).toInt() - 40)
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { sx = e.rawX; sy = e.rawY; val c = current(); w0 = c.first; h0 = c.second }
+                MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                    apply((w0 + (e.rawX - sx) / density).toInt().coerceIn(minW, capW), (h0 + (e.rawY - sy) / density).toInt().coerceIn(minH, capH), e.actionMasked != MotionEvent.ACTION_MOVE)
+            }
+            return true
+        }
+    }
+
     private fun startInForeground() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("overlay", "Sinal flutuante", NotificationManager.IMPORTANCE_LOW))
-        val n = Notification.Builder(this, "overlay").setContentTitle("BTC Signal 5.0 ativo").setContentText("Segure o painel por 1,5 s para fechar")
+        val n = Notification.Builder(this, "overlay").setContentTitle("BTC Signal 5.1 ativo").setContentText("Segure o painel por 1,5 s para fechar")
             .setSmallIcon(android.R.drawable.ic_menu_compass).setOngoing(true).build()
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) else startForeground(1, n)
     }

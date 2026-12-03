@@ -7,18 +7,20 @@ import btc.engine.AlertType
 import btc.engine.EngineConfig
 import btc.engine.Group
 import btc.engine.ScalpConfig
-import btc.engine.Sensitivity
+import btc.engine.ScalpKnobs
+import btc.engine.ScalpProfile
+import btc.engine.ScalpProfiles
 import org.json.JSONObject
 
 /** How much the main floating panel shows. */
 enum class PanelMode(val label: String) { COMPACTO("Compacto"), DETALHADO("Detalhado"), PROFISSIONAL("Profissional") }
 
-/** Colour themes of the floating windows: surface, text, muted text. */
-enum class PanelTheme(val label: String, val surface: Int, val text: Int, val muted: Int) {
-    ESCURO("Escuro", Color.parseColor("#0B1220"), Color.parseColor("#F8FAFC"), Color.parseColor("#94A3B8")),
-    PRETO("Preto", Color.parseColor("#000000"), Color.parseColor("#FFFFFF"), Color.parseColor("#9CA3AF")),
-    TERMINAL("Terminal", Color.parseColor("#06141B"), Color.parseColor("#D1FAE5"), Color.parseColor("#5EEAD4")),
-    CLARO("Claro", Color.parseColor("#F8FAFC"), Color.parseColor("#0F172A"), Color.parseColor("#475569")),
+/** Colour themes of the floating windows. [decor] = how much background artwork (circuit lines, grid, glow) the theme draws, 0..1. */
+enum class PanelTheme(val label: String, val surface: Int, val surface2: Int, val text: Int, val muted: Int, val accent: Int, val decor: Float) {
+    FUTURISTA("Futurista escuro", Color.parseColor("#070D18"), Color.parseColor("#0E1A2E"), Color.parseColor("#F1F5F9"), Color.parseColor("#8DA2C0"), Color.parseColor("#F7931A"), 1f),
+    NEON("Preto e neon", Color.parseColor("#000000"), Color.parseColor("#0A0A12"), Color.parseColor("#FFFFFF"), Color.parseColor("#A1A1AA"), Color.parseColor("#39FF14"), 1f),
+    AZUL("Tecnológico azul", Color.parseColor("#04121F"), Color.parseColor("#082338"), Color.parseColor("#E0F2FE"), Color.parseColor("#7DD3FC"), Color.parseColor("#38BDF8"), 0.8f),
+    MINIMAL("Minimalista", Color.parseColor("#0B1220"), Color.parseColor("#0B1220"), Color.parseColor("#F8FAFC"), Color.parseColor("#94A3B8"), Color.parseColor("#CBD5E1"), 0f),
 }
 
 /** Buy / sell colour pairs. */
@@ -49,23 +51,41 @@ class Prefs(ctx: Context) {
     var execEnabled: Boolean get() = b("exec", false); set(v) = set("exec", v)
 
     // ---- engine ----
-    var sensitivity: Sensitivity get() = en("sens", ScalpConfig().sensitivity); set(v) = set("sens", v.name)
+    var profile: ScalpProfile get() = en("prof", ScalpProfile.CONSERVADOR); set(v) = set("prof", v.name)
+    /** The 13 scalping controls of a profile: the profile's defaults unless the user changed them. */
+    fun knobs(pr: ScalpProfile): ScalpKnobs { val d = ScalpProfiles.defaults(pr); fun k(n: String, dv: Int) = i("k_${pr.name}_$n", dv)
+        return ScalpKnobs(k("entry", d.entry), k("speed", d.speed), k("momentum", d.momentum), k("breakout", d.breakout), k("microtrend", d.microtrend), k("pullback", d.pullback), k("reversal", d.reversal),
+            k("wMomentum", d.wMomentum), k("wVolume", d.wVolume), k("wPrice", d.wPrice), k("divergence", d.divergence), b("k_${pr.name}_intrabar", d.intrabar), k("volatility", d.volatility)) }
+    fun setKnob(pr: ScalpProfile, name: String, v: Int) = set("k_${pr.name}_$name", v)
+    fun setIntrabar(pr: ScalpProfile, v: Boolean) = set("k_${pr.name}_intrabar", v)
+    fun resetKnobs(pr: ScalpProfile) { val e = p.edit(); for (k in p.all.keys) if (k.startsWith("k_${pr.name}_")) e.remove(k); e.apply() }
     var liveOnly: Boolean get() = b("useLiveOnly", EngineConfig().useLiveOnly); set(v) = set("useLiveOnly", v)
     /** Family weight multiplier in percent (100 = lab value, 0 = family ignored). */
     fun familyWeight(g: Group) = i("fw_" + g.name, 100)
     fun setFamilyWeight(g: Group, v: Int) = set("fw_" + g.name, v)
-    fun scalpConfig() = ScalpConfig().copy(sensitivity = sensitivity)
+    fun scalpConfig() = ScalpProfiles.config(profile, knobs(profile))
     fun engineConfig(): EngineConfig { val d = EngineConfig()
-        return d.copy(useLiveOnly = liveOnly, groupWeights = d.groupWeights.mapValues { it.value * familyWeight(it.key) / 100.0 }) }
+        return ScalpProfiles.engine(d.copy(useLiveOnly = liveOnly, groupWeights = d.groupWeights.mapValues { it.value * familyWeight(it.key) / 100.0 }), knobs(profile)) }
+    fun resetSizes() { val e = p.edit(); for (k in listOf("pw", "ph", "sw", "sh", "pmin", "smin")) e.remove(k); e.apply() }
 
     // ---- main panel ----
     var mode: PanelMode get() = en("mode", PanelMode.DETALHADO); set(v) = set("mode", v.name)
-    var theme: PanelTheme get() = en("theme", PanelTheme.ESCURO); set(v) = set("theme", v.name)
+    var theme: PanelTheme get() = en("theme", PanelTheme.FUTURISTA); set(v) = set("theme", v.name)
     var colors: SignalColors get() = en("colors", SignalColors.CLASSICO); set(v) = set("colors", v.name)
     var panelX: Int get() = i("px", 24); set(v) = set("px", v)
     var panelY: Int get() = i("py", 360); set(v) = set("py", v)
-    /** Width in dp of the detailed / professional panel. */
-    var panelWidth: Int get() = i("pw", 272); set(v) = set("pw", v)
+    /** Size in dp of the main window (free resize). */
+    var panelWidth: Int get() = i("pw", PANEL_W); set(v) = set("pw", v)
+    var panelHeight: Int get() = i("ph", PANEL_H); set(v) = set("ph", v)
+    var panelMin: Boolean get() = b("pmin", false); set(v) = set("pmin", v)
+    /** Size in dp of the specialists window. */
+    var specWidth: Int get() = i("sw", SPEC_W); set(v) = set("sw", v)
+    var specHeight: Int get() = i("sh", SPEC_H); set(v) = set("sh", v)
+    var specMin: Boolean get() = b("smin", false); set(v) = set("smin", v)
+    /** Animation intensity: 0 = off, 1 = subtle, 2 = normal, 3 = intense. */
+    var animLevel: Int get() = i("anim", 2); set(v) = set("anim", v)
+    /** Auxiliary charts (sparkline, mini candles, momentum wave, gauges). */
+    var showCharts: Boolean get() = b("charts", true); set(v) = set("charts", v)
     /** Opacity 30..100. */
     var panelAlpha: Int get() = i("pa", 96); set(v) = set("pa", v)
     /** Text size in percent, 80..150. */
@@ -111,7 +131,7 @@ class Prefs(ctx: Context) {
         setOfNotNull("BTCUSDT".takeIf { alertBtc }, "XAUUSD".takeIf { alertGold }), alertRepeatSec * 1000L)
 
     // ---- saved layouts ----
-    private val layoutKeys = listOf("mode", "theme", "colors", "px", "py", "pw", "pa", "ts", "horiz", "pvis", "ptap", "sPrice", "sStr", "sInd", "sCnt", "sConn", "sDur",
+    private val layoutKeys = listOf("mode", "theme", "colors", "px", "py", "pw", "ph", "sw", "sh", "anim", "charts", "pa", "ts", "horiz", "pvis", "ptap", "sPrice", "sStr", "sInd", "sCnt", "sConn", "sDur",
         "ivis", "ix", "iy", "isz", "ia", "itap", "sx", "sy")
     fun hasLayout(slot: Int) = p.contains("layout$slot")
     fun saveLayout(slot: Int) { val o = JSONObject(); val all = p.all; for (k in layoutKeys) all[k]?.let { o.put(k, it) }; set("layout$slot", o.toString()) }
@@ -121,6 +141,8 @@ class Prefs(ctx: Context) {
         for (k in o.keys()) when (val v = o.get(k)) { is Boolean -> e.putBoolean(k, v); is Int -> e.putInt(k, v); is String -> e.putString(k, v) }
         e.apply(); return true
     }
+
+    companion object { const val PANEL_W = 280; const val PANEL_H = 250; const val SPEC_W = 330; const val SPEC_H = 520 }
 
     /** Back to the defaults (saved layouts and the trade history are kept). */
     fun restoreDefaults() { val e = p.edit(); for (k in p.all.keys) if (!k.startsWith("layout")) e.remove(k); e.putBoolean("intro", true).apply() }

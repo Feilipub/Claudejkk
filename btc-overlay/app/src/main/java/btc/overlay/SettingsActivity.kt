@@ -9,7 +9,8 @@ import android.widget.ScrollView
 import android.widget.Toast
 import btc.engine.AlertType
 import btc.engine.Group
-import btc.engine.Sensitivity
+import btc.engine.ScalpProfile
+import btc.engine.ScalpProfiles
 import btc.overlay.ui.Form.slider
 import btc.overlay.ui.Form.toggle
 import btc.overlay.ui.Theme
@@ -48,9 +49,27 @@ class SettingsActivity : Activity() {
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dpi(20), dpi(28), dpi(20), dpi(28))
             addView(text("Configurações avançadas", 22f, Theme.TEXT, Theme.BOLD))
-            addView(section("Sinais", "Sensibilidade = menor nota de qualidade que pode abrir um sinal. No laboratório nenhum modo deu lucro; o conservador é o que menos opera.") {
-                pick(Sensitivity.entries, prefs.sensitivity, { it.name.lowercase().replaceFirstChar { c -> c.uppercase() } }) { prefs.sensitivity = it }
-                addView(text(Sensitivity.entries.joinToString("\n") { "• ${it.label}" }, 12f, Theme.MUTED, Theme.REGULAR), lp(top = 8))
+            addView(section("Perfil de scalping", "Mais agressivo = mais sinais e mais curtos, não mais lucro: no laboratório os três perfis perderam depois do spread. Veja o relatório 5.1.") {
+                val pr = prefs.profile
+                pick(ScalpProfile.entries, pr, { it.label }) { prefs.profile = it; build() }
+                addView(text(listOf("Só o consenso dos indicadores com nota A+; cerca de 1 sinal por dia no teste.", "Aceita setups A e B, rompimentos, impulsos e retrações; cerca de 140 sinais por dia no teste.", "Reage a micro movimentos e, ao vivo, antes do candle fechar; cerca de 300 sinais por dia no teste.")[pr.ordinal], 12f, Theme.MUTED, Theme.REGULAR), lp(top = 8))
+                val k = prefs.knobs(pr); val d = ScalpProfiles.defaults(pr)
+                if (k != d) addView(text("Ajuste manual ativo: sem calibração de confiança e duração (os números do laboratório valem só para o padrão do perfil).", 12f, Theme.REVERSAL, Theme.REGULAR), lp(top = 8))
+                fun knob(label: String, name: String, v: Int, max: Int = 100, min: Int = 0) = sl(label, min, max, v, 5, { "$it" }) { prefs.setKnob(pr, name, it) }
+                knob("Sensibilidade de entrada", "entry", k.entry)
+                knob("Velocidade de confirmação", "speed", k.speed)
+                knob("Sensibilidade ao momentum", "momentum", k.momentum)
+                knob("Detecção antecipada de rompimentos", "breakout", k.breakout)
+                knob("Detecção de microtendências", "microtrend", k.microtrend)
+                knob("Sensibilidade a pullbacks", "pullback", k.pullback)
+                knob("Detecção de reversões rápidas", "reversal", k.reversal)
+                knob("Peso do momentum", "wMomentum", k.wMomentum, 200)
+                knob("Peso do volume", "wVolume", k.wVolume, 200)
+                knob("Peso do price action", "wPrice", k.wPrice, 200)
+                knob("Tolerância a divergências", "divergence", k.divergence)
+                knob("Sensibilidade à volatilidade", "volatility", k.volatility)
+                sw("Confirmação intrabar", k.intrabar, "Entra antes do candle fechar, depois de o gatilho se manter por alguns segundos. Não pode ser testada com histórico de M1.") { prefs.setIntrabar(pr, it) }
+                addView(button("Restaurar padrão do perfil ${pr.label}", Theme.STROKE, Theme.TEXT, false) { prefs.resetKnobs(pr); changed(); build() }, lp(top = 12))
                 sw("Livro de ofertas e derivativos no consenso", prefs.liveOnly, "Dados reais ao vivo, mas sem histórico para backtest") { prefs.liveOnly = it }
             }, lp(top = 16))
             addView(section("Peso das famílias de indicadores", "100% = peso medido no laboratório. 0% tira a família do consenso (ela continua sendo mostrada). Candles vale 0 no padrão validado.") {
@@ -61,7 +80,7 @@ class SettingsActivity : Activity() {
                 label("Formato"); pick(PanelMode.entries, prefs.mode, { it.label }) { prefs.mode = it }
                 sw("Compacto na horizontal", prefs.horizontal, "Desligado: ATIVO, DIREÇÃO, FORÇA e DURAÇÃO um embaixo do outro") { prefs.horizontal = it }
                 label("Ao tocar no painel"); pick(listOf(TapAction.ALTERNAR, TapAction.ESPECIALISTAS, TapAction.INDICADORES, TapAction.CONFIGURAR), prefs.panelTap, { it.label.substringAfter(' ').replaceFirstChar { c -> c.uppercase() } }) { prefs.panelTap = it }
-                sl("Largura", 200, 380, prefs.panelWidth, 4, { "$it dp" }) { prefs.panelWidth = it }
+                addView(button("Restaurar tamanho padrão das janelas", Theme.STROKE, Theme.TEXT, false) { prefs.resetSizes(); changed(); say("Tamanhos restaurados") }, lp(top = 12))
                 sl("Opacidade", 30, 100, prefs.panelAlpha, 2, { "$it%" }) { prefs.panelAlpha = it }
                 sl("Tamanho do texto", 80, 150, prefs.textScale, 5, { "$it%" }) { prefs.textScale = it }
                 label("O que aparece")
@@ -82,6 +101,8 @@ class SettingsActivity : Activity() {
             }, lp(top = 14))
             addView(section("Aparência") {
                 label("Tema"); pick(PanelTheme.entries, prefs.theme, { it.label }) { prefs.theme = it }
+                label("Animações"); pick(listOf(0, 1, 2, 3), prefs.animLevel, { listOf("Desligadas", "Leves", "Normais", "Intensas")[it] }) { prefs.animLevel = it }
+                sw("Gráficos auxiliares", prefs.showCharts, "Mini gráfico de candles, ondas de momentum e indicadores circulares") { prefs.showCharts = it }
                 label("Cores de compra / venda"); pick(SignalColors.entries, prefs.colors, { it.label }) { prefs.colors = it }
             }, lp(top = 14))
             addView(section("Avisos", "Um aviso só toca quando o fato muda; atualizações de preço sem mudança ficam em silêncio.") {

@@ -60,7 +60,7 @@ class ScalpTest {
         assertEquals(3, DurationModel.remaining(h, 3, 0.5), "after 3 candles only the longer histories count")
         assertEquals(0, DurationModel.remaining(IntArray(DurationModel.MAX), 0, 0.5))
         val cs = Fixtures.trend(200, 5.0); val f = Features(Series(cs), Indicators.all())
-        assertNull(DurationModel.estimate(Instrument.XAUUSD, DurationModel.bucket(f, 150, cfg), 0, 0, f, 150, cfg), "no history for gold = no estimate")
+        assertNull(DurationModel.estimate("XAUUSD/CONSERVADOR", DurationModel.bucket(f, 150, cfg), 0, 0, f, 150, cfg), "no history for gold = no estimate")
         assertTrue(DurationModel.bucket(f, 150, cfg) in 0..11)
         assertEquals("2–6 candles", DurationEstimate(2, 6, 1, 30, Level.BAIXO, "", 500).likely); assertEquals("1–30+ candles", DurationEstimate(2, 6, 1, 30, Level.BAIXO, "", 500).expected)
     }
@@ -69,7 +69,7 @@ class ScalpTest {
         val cs = Fixtures.withFlow(Fixtures.upThenCrash()); val desk = ScalpDesk(Instrument.BTCUSDT, cfg, loose)
         assertTrue("coletando" in desk.update(cs.take(50), true).signal.blocked); assertEquals(Quality.INVALID, desk.update(cs.take(50), true).signal.quality)
         val u = desk.update(cs.take(200), true); val before = desk.state
-        assertNotNull(u.panel); assertEquals(15, u.panel!!.opinions.size)
+        assertNotNull(u.panel); assertEquals(Specialists.COUNT, u.panel!!.opinions.size)
         val forming = cs[200].copy(close = cs[200].close - 400, low = cs[200].low - 400)
         desk.update(cs.take(200) + forming, false); assertEquals(before, desk.state, "an open candle never changes the committed state")
         val stale = desk.update(cs.take(201), true, stale = true)
@@ -93,9 +93,9 @@ class ScalpTest {
 class SpecialistsTest {
     @Test fun fifteenSpecialistsReportOnlyWhatTheDataSupports() {
         val p = Specialists.panel(RF.ctx(Fixtures.withFlow(Fixtures.trend(300, 8.0))), null)
-        assertEquals(Specialists.titles, p.opinions.map { it.title }); assertEquals((1..15).toList(), p.opinions.map { it.id })
+        assertEquals(Specialists.titles, p.opinions.map { it.title }); assertEquals((1..Specialists.COUNT).toList(), p.opinions.map { it.id })
         assertEquals(1, p.opinions[0].dir, "a clean uptrend: the trend specialist buys"); assertTrue(p.opinions[0].pros.isNotEmpty()); assertTrue(p.opinions[0].invalidation.isNotEmpty())
-        assertEquals(15, p.buyers.size + p.sellers.size + p.neutral.size + p.missing.size)
+        assertEquals(Specialists.COUNT, p.buyers.size + p.sellers.size + p.neutral.size + p.missing.size)
         for (o in p.opinions) { assertTrue(o.intensity in 0..100); if (!o.available) { assertTrue(o.reading.isNotEmpty(), "${o.title} must say why it has no data"); assertNull(o.confidence) } }
         assertEquals(1, p.overall); assertTrue(p.divergences.all { "vê venda" in it })
         val noFlow = Specialists.panel(RF.ctx(Fixtures.trend(300, 8.0)), null)
@@ -150,5 +150,68 @@ class AlertTest {
         e.update(s(2)); assertEquals(1, e.update(s(3, ScalpState.COMPRA, Quality.A_PLUS)).size)
         assertTrue(e.update(s(4, ScalpState.VENDA)).isEmpty(), "sell alerts are switched off")
         assertTrue(e.update(s(5, ScalpState.COMPRA, sym = "XAUUSD")).isEmpty(), "gold is switched off")
+    }
+}
+
+class ProfileTest {
+    private val cfg = EngineConfig()
+    private fun opens(cs: List<Candle>, pr: ScalpProfile): Int {
+        val sc = ScalpProfiles.config(pr, ScalpProfiles.defaults(pr)); val f = Features(Series(cs), Indicators.all()); val times = LongArray(cs.size) { cs[it].openTime }
+        var st = ScalpStateData(); var n = 0
+        for (i in LiveEngine.WARMUP until cs.size) { val s = ScalpEngine.step(st, f, i, times, cfg, sc, Instrument.BTCUSDT); st = s.state; if (s.opened) n++ }
+        return n
+    }
+
+    @Test fun theThreeProfilesAreReallyDifferent() {
+        val c = ScalpProfiles.config(ScalpProfile.CONSERVADOR, ScalpProfiles.defaults(ScalpProfile.CONSERVADOR))
+        val a = ScalpProfiles.config(ScalpProfile.AGRESSIVO, ScalpProfiles.defaults(ScalpProfile.AGRESSIVO))
+        val u = ScalpProfiles.config(ScalpProfile.ULTRA, ScalpProfiles.defaults(ScalpProfile.ULTRA))
+        assertTrue(c.threshold!! > a.threshold!! && a.threshold!! > u.threshold!!); assertTrue(c.trailAtr > a.trailAtr && a.trailAtr > u.trailAtr)
+        assertTrue(c.maxBars > a.maxBars && a.maxBars > u.maxBars); assertTrue(c.setups.size < a.setups.size); assertTrue(a.setups.size <= u.setups.size)
+        assertFalse(c.intrabar); assertFalse(a.intrabar); assertTrue(u.intrabar)
+        val cs = Fixtures.withFlow(Fixtures.wave(900))
+        val nc = opens(cs, ScalpProfile.CONSERVADOR); val na = opens(cs, ScalpProfile.AGRESSIVO); val nu = opens(cs, ScalpProfile.ULTRA)
+        assertTrue(na >= nc && nu >= na && nu > nc, "more aggressive = at least as many entries ($nc, $na, $nu)")
+    }
+
+    @Test fun aManualKnobChangesTheConfigAndDropsTheCalibration() {
+        val d = ScalpProfiles.defaults(ScalpProfile.AGRESSIVO); val std = ScalpProfiles.config(ScalpProfile.AGRESSIVO, d)
+        val mine = ScalpProfiles.config(ScalpProfile.AGRESSIVO, d.copy(speed = 100))
+        assertEquals("BTCUSDT/AGRESSIVO", std.statsKey(Instrument.BTCUSDT)); assertEquals("", mine.statsKey(Instrument.BTCUSDT), "lab numbers only hold for the profile default")
+        assertTrue(mine.trailAtr < std.trailAtr && mine.maxBars < std.maxBars)
+    }
+}
+
+class ScalperSpecialistsTest {
+    private val up = Fixtures.withFlow(Fixtures.trend(300, 8.0))
+    private fun pos(c: AgentContext, dir: Int, entry: Double) = ScalpPos(dir, entry, c.time, c.bar, c.atr, entry, Quality.A, 0)
+
+    @Test fun tenScalpersUseShortMathAndFollowAFastMove() {
+        val p = Specialists.panel(RF.ctx(up), null); val sc = p.opinions.filter { it.id in Specialists.SCALPERS }
+        assertEquals(10, sc.size); assertTrue(sc.all { it.title.startsWith("Scalper") })
+        assertTrue(sc.count { it.dir > 0 } >= 5, "a steady rise is bought by most short-period scalpers: ${sc.map { it.dir }}"); assertTrue(sc.none { it.dir < 0 && it.intensity >= 60 })
+        assertTrue(p.opinions.filter { it.id !in Specialists.SCALPERS }.all { it.advice == null && it.message.isEmpty() })
+    }
+
+    @Test fun messagesDependOnThePositionAndAddingALotNeedsProfit() {
+        val c = RF.ctx(up); val flat = Specialists.panel(c, null).opinions.filter { it.id in Specialists.SCALPERS && it.available }
+        assertTrue(flat.all { it.advice == Advice.ENTRAR || it.advice == Advice.AGUARDAR }); assertTrue(flat.any { it.advice == Advice.ENTRAR && "stop em" in it.message })
+        val winning = Specialists.panel(c, null, pos(c, 1, c.px - 3 * c.atr)); val ws = winning.opinions.filter { it.id in Specialists.SCALPERS && it.available }
+        assertTrue(ws.any { it.advice == Advice.ADICIONAR }); assertTrue(ws.any { it.advice == Advice.STOP || it.advice == Advice.ADICIONAR })
+        assertTrue(winning.headline.contains("scalpers")); assertNotNull(winning.headlineAdvice)
+        val losing = Specialists.panel(c, null, pos(c, 1, c.px + 3 * c.atr)).opinions.filter { it.id in Specialists.SCALPERS }
+        assertTrue(losing.none { it.advice == Advice.ADICIONAR }, "never add to a losing scalp")
+        val against = Specialists.panel(c, null, pos(c, -1, c.px)).opinions.filter { it.id in Specialists.SCALPERS && it.available }
+        assertTrue(against.any { it.advice == Advice.SAIR }); assertTrue(against.none { it.advice == Advice.ADICIONAR })
+        // the stop quoted for a long sits below the last three lows
+        val stop = ws.first { "stop" in it.message }.message.substringAfterLast(' ').toDouble(); val low3 = (0..2).minOf { up[up.size - 1 - it].low }
+        assertTrue(stop < low3)
+    }
+
+    @Test fun aChangeOfTheScalpersMessageFiresOneAlert() {
+        val e = AlertEngine(AlertPrefs(enabled = setOf(AlertType.MENSAGEM))); fun snap(key: String, msg: String, t: Long) = AlertSnapshot("BTCUSDT", t, ScalpState.COMPRA, Quality.A, advice = msg, adviceKey = key)
+        e.update(snap("", "", 0))
+        assertEquals(listOf(AlertType.MENSAGEM), e.update(snap("SAIR", "7 de 10 scalpers: SAIA DA OPERAÇÃO", 1000)).map { it.type })
+        assertTrue(e.update(snap("SAIR", "8 de 10 scalpers: SAIA DA OPERAÇÃO", 2000)).isEmpty())
     }
 }

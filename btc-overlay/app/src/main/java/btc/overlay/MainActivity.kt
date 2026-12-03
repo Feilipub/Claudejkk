@@ -20,7 +20,7 @@ import btc.overlay.ui.Ui.lp
 import btc.overlay.ui.Ui.segmented
 import btc.overlay.ui.Ui.text
 
-/** Home screen of BTC Signal 5.0: start/stop the floating control center, pick the instrument, open the tools. */
+/** Home screen of BTC Signal 5.1: start/stop the floating control center, pick the instrument, open the tools. */
 class MainActivity : Activity() {
     private lateinit var prefs: Prefs
 
@@ -56,7 +56,7 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(dpi(52), dpi(52)))
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dpi(14), 0, 0, 0)
-            addView(text("BTC Signal 5.0", 24f, Theme.TEXT, Theme.BOLD))
+            addView(text("BTC Signal 5.1", 24f, Theme.TEXT, Theme.BOLD))
             addView(text("Scalping M1 · 15 especialistas · painel flutuante", 13f, Theme.MUTED, Theme.REGULAR))
         })
     }
@@ -94,10 +94,11 @@ class MainActivity : Activity() {
 
     private fun warningCard() = card(stroke = Color.parseColor("#78350F"), fill = Color.parseColor("#1C1408")).apply {
         addView(text("O que o laboratório mediu", 15f, Color.parseColor("#FBBF24"), Theme.MEDIUM))
-        addView(text("Com dados reais de BTCUSDT M1 (2025 e 2026) e o spread de US$ 6,40, nenhuma das 36 configurações de scalping testadas deu lucro: o sinal empata antes do custo e perde o spread. " +
-            "No modo padrão (só A+), fora da amostra: 201 operações, 32% com lucro, profit factor 0,86. A confiança que o painel mostra é esse acerto medido (cerca de 33%), não uma promessa. " +
-            "A duração em candles é uma faixa histórica que acertou 52% (faixa provável) e 89% (intervalo esperado) no período de teste. XAUUSD nunca foi testado. " +
-            "Use os sinais como informação; o aplicativo não garante resultado.", 13f, Theme.TEXT, Theme.REGULAR), lp(top = 6))
+        addView(text("Com dados reais de BTCUSDT M1 (2025 e 2026) e o spread de US$ 6,40, nenhum dos três perfis de scalping deu lucro fora da amostra. " +
+            "Conservador: ~1 sinal por dia, 32% com lucro, profit factor 0,86. Agressivo: ~140 por dia, 32%, 0,84. Ultra agressivo: ~300 por dia, 30%, 0,82. " +
+            "Os perfis agressivos dão mais sinais e mais curtos, mas não mais lucro: o pequeno ganho antes do custo é menor que o spread. " +
+            "A confiança que o painel mostra é o acerto medido, não uma promessa; a duração em candles é uma faixa histórica. " +
+            "A confirmação intrabar, os 10 scalpers e XAUUSD não têm validação de resultado. Use os sinais como informação; o aplicativo não garante resultado.", 13f, Theme.TEXT, Theme.REGULAR), lp(top = 6))
     }
 
     private fun notifyService() { if (LiveState.running) startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_RELOAD)) }

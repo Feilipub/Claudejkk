@@ -17,6 +17,8 @@ data class Opinion(
     /** How long moves lasted in the past when this specialist took a side; null = no history. */
     val duration: DurationEstimate?,
     val veto: Boolean = false,
+    /** Preset operational message of this specialist for the scalp being followed (empty = none). */
+    val advice: Advice? = null, val message: String = "",
 ) {
     val stance get() = if (!available) "SEM DADOS" else if (dir > 0) "COMPRA" else if (dir < 0) "VENDA" else "NEUTRO"
 }
@@ -28,12 +30,19 @@ data class SpecialistPanel(
     val overall: Int, val net: Double,
     val divergences: List<String>, val why: String,
     val duration: DurationEstimate?, val dataQuality: Int,
+    /** What most scalping specialists are saying right now, e.g. "7 de 10 scalpers: SAIA DA OPERAÇÃO" (empty = no data). */
+    val headline: String = "", val headlineAdvice: Advice? = null,
 ) {
     val buyers get() = opinions.filter { it.available && it.dir > 0 }
     val sellers get() = opinions.filter { it.available && it.dir < 0 }
     val neutral get() = opinions.filter { it.available && it.dir == 0 }
     val missing get() = opinions.filter { !it.available }
     val overallLabel get() = if (overall > 0) "COMPRA" else if (overall < 0) "VENDA" else "NEUTRO"
+}
+
+/** The preset messages a scalping specialist can send. ADICIONAR is only ever sent while the followed scalp is in profit. */
+enum class Advice(val label: String) {
+    ENTRAR("ENTRE"), MANTER("MANTENHA"), ADICIONAR("ADICIONE UM LOTE"), STOP("AJUSTE O STOP"), CUIDADO("CUIDADO"), SAIR("SAIA DA OPERAÇÃO"), AGUARDAR("AGUARDE"),
 }
 
 /** One change of the panel's overall opinion. */
@@ -60,10 +69,15 @@ object Specialists {
     const val RISK = 15
     /** 5.0 specialist id -> title. */
     val titles = listOf("Tendência", "Momentum", "Volume", "Price action", "Rompimentos", "Reversões", "Volatilidade", "Liquidez",
-        "Fluxo comprador e vendedor", "Estrutura de mercado", "Indicadores", "Padrões de candles", "BTC", "XAUUSD", "Gestão de risco")
+        "Fluxo comprador e vendedor", "Estrutura de mercado", "Indicadores", "Padrões de candles", "BTC", "XAUUSD", "Gestão de risco",
+        "Scalper EMA 2/5", "Scalper RSI(2)", "Scalper Estocástico(3)", "Scalper Aceleração", "Scalper Micro-rompimento", "Scalper VWAP(5)", "Scalper de Pavio",
+        "Scalper de Fluxo(2)", "Scalper de Expansão", "Scalper de Sequência")
+    const val COUNT = 25
+    /** Ids of the ten short-period scalping specialists added in 5.1. */
+    val SCALPERS = 16..25
     /** 5.0 id -> ids of the council agents whose rules it uses (16..18 are the three added in 5.0). */
     private val source = mapOf(1 to listOf(1), 2 to listOf(2), 3 to listOf(8), 4 to listOf(5), 5 to listOf(9), 6 to listOf(6), 7 to listOf(7), 8 to listOf(4, 10),
-        9 to listOf(3), 10 to listOf(16), 11 to listOf(17), 12 to listOf(18), 13 to listOf(11), 14 to listOf(12), 15 to listOf(Agents.RISK))
+        9 to listOf(3), 10 to listOf(16), 11 to listOf(17), 12 to listOf(18), 13 to listOf(11), 14 to listOf(12), 15 to listOf(Agents.RISK)) + (16..25).associateWith { listOf(it + 5) }
 
     private class Structure : Agent(16, "Estrutura", "Topos e fundos", Evidence.ESTRUTURA, 1.0) {
         override fun analyse(c: AgentContext): Report {
@@ -99,7 +113,49 @@ object Specialists {
         }
     }
 
-    private val extra: List<Agent> = listOf(Structure(), IndicatorsDesk(), Candles())
+    /**
+     * The ten 5.1 scalpers: each is one short formula (2 to 5 candles) on the M1 series, so it reacts within
+     * a candle or two. [calc] returns a signed score (-1..1) and its reason, or null when the data is missing.
+     */
+    private class Scalper(id: Int, name: String, private val need: Int, private val th: Double, private val calc: (Features, Int) -> Pair<Double, String>?) : Agent(id, name, "Scalping M1 de período curto", Evidence.PRECO, 1.0) {
+        override fun analyse(c: AgentContext): Report {
+            if (c.i < need || c.atr.isNaN() || c.atr <= 0) return unavailable(c, "ainda sem candles suficientes")
+            val (sc, why) = calc(c.f, c.i) ?: return unavailable(c, "sem o dado necessário neste ativo")
+            return out(c, side(sc, th), abs(sc), listOf(why), emptyList())
+        }
+    }
+    private fun ema(x: DoubleArray, i: Int, n: Int, back: Int = 12): Double { val a = 2.0 / (n + 1); var e = x[i - back]; for (k in i - back + 1..i) e += a * (x[k] - e); return e }
+    private fun fmt(x: Double) = String.format(java.util.Locale.US, "%.2f", x)
+    private val scalpers: List<Agent> = listOf(
+        Scalper(21, "EMA 2/5", 14, 0.25) { f, i -> val d = (ema(f.close, i, 2) - ema(f.close, i, 5)) / f.atr[i]; val p = (ema(f.close, i - 1, 2) - ema(f.close, i - 1, 5)) / f.atr[i]
+            clamp(d * 4, -1.0, 1.0) to (if (d * p < 0) "EMA 2 acabou de cruzar a EMA 5" else "EMA 2 ${if (d > 0) "acima" else "abaixo"} da EMA 5") },
+        Scalper(22, "RSI(2)", 6, 0.3) { f, i -> var up = 0.0; var dn = 0.0; for (k in i - 1..i) { val d = f.close[k] - f.close[k - 1]; if (d > 0) up += d else dn -= d }
+            val rsi = if (up + dn == 0.0) 50.0 else 100 * up / (up + dn); val turn = f.close[i] - f.close[i - 1]
+            // momentum reading: a 2-period RSI leaving an extreme in the direction of the last candle
+            (if (rsi >= 90 && turn > 0) 0.8 else if (rsi <= 10 && turn < 0) -0.8 else (rsi - 50) / 80) to "RSI(2) em ${rsi.roundToInt()}" },
+        Scalper(23, "Estocástico(3)", 6, 0.3) { f, i -> fun k(j: Int): Double { var h = -Double.MAX_VALUE; var l = Double.MAX_VALUE; for (m in j - 2..j) { h = maxOf(h, f.s.h[m]); l = minOf(l, f.s.l[m]) }; return if (h == l) 50.0 else 100 * (f.close[j] - l) / (h - l) }
+            val now = k(i); val d = (k(i) + k(i - 1)) / 2
+            clamp((now - d) / 30 + (now - 50) / 120, -1.0, 1.0) to "%K(3) ${now.roundToInt()} ${if (now > d) "acima" else "abaixo"} da média de 2" },
+        Scalper(24, "Aceleração", 6, 0.3) { f, i -> val v1 = (f.close[i] - f.close[i - 2]) / f.atr[i]; val v0 = (f.close[i - 2] - f.close[i - 4]) / f.atr[i]; val acc = v1 - v0
+            (if (v1 * acc > 0) clamp(v1 / 1.5, -1.0, 1.0) else v1 / 6) to (if (v1 * acc > 0) "preço acelerando ${if (v1 > 0) "para cima" else "para baixo"} (${fmt(v1)} ATR em 2 candles)" else "movimento desacelerando") },
+        Scalper(25, "Micro-rompimento", 6, 0.5) { f, i -> var h = -Double.MAX_VALUE; var l = Double.MAX_VALUE; for (m in i - 3 until i) { h = maxOf(h, f.s.h[m]); l = minOf(l, f.s.l[m]) }
+            val px = f.close[i]; (if (px > h) minOf(1.0, 0.6 + (px - h) / f.atr[i]) else if (px < l) -minOf(1.0, 0.6 + (l - px) / f.atr[i]) else 0.0) to
+                (if (px > h) "fechou acima da máxima dos 3 candles anteriores (${fmt(h)})" else if (px < l) "fechou abaixo da mínima dos 3 candles anteriores (${fmt(l)})" else "dentro da faixa dos últimos 3 candles") },
+        Scalper(26, "VWAP(5)", 6, 0.3) { f, i -> var pv = 0.0; var vv = 0.0; for (m in i - 4..i) { val v = f.s.v[m]; if (v.isNaN()) return@Scalper null; pv += f.s.typical[m] * v; vv += v }
+            if (vv <= 0) null else { val vw = pv / vv; clamp((f.close[i] - vw) / f.atr[i] * 2, -1.0, 1.0) to "preço ${if (f.close[i] >= vw) "acima" else "abaixo"} da VWAP de 5 candles (${fmt(vw)})" } },
+        Scalper(27, "Pavio", 3, 0.4) { f, i -> val o = f.s.o[i]; val c = f.close[i]; val h = f.s.h[i]; val l = f.s.l[i]; val r = h - l
+            if (r <= 0) 0.0 to "candle sem amplitude" else { val low = (minOf(o, c) - l) / r; val up = (h - maxOf(o, c)) / r
+                (if (low >= 0.55 && r >= 0.6 * f.atr[i]) 0.8 else if (up >= 0.55 && r >= 0.6 * f.atr[i]) -0.8 else (low - up) / 2) to (if (low >= 0.55) "pavio inferior longo: compradores defenderam" else if (up >= 0.55) "pavio superior longo: vendedores defenderam" else "sem rejeição clara") } },
+        Scalper(28, "Fluxo(2)", 4, 0.25) { f, i -> var d = 0.0; var v = 0.0; for (m in i - 1..i) { if (f.s.delta[m].isNaN()) return@Scalper null; d += f.s.delta[m]; v += f.s.v[m] }
+            if (v <= 0) null else clamp(d / v * 3, -1.0, 1.0) to "agressão ${if (d > 0) "compradora" else "vendedora"} de ${(abs(d) / v * 100).roundToInt()}% do volume em 2 candles" },
+        Scalper(29, "Expansão", 8, 0.4) { f, i -> var tr3 = 0.0; for (m in i - 2..i) tr3 += f.s.h[m] - f.s.l[m]; val ex = tr3 / 3 / f.atr[i]; val dir = (f.close[i] - f.close[i - 3]) / f.atr[i]
+            (if (ex >= 1.2) clamp(dir / 2, -1.0, 1.0) else 0.0) to (if (ex >= 1.2) "amplitude dos últimos 3 candles ${fmt(ex)}× o ATR, ${if (dir > 0) "para cima" else "para baixo"}" else "amplitude curta: sem expansão") },
+        Scalper(30, "Sequência", 8, 0.4) { f, i -> var n = 0; val d = if (f.close[i] > f.s.o[i]) 1 else if (f.close[i] < f.s.o[i]) -1 else 0
+            if (d != 0) { var m = i; while (m > i - 6 && (f.close[m] - f.s.o[m]) * d > 0) { n++; m-- } }
+            // 2 or 3 candles in a row = continuation; 5 or more = exhaustion, the call fades
+            (when { n in 2..3 -> 0.7 * d; n == 4 -> 0.3 * d; n >= 5 -> -0.5 * d; else -> 0.0 }) to (if (n >= 5) "$n candles seguidos: movimento esticado" else "$n candle(s) seguido(s) ${if (d > 0) "de alta" else if (d < 0) "de baixa" else ""}".trim()) },
+    )
+    private val extra: List<Agent> = listOf(Structure(), IndicatorsDesk(), Candles()) + scalpers
     private val agents: Map<Int, Agent> = (Agents.specialists() + extra).associateBy { it.id }
 
     /** Raw direction of specialist [id] (2 = unavailable), for the lab. */
@@ -136,8 +192,27 @@ object Specialists {
     }
 
     /** Runs the 15 specialists on the context. [signalDuration] is the engine's estimate for the current scalp, shown at the top. */
-    fun panel(c: AgentContext, signalDuration: DurationEstimate?): SpecialistPanel {
-        val ops = (1..15).map { id ->
+    /** Preset message of one scalper for the scalp being followed. Adding a lot is only ever suggested while the scalp is in profit. */
+    private fun advise(o: Opinion, c: AgentContext, pos: ScalpPos?): Pair<Advice, String> {
+        val f = c.f; val i = c.i; val a = c.atr
+        fun stop(d: Int): String { var lv = if (d > 0) Double.MAX_VALUE else -Double.MAX_VALUE
+            for (m in maxOf(0, i - 2)..i) lv = if (d > 0) minOf(lv, f.s.l[m]) else maxOf(lv, f.s.h[m]); return fmt(lv - d * 0.2 * a) }
+        if (pos == null) return if (o.dir != 0 && o.intensity >= 50) Advice.ENTRAR to "${if (o.dir > 0) "COMPRE" else "VENDA"} agora; stop em ${stop(o.dir)}"
+            else if (o.dir != 0) Advice.AGUARDAR to "Aguarde: sinal de ${if (o.dir > 0) "compra" else "venda"} ainda fraco" else Advice.AGUARDAR to "Aguarde: sem entrada"
+        val gain = (c.px - pos.entry) * pos.dir
+        return when {
+            o.dir == -pos.dir && o.intensity >= 60 -> Advice.SAIR to "SAIA DA OPERAÇÃO: ${o.reading}"
+            o.dir == -pos.dir -> Advice.CUIDADO to "Cuidado: ${o.reading}"
+            o.dir == pos.dir && gain >= pos.atr0 && o.intensity >= 60 -> Advice.ADICIONAR to "Pode adicionar mais um lote a favor (a operação está no lucro); stop de tudo em ${stop(pos.dir)}"
+            gain > 0 -> Advice.STOP to "Coloque o stop em ${stop(pos.dir)}"
+            o.dir == 0 -> Advice.CUIDADO to "Cuidado: a operação está negativa e o impulso sumiu"
+            else -> Advice.MANTER to "Mantenha; stop em ${stop(pos.dir)}"
+        }
+    }
+
+    /** Runs the 25 specialists on the context. [signalDuration] is the engine's estimate for the current scalp; [pos] the scalp being followed. */
+    fun panel(c: AgentContext, signalDuration: DurationEstimate?, pos: ScalpPos? = null): SpecialistPanel {
+        val ops = (1..COUNT).map { id ->
             val r = merge(id, c); val avail = r.stance != Stance.INDISPONIVEL; val dir = r.dir
             val pros = ArrayList<String>(); val cons = ArrayList<String>()
             if (dir != 0) {
@@ -151,14 +226,17 @@ object Specialists {
             Opinion(id, titles[id - 1], dir, avail, (r.strength * 100).roundToInt(),
                 if (!avail) r.reasons.joinToString("; ") else if (id == RISK) (if (r.veto) "NÃO OPERAR: " else "sem impedimento: ") + r.reasons.joinToString("; ").ifEmpty { "limites e condições dentro do normal" } else r.reasons.joinToString("; "),
                 pros, cons, if (dir != 0) st?.second else null, st?.first ?: 0, invalidation(id, dir, c), dur, r.veto)
+                .let { o -> if (id in SCALPERS && avail) advise(o, c, pos).let { (k, m) -> o.copy(advice = k, message = m) } else o }
         }
         val voters = ops.filter { it.available && it.id != RISK }
         val net = if (voters.isEmpty()) 0.0 else voters.sumOf { it.dir * it.intensity / 100.0 } / voters.size
         val b = voters.count { it.dir > 0 }; val s = voters.count { it.dir < 0 }
         val overall = if (net >= 0.15 && b > s) 1 else if (net <= -0.15 && s > b) -1 else 0
         val div = voters.filter { overall != 0 && it.dir == -overall && it.intensity >= 40 }.map { "${it.title} vê ${it.stance.lowercase()}: ${it.pros.firstOrNull() ?: it.reading}" }
-        val risk = ops.last()
-        val why = "$b a favor de compra, $s de venda, ${voters.size - b - s} neutros, ${15 - voters.size - 1} sem dados" + (if (risk.veto) "; gestão de risco recomenda não operar" else "")
-        return SpecialistPanel(c.instrument.symbol, c.time, ops, overall, net, div, why, signalDuration, if (c.view.total == 0) 0 else 100 * c.view.available / c.view.total)
+        val risk = ops[RISK - 1]
+        val said = ops.filter { it.advice != null }; val top = said.groupingBy { it.advice!! }.eachCount().maxByOrNull { it.value }
+        val why = "$b a favor de compra, $s de venda, ${voters.size - b - s} neutros, ${COUNT - voters.size - 1} sem dados" + (if (risk.veto) "; gestão de risco recomenda não operar" else "")
+        return SpecialistPanel(c.instrument.symbol, c.time, ops, overall, net, div, why, signalDuration, if (c.view.total == 0) 0 else 100 * c.view.available / c.view.total,
+            top?.let { "${it.value} de ${said.size} scalpers: ${it.key.label}" } ?: "", top?.key)
     }
 }

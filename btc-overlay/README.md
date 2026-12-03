@@ -1,6 +1,16 @@
-# BTC Signal 5.0 — central de scalping M1 com painel flutuante e 15 especialistas
+# BTC Signal 5.1 — central de scalping M1 com painéis flutuantes e 25 especialistas
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
+
+## O que há na versão 5.1
+
+Relatório com a comparação antes/depois: `docs/btc-signal-5.1.md`; números do laboratório em `docs/scalp-lab-report.md`.
+
+- **Três perfis de scalping** (`ScalpProfiles` em `Scalp.kt`): Conservador, Agressivo e Ultra agressivo, com 13 ajustes manuais por perfil e cinco tipos de entrada (consenso, rompimento antecipado, impulso, retração em microtendência, reversão rápida). Confirmação intrabar no Ultra (só ao vivo).
+- **25 especialistas**: os 15 de análise e **10 scalpers de período curto** (EMA 2/5, RSI(2), estocástico(3), aceleração, micro-rompimento, VWAP(5), pavio, fluxo(2), expansão, sequência). Cada scalper envia uma mensagem pronta: ENTRE, MANTENHA, AJUSTE O STOP (com preço), ADICIONE UM LOTE (só com a operação no lucro), CUIDADO ou SAIA DA OPERAÇÃO.
+- **Janelas livres**: painel de sinal e janela dos especialistas com arrastar, redimensionar pelo canto, minimizar, tamanhos rápidos e tamanho padrão; tudo salvo.
+- **Visual novo** nas duas janelas, quatro temas, intensidade de animação, gráficos auxiliares; os elementos gráficos seguem os dados reais.
+- **Resultado medido**: os perfis agressivos dão muito mais sinais, e nenhum deu lucro depois do spread. Nada foi executado em aparelho.
 
 ## O que há na versão 5.0
 

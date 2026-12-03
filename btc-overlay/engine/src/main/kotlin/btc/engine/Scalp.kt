@@ -15,6 +15,49 @@ enum class Quality(val label: String) {
 /** Three-step scale used for momentum, pressure and reversal risk. */
 enum class Level(val weak: String, val risk: String) { BAIXO("FRACO", "baixo"), MODERADO("MODERADO", "moderado"), ELEVADO("FORTE", "elevado") }
 
+/** The three scalping profiles of 5.1. */
+enum class ScalpProfile(val label: String) { CONSERVADOR("Conservador"), AGRESSIVO("Agressivo"), ULTRA("Ultra agressivo") }
+
+/** Kinds of entry the engine looks for. */
+enum class Setup(val label: String) {
+    CONSENSO("consenso dos indicadores"), ROMPIMENTO("rompimento antecipado"), IMPULSO("impulso de momentum"),
+    RETRACAO("retração em microtendência"), REVERSAO("reversão rápida"),
+}
+
+/**
+ * The 13 user-facing scalping controls (0..100 unless noted). [ScalpProfiles.config] turns them into
+ * engine parameters; each profile is just a different set of defaults, so every knob really changes behaviour.
+ */
+data class ScalpKnobs(
+    val entry: Int, val speed: Int, val momentum: Int, val breakout: Int, val microtrend: Int, val pullback: Int, val reversal: Int,
+    /** Family weights in percent of the lab value. */
+    val wMomentum: Int, val wVolume: Int, val wPrice: Int,
+    val divergence: Int, val intrabar: Boolean, val volatility: Int,
+)
+
+object ScalpProfiles {
+    fun defaults(p: ScalpProfile) = when (p) {
+        ScalpProfile.CONSERVADOR -> ScalpKnobs(33, 0, 0, 0, 0, 0, 0, 100, 100, 100, 25, false, 100)
+        ScalpProfile.AGRESSIVO -> ScalpKnobs(70, 60, 40, 60, 60, 50, 30, 120, 110, 110, 50, false, 80)
+        ScalpProfile.ULTRA -> ScalpKnobs(90, 90, 85, 90, 80, 80, 75, 140, 120, 130, 75, true, 100)
+    }
+
+    fun config(p: ScalpProfile, k: ScalpKnobs = defaults(p)): ScalpConfig {
+        val setups = HashSet<Setup>().apply { add(Setup.CONSENSO); if (k.breakout >= 40) add(Setup.ROMPIMENTO); if (k.momentum >= 50) add(Setup.IMPULSO); if (k.microtrend >= 40) add(Setup.RETRACAO); if (k.reversal >= 50) add(Setup.REVERSAO) }
+        val grade = if (k.entry < 45) Grade.A_PLUS else if (k.entry < 60) Grade.A else if (k.entry < 85) Grade.B else Grade.C
+        return ScalpConfig(Sensitivity.entries[minOf(grade.ordinal, 2)], trailAtr = 2.5 - 1.7 * k.speed / 100.0, maxBars = 30 - 22 * k.speed / 100, cooldownBars = if (k.speed < 50) 1 else 0,
+            profile = p, setups = setups, threshold = 0.55 - 0.30 * k.entry / 100.0, agreeMin = 0.90 - 0.40 * k.divergence / 100.0, minGrade = grade,
+            impulseBody = 1.6 - 1.2 * k.momentum / 100.0, breakoutBars = maxOf(3, 16 - 12 * k.breakout / 100), pullbackTol = 0.5 * k.pullback / 100.0,
+            reversalStretch = 3.2 - 2.0 * k.reversal / 100.0, agreeFloor = 0.60 - 0.30 * k.divergence / 100.0, minAtrPct = 0.30 - 0.30 * k.volatility / 100.0,
+            intrabar = k.intrabar, confirmSeconds = (45 - 0.4 * k.speed).toInt(), custom = k != defaults(p))
+    }
+
+    /** Family weights of the knobs applied on top of the engine configuration. */
+    fun engine(c: EngineConfig, k: ScalpKnobs): EngineConfig = c.copy(groupWeights = c.groupWeights.mapValues { (g, w) -> when (g) {
+        Group.MOMENTUM -> w * k.wMomentum / 100.0; Group.VOLUME, Group.FLUXO -> w * k.wVolume / 100.0; Group.ESTRUTURA -> w * k.wPrice / 100.0
+        Group.CANDLES -> w + 0.05 * maxOf(0, k.wPrice - 100) / 100.0; else -> w } })
+}
+
 /** How demanding the engine is before it calls a trade: the lowest setup grade that may open one. */
 enum class Sensitivity(val label: String, val minGrade: Grade) {
     CONSERVADOR("Conservador (só A+)", Grade.A_PLUS), EQUILIBRADO("Equilibrado (A+ e A)", Grade.A), AGRESSIVO("Agressivo (A+, A e B)", Grade.B),
@@ -38,7 +81,34 @@ data class ScalpConfig(
     val cooldownBars: Int = 1,
     /** Entries are taken only when the market regime of the signal candle is one of these (null = any regime). */
     val regimes: Set<Regime>? = null,
+    // ---- 5.1 profiles ----
+    val profile: ScalpProfile = ScalpProfile.CONSERVADOR,
+    /** Entry setups this configuration looks for. */
+    val setups: Set<Setup> = setOf(Setup.CONSENSO),
+    /** Weighted-consensus share and agreement needed by the consensus setup (null = the engine's validated values). */
+    val threshold: Double? = null, val agreeMin: Double? = null,
+    /** Lowest setup grade that may open a trade (null = the one of [sensitivity]). */
+    val minGrade: Grade? = null,
+    /** Impulse: minimum candle body in ATR. */
+    val impulseBody: Double = 1.0,
+    /** Early breakout: the close must clear the high / low of this many previous candles. */
+    val breakoutBars: Int = 10,
+    /** Pullback: how far (ATR) from the 20-period mean the candle's extreme may stay and still count as a touch. */
+    val pullbackTol: Double = 0.2,
+    /** Fast reversal: 5-candle move (ATR) that counts as stretched. */
+    val reversalStretch: Double = 2.0,
+    /** Non-consensus setups: minimum share of the side-taking indicators that must agree with the entry. */
+    val agreeFloor: Double = 0.5,
+    /** Skip candles whose volatility rank (0..1) is below this. */
+    val minAtrPct: Double = 0.0,
+    /** Live only: act inside the open candle once the setup has held for [confirmSeconds]. Cannot be backtested with M1 history. */
+    val intrabar: Boolean = false, val confirmSeconds: Int = 20,
+    /** The knobs were changed by hand: the profile's calibration tables no longer apply. */
+    val custom: Boolean = false,
 ) {
+    /** Key of this configuration's calibration tables; a hand-tuned configuration has none. */
+    fun statsKey(inst: Instrument) = if (custom) "" else inst.symbol + "/" + profile.name
+
     /** The regime filter also demands that a directional regime points the same way as the signal. */
     fun regimeAllows(r: Regime, dir: Int): Boolean {
         val set = regimes ?: return true
@@ -48,11 +118,11 @@ data class ScalpConfig(
 }
 
 /** The scalp being followed (virtual: derived from prices, never a real fill). */
-data class ScalpPos(val dir: Int, val entry: Double, val entryTime: Long, val entryBar: Long, val atr0: Double, val best: Double, val quality: Quality, val bucket: Int, val regime: Regime = Regime.LATERAL)
+data class ScalpPos(val dir: Int, val entry: Double, val entryTime: Long, val entryBar: Long, val atr0: Double, val best: Double, val quality: Quality, val bucket: Int, val regime: Regime = Regime.LATERAL, val setup: Setup = Setup.CONSENSO)
 
 /** A finished virtual scalp. [pnlNet] is in price units per 1 unit of the instrument, after the round-trip cost. */
 data class ScalpTrade(val dir: Int, val entryTime: Long, val exitTime: Long, val entry: Double, val exit: Double, val pnlNet: Double,
-                      val bars: Int, val quality: Quality, val reason: String, val bucket: Int, val regime: Regime) {
+                      val bars: Int, val quality: Quality, val reason: String, val bucket: Int, val regime: Regime, val setup: Setup = Setup.CONSENSO) {
     val win get() = pnlNet > 0
 }
 
@@ -112,8 +182,7 @@ object ScalpEngine {
         val sideways = SidewaysDetector.score(f, i, c)
         val regime = RegimeEngine.classify(f, i, c, sideways)
         val v = ConsensusEngine.view(f, i, c, regime)
-        val cfg = if (c.minGrade == sc.sensitivity.minGrade) c else c.copy(minGrade = sc.sensitivity.minGrade)
-        val trigger = EngineSignal.of(f, i, v, sideways, regime, cfg).let { if (it != 0 && !sc.regimeAllows(regime, it)) 0 else it }
+        val tg = trigger(f, i, v, sideways, regime, c, sc); val trigger = tg.dir
         var pos = st.pos; var lastExit = st.lastExitBar; var exitWhy = st.lastExitWhy; var cooldown = st.cooldownUntil
         var closed: ScalpTrade? = null; var opened = false
         var risk = 0; var riskWhy: List<String> = emptyList(); var rev = 0; var closeWhy: String? = null
@@ -136,15 +205,13 @@ object ScalpEngine {
             }
             pos = p
             if (closeWhy != null && commit) {
-                closed = ScalpTrade(p.dir, p.entryTime, times[i], p.entry, px, (px - p.entry) * p.dir - inst.defaultCost, age, p.quality, closeWhy, p.bucket, p.regime)
+                closed = ScalpTrade(p.dir, p.entryTime, times[i], p.entry, px, (px - p.entry) * p.dir - inst.defaultCost, age, p.quality, closeWhy, p.bucket, p.regime, p.setup)
                 pos = null; lastExit = bar; exitWhy = closeWhy; cooldown = bar + sc.cooldownBars
             }
         }
         val canOpen = pos == null && trigger != 0 && atr > 0 && (bar > cooldown || closed?.dir == -trigger)
-        var grade: Grade? = null
         if (canOpen && commit) {
-            grade = EntryConfirmation.evaluate(f, i, trigger, v, sideways, regime, c).grade
-            pos = ScalpPos(trigger, px, times[i], bar, atr, px, Quality.of(grade), DurationModel.bucket(f, i, c), regime); opened = true
+            pos = ScalpPos(trigger, px, times[i], bar, atr, px, Quality.of(tg.grade), DurationModel.bucket(f, i, c), regime, tg.setup); opened = true
         }
         val next = if (commit) ScalpStateData(pos, lastExit, exitWhy, cooldown) else st
         if (!detail) return Step(next, null, closed, opened, trigger)
@@ -163,25 +230,76 @@ object ScalpEngine {
         val flow = v.groupMean(Group.FLUXO)
         val pressure = if (!v.has(Group.FLUXO)) null else abs(flow).let { if (it >= 0.5) Level.ELEVADO else if (it >= 0.2) Level.MODERADO else Level.BAIXO }
         val quality = shown?.quality ?: Quality.of(entry.grade)
-        val stat = ScalpStats.quality[inst.symbol]?.get(quality)
+        val stat = ScalpStats.quality[sc.statsKey(inst)]?.get(quality)
         val exitOn = shown == null && lastExit != Long.MIN_VALUE && bar - (if (commit) lastExit else st.lastExitBar) <= sc.exitHoldBars
         val sig = ScalpSignal(
             inst.symbol, if (shown == null) ScalpState.AGUARDAR else if (shown.dir > 0) ScalpState.COMPRA else ScalpState.VENDA,
             early, exitOn || (!commit && closeWhy != null), if (exitOn) exitWhy else closeWhy ?: "",
             shown != null && closeWhy == null && risk >= c.attentionRiskOn, shown != null && rev >= c.reversalScoreOn,
             px, times[i], dir, strength, stat?.second, stat?.first ?: 0, quality, mom, pressure, if (flow.orZero() >= 0) 1 else -1,
-            pros, cons, families, reason(f, i, dir, families, shown != null || early != 0 || trigger != 0, entry),
+            pros, cons, families, reason(f, i, dir, families, shown != null || early != 0 || trigger != 0, entry, shown?.setup ?: tg.setup.takeIf { trigger != 0 }),
             if (shown != null) "válido enquanto o preço não devolver ${fmt1(sc.trailAtr)} ATR (${fmt1(sc.trailAtr * shown.atr0)}) desde o melhor ponto e não surgir sinal contrário"
             else "o sinal só vale depois de confirmado no fechamento do candle M1",
             if (v.total == 0) 0 else 100 * v.available / v.total, emptyList(), (System.nanoTime() - t0) / 1000,
-            DurationModel.estimate(inst, shown?.bucket ?: DurationModel.bucket(f, i, c), shown?.let { (bar - it.entryBar).toInt() } ?: 0, risk, f, i, c),
+            DurationModel.estimate(sc.statsKey(inst), shown?.bucket ?: DurationModel.bucket(f, i, c), shown?.let { (bar - it.entryBar).toInt() } ?: 0, risk, f, i, c),
             risk, riskWhy, regime, atr, shown, shown?.let { (bar - it.entryBar).toInt() } ?: 0,
         )
         return Step(next, sig, closed, opened, trigger)
     }
 
-    private fun reason(f: Features, i: Int, dir: Int, fam: List<FamilyView>, active: Boolean, e: EntryConfirmation.Result): String {
-        val kind = when {
+    /** What [trigger] found on one candle. */
+    class Trig(val dir: Int, val setup: Setup, val grade: Grade)
+    private val NONE = Trig(0, Setup.CONSENSO, Grade.C)
+
+    /**
+     * Entry trigger of candle [i] for the configuration [sc], using data up to [i] only. Setups are tried
+     * in a fixed order; two setups pointing in opposite directions on the same candle cancel out.
+     */
+    fun trigger(f: Features, i: Int, v: ConsensusView, sideways: Int, regime: Regime, c: EngineConfig, sc: ScalpConfig): Trig {
+        val atr = f.atr[i]; if (atr.isNaN() || atr <= 0 || i < 20) return NONE
+        if (sc.minAtrPct > 0 && f.atrPct[i].orZero() < sc.minAtrPct) return NONE
+        val minGrade = sc.minGrade ?: sc.sensitivity.minGrade
+        var dir = 0; var setup = Setup.CONSENSO
+        fun take(d: Int, s: Setup): Boolean { if (d == 0) return true; if (dir == 0) { dir = d; setup = s; return true }; return d == dir }
+        val o = f.s.o[i]; val h = f.s.h[i]; val l = f.s.l[i]; val px = f.close[i]; val range = h - l
+        if (Setup.CONSENSO in sc.setups) {
+            val cc = if (sc.threshold == null && sc.agreeMin == null && c.minGrade == minGrade) c else c.copy(threshold = sc.threshold ?: c.threshold, agreeMin = sc.agreeMin ?: c.agreeMin, minGrade = minGrade)
+            take(EngineSignal.of(f, i, v, sideways, regime, cc), Setup.CONSENSO)
+        }
+        if (Setup.ROMPIMENTO in sc.setups && i > sc.breakoutBars) {
+            var hi = -Double.MAX_VALUE; var lo = Double.MAX_VALUE
+            for (k in i - sc.breakoutBars until i) { if (f.s.h[k] > hi) hi = f.s.h[k]; if (f.s.l[k] < lo) lo = f.s.l[k] }
+            // fresh: the previous close was still inside the range, and this candle closes near its own extreme
+            val d = if (px > hi && f.close[i - 1] <= hi && px - l >= 0.7 * range) 1 else if (px < lo && f.close[i - 1] >= lo && h - px >= 0.7 * range) -1 else 0
+            if (!take(d, Setup.ROMPIMENTO)) return NONE
+        }
+        if (Setup.IMPULSO in sc.setups) {
+            val body = (px - o) / atr; val rv = f.relVol[i]
+            val d = if (kotlin.math.abs(body) >= sc.impulseBody && (rv.isNaN() || rv >= 1.0)) (if (body > 0 && px - l >= 0.7 * range) 1 else if (body < 0 && h - px >= 0.7 * range) -1 else 0) else 0
+            if (!take(if (d != 0 && f.voteOf(f.idx("EMA 3/8"), i) == -d) 0 else d, Setup.IMPULSO)) return NONE
+        }
+        if (Setup.RETRACAO in sc.setups) {
+            val up = f.ema20[i] > f.ema20[i - 3] && px > f.ema50[i]; val down = f.ema20[i] < f.ema20[i - 3] && px < f.ema50[i]
+            val d = if (up && l <= f.ema20[i] + sc.pullbackTol * atr && px > o && px > f.ema20[i]) 1
+                else if (down && h >= f.ema20[i] - sc.pullbackTol * atr && px < o && px < f.ema20[i]) -1 else 0
+            if (!take(d, Setup.RETRACAO)) return NONE
+        }
+        if (Setup.REVERSAO in sc.setups) {
+            val m = f.move5[i]; val sig = if (f.rejection[i] != 0) f.rejection[i] else f.fakeout[i]
+            val d = if (sig > 0 && m <= -sc.reversalStretch) 1 else if (sig < 0 && m >= sc.reversalStretch) -1 else 0
+            if (!take(d, Setup.REVERSAO)) return NONE
+        }
+        if (dir == 0 || !sc.regimeAllows(regime, dir)) return NONE
+        val e = EntryConfirmation.evaluate(f, i, dir, v, sideways, regime, c)
+        if (setup != Setup.CONSENSO) {
+            if (e.grade.ordinal > minGrade.ordinal) return NONE
+            if ((if (dir > 0) v.agreeBuy else v.agreeSell) < sc.agreeFloor) return NONE
+        }
+        return Trig(dir, setup, e.grade)
+    }
+
+    private fun reason(f: Features, i: Int, dir: Int, fam: List<FamilyView>, active: Boolean, e: EntryConfirmation.Result, setup: Setup?): String {
+        val kind = if (setup != null && setup != Setup.CONSENSO) setup.label else when {
             f.voteOf(f.idx("Qualidade de Rompimento"), i) == dir -> "rompimento"
             f.fakeout[i] == dir -> "falso rompimento contra o lado oposto"
             f.rejection[i] == dir -> "rejeição com pavio longo"
@@ -253,13 +371,13 @@ object DurationModel {
         return h.size - age
     }
 
-    fun estimate(inst: Instrument, bucket: Int, age: Int, risk: Int, f: Features, i: Int, c: EngineConfig): DurationEstimate? {
-        val h = ScalpStats.duration[inst.symbol]?.get(bucket) ?: return null
+    fun estimate(key: String, bucket: Int, age: Int, risk: Int, f: Features, i: Int, c: EngineConfig): DurationEstimate? {
+        val h = ScalpStats.duration[key]?.get(bucket) ?: return null
         var n = 0; for (k in minOf(age, h.size) until h.size) n += h[k]
         if (n < MIN_SAMPLES) return null
         val a = minOf(age, h.size - 1)
-        val base = ScalpStats.adverse[inst.symbol]?.get(bucket) ?: return null
-        val all = ScalpStats.adverseAll[inst.symbol] ?: base
+        val base = ScalpStats.adverse[key]?.get(bucket) ?: return null
+        val all = ScalpStats.adverseAll[key] ?: base
         var level = if (base >= all + 0.02) Level.ELEVADO else if (base <= all - 0.02) Level.BAIXO else Level.MODERADO
         if (risk >= c.exitRiskOn) level = Level.ELEVADO else if (risk >= c.attentionRiskOn && level == Level.BAIXO) level = Level.MODERADO
         val why = describe(bucket) + (if (age > 0) "; já decorridos $age candles" else "") + (if (risk >= c.attentionRiskOn) "; risco atual da operação $risk/100" else "") +

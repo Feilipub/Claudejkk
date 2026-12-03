@@ -5,7 +5,7 @@ enum class AlertType(val label: String) {
     COMPRA("Novo sinal de compra"), VENDA("Novo sinal de venda"), PERDEU_FORCA("Sinal perdeu força"), INVALIDADO("Sinal invalidado"),
     REVERSAO("Possível reversão"), SAIDA("Oportunidade de saída"), POSICAO_ABERTA("Posição aberta"), POSICAO_ENCERRADA("Posição encerrada"),
     CONEXAO_PERDIDA("Conexão perdida"), DADOS_ATRASADOS("Dados atrasados"), SPREAD_ELEVADO("Spread elevado"), RISCO_EXCESSIVO("Risco excessivo"),
-    OPINIAO_MUDOU("Especialistas mudaram de opinião"), DURACAO_MUDOU("Duração estimada mudou"),
+    OPINIAO_MUDOU("Especialistas mudaram de opinião"), DURACAO_MUDOU("Duração estimada mudou"), MENSAGEM("Mensagem dos scalpers"),
 }
 
 data class AlertPrefs(
@@ -30,6 +30,8 @@ data class AlertSnapshot(
     /** A real position seen at the broker (null = unknown: the platform is not being read). */
     val brokerPosition: Boolean? = null,
     val detail: String = "",
+    /** Headline message of the scalping specialists (empty = none) and whether it is one worth an alert. */
+    val advice: String = "", val adviceKey: String = "",
 )
 
 /** Turns state changes into alerts. Nothing fires while the facts stay the same, whatever the price does. */
@@ -61,6 +63,7 @@ class AlertEngine(var prefs: AlertPrefs = AlertPrefs()) {
         if (s.overall != p.overall) fire(AlertType.OPINIAO_MUDOU, "${s.symbol}: especialistas passaram de ${name(p.overall)} para ${name(s.overall)}")
         if (s.state != ScalpState.AGUARDAR && s.state == p.state && s.duration.isNotEmpty() && p.duration.isNotEmpty() && s.duration != p.duration)
             fire(AlertType.DURACAO_MUDOU, "${s.symbol}: duração estimada agora ${s.duration}")
+        if (s.adviceKey.isNotEmpty() && s.adviceKey != p.adviceKey) fire(AlertType.MENSAGEM, "${s.symbol}: ${s.advice}")
         return out
     }
 

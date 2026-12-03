@@ -9,6 +9,7 @@ class ScalpDesk(val inst: Instrument, var config: EngineConfig = EngineConfig(),
     var state = ScalpStateData(); private set
     val timeline = OpinionTimeline()
     private var warmed = false; private var lastCommitted = Long.MIN_VALUE
+    private var earlyDir = 0; private var earlyBar = Long.MIN_VALUE; private var earlySince = 0L
     private val excluded = indicators.filter { it.source !in inst.sources }.map { it.name }.toSet()
 
     class Update(val signal: ScalpSignal, val panel: SpecialistPanel?, val trades: List<ScalpTrade>, val opened: Boolean, val change: OpinionChange?, val features: Features?)
@@ -23,7 +24,7 @@ class ScalpDesk(val inst: Instrument, var config: EngineConfig = EngineConfig(),
      * @param problems what is wrong with the data right now (shown to the user); [stale] blocks the signal.
      */
     fun update(candles: List<Candle>, lastClosed: Boolean, spread: Double = Double.NaN, stale: Boolean = false, problems: List<String> = emptyList(),
-               pre: Features? = null, blocks: List<String> = emptyList()): Update {
+               pre: Features? = null, blocks: List<String> = emptyList(), nowMs: Long = 0): Update {
         val last = candles.size - 1
         if (candles.size < MIN_CANDLES) return Update(blocked(candles, "coletando dados: ${candles.size} de $MIN_CANDLES candles M1", problems), null, emptyList(), false, null, null)
         if (stale) return Update(blocked(candles, "dados atrasados: sinais bloqueados", problems), null, emptyList(), false, null, null)
@@ -40,12 +41,23 @@ class ScalpDesk(val inst: Instrument, var config: EngineConfig = EngineConfig(),
             val s = ScalpEngine.step(state, f, i, times, config, scalp, inst, detail = i == last); state = s.state; lastCommitted = bar
             s.closed?.let { trades += it }; if (s.opened) opened = true; if (i == last) shown = s
         }
-        val s = shown ?: ScalpEngine.step(state, f, last, times, config, scalp, inst, detail = true, commit = false)
+        var s = shown ?: ScalpEngine.step(state, f, last, times, config, scalp, inst, detail = true, commit = false)
+        // 5.1 intrabar: act inside the open candle once the setup has held long enough (entries) or at once (exits)
+        if (shown == null && scalp.intrabar && nowMs > 0) {
+            val g = s.signal!!; val bar = times[last] / 60_000
+            if (g.early == 0 || g.early != earlyDir || bar != earlyBar) { earlyDir = g.early; earlyBar = bar; earlySince = nowMs }
+            val enter = g.early != 0 && nowMs - earlySince >= scalp.confirmSeconds * 1000L
+            val leave = state.pos != null && g.exit
+            if (enter || leave) {
+                val c = ScalpEngine.step(state, f, last, times, config, scalp, inst, detail = true, commit = true)
+                state = c.state; c.closed?.let { trades += it }; if (c.opened) opened = true; s = c; earlyDir = 0
+            }
+        }
         var sig = s.signal!!
         if (problems.isNotEmpty()) sig = sig.copy(dataProblems = problems)
         val v = ConsensusEngine.view(f, last, config, sig.regime)
         val ctx = AgentContext(f, last, times[last], v, sig.regime, SidewaysDetector.score(f, last, config), inst, config, null, times[last] / 60_000, spread, false, blocks, s.trigger)
-        val panel = Specialists.panel(ctx, sig.duration)
+        val panel = Specialists.panel(ctx, sig.duration, sig.pos)
         return Update(sig, panel, trades, opened, timeline.add(panel), f)
     }
 
