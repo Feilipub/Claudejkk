@@ -37,10 +37,10 @@ class CryptoActivity : Activity() {
     private class Pane(val card: LinearLayout, val hud: HudView, val story: TextView, val plan: TextView, val rooms: TextView)
     private val h = Handler(Looper.getMainLooper()); private val io = Executors.newFixedThreadPool(2); private val br = Locale("pt", "BR")
     private var coin = 1; private var mode = 0; private var gen = 0; private var tf = 0
-    private val tfs = listOf("1h" to "H1", "4h" to "H4", "1d" to "D1"); private var swingViews: List<RoomsView?> = listOf(null, null, null)
+    private val tfs = listOf("1h" to "H1", "4h" to "H4", "1d" to "D1"); private lateinit var measuredTv: TextView
     private lateinit var align: TextView; private lateinit var ladder: LadderView; private lateinit var outlook: TextView
     private lateinit var coinBtn: TextView; private lateinit var scalp: Pane; private lateinit var swing: Pane
-    private val pollScalp = object : Runnable { override fun run() { if (mode != 1) fetch(false); h.postDelayed(this, 2_000) } }
+    private val pollScalp = object : Runnable { override fun run() { if (mode != 1) fetch(false); h.postDelayed(this, 2_000) } }          // after the first load each poll asks for 3 candles only
     private val pollSwing = object : Runnable { override fun run() { if (mode != 0) fetch(true); h.postDelayed(this, 20_000) } }
 
     private fun pane(title: String, stroke: Int): Pane {
@@ -52,13 +52,15 @@ class CryptoActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        scalp = pane("SCALP M1 · leitura a cada 2 s", Theme.ACCENT); swing = pane("SWING TRADE · entrada, stop e saída", Color.parseColor("#38BDF8"))
+        scalp = pane("SCALP M1 · leitura a cada 2 s", Theme.ACCENT); swing = pane("SWING TRADE · lado da equipe e níveis", Color.parseColor("#D4AF37"))
         align = text("", 13f, Theme.TEXT, Theme.BOLD).apply { setLineSpacing(dpi(3).toFloat(), 1f) }; ladder = LadderView(this); outlook = text("", 13.5f, Theme.TEXT, Theme.REGULAR).apply { setLineSpacing(dpi(4).toFloat(), 1f) }
-        swing.card.addView(text("TEMPO GRÁFICO DO PLANO", 11f, Color.parseColor("#38BDF8"), Theme.BOLD).apply { letterSpacing = 0.12f }, 1, lp(top = 8))
-        swing.card.addView(segmented(tfs.map { it.second }, 0) { tf = it; showSwing() }, 2, lp(top = 6))
-        swing.card.addView(align, 3, lp(top = 10))
-        swing.card.addView(text("PARA ONDE O PREÇO ESTÁ INDO", 11f, Color.parseColor("#38BDF8"), Theme.BOLD).apply { letterSpacing = 0.12f }, lp(top = 14))
-        swing.card.addView(outlook, lp(top = 6)); swing.card.addView(ladder, lp(top = 8))
+        measuredTv = text("", 12f, Color.parseColor("#FBBF24"), Theme.MEDIUM).apply { setLineSpacing(dpi(2).toFloat(), 1f) }
+        // the one-look answer first: timeframe, alignment, the scale with stop and target, the plan and what was measured; the rest below
+        val title = swing.card.getChildAt(0); swing.card.removeAllViews(); swing.card.addView(title)
+        swing.card.addView(segmented(tfs.map { it.second }, 0) { tf = it; showSwing() }, lp(top = 8))
+        swing.card.addView(align, lp(top = 8)); swing.card.addView(swing.story, lp(top = 8)); swing.card.addView(ladder, lp(top = 6)); swing.card.addView(swing.plan, lp(top = 8)); swing.card.addView(measuredTv, lp(top = 8))
+        swing.card.addView(text("LEITURA DO MOVIMENTO", 11f, Color.parseColor("#D4AF37"), Theme.BOLD).apply { letterSpacing = 0.12f }, lp(top = 14))
+        swing.card.addView(outlook, lp(top = 6)); swing.card.addView(swing.rooms, lp(top = 10)); swing.card.addView(swing.hud, lp(top = 8))
         coinBtn = button("", Theme.ACCENT, Theme.ACCENT, false) {
             AlertDialog.Builder(this).setTitle("Criptomoeda").setItems(Crypto.coins.map { "${it.second} (${it.first})" }.toTypedArray()) { _, k -> coin = k; restart() }.show() }
         val col = LinearLayout(this).apply {
@@ -70,7 +72,7 @@ class CryptoActivity : Activity() {
             addView(scalp.card, lp(top = 14)); addView(swing.card, lp(top = 14))
             addView(card(stroke = Color.parseColor("#78350F"), fill = Color.parseColor("#1C1408")).apply {
                 addView(text("Leia antes de usar", 15f, Color.parseColor("#FBBF24"), Theme.MEDIUM))
-                addView(text("O preço é o da Binance: em outra corretora ele difere um pouco e o spread é outro — confira entrada, stop e alvo no gráfico da sua corretora antes de operar. O lado é a maioria dos 150 traders das salas (vantagem de 4 votos). Medido só no Bitcoin, fora da amostra: no scalp a equipe perde em média cerca de US$ 5 por operação a 1 BTC depois do custo; no swing de 1 hora o resultado variou de −20 a +9 conforme o tempo segurado, sem vantagem demonstrada. Para as outras moedas não existe medição. Entrada, stop e saída são níveis calculados dos candles (ATR e máximas/mínimas recentes), não previsões.", 13f, Theme.TEXT, Theme.REGULAR), lp(top = 6))
+                addView(text("• O preço é o da Binance: confira os níveis no gráfico da sua corretora.\n• Medido: scalp M1, swing H1 e H4 perdem depois do custo em todas as moedas; o D1 positivo veio da alta do mercado, não do sinal.\n• Níveis e lados são leitura do que já aconteceu, não previsão. Nenhuma ordem é enviada.", 13f, Theme.MUTED, Theme.REGULAR).apply { setLineSpacing(dpi(3).toFloat(), 1f) }, lp(top = 4))
             }, lp(top = 14))
         }
         setContentView(ScrollView(this).apply { setBackgroundColor(Theme.BG); addView(col) })
@@ -81,58 +83,96 @@ class CryptoActivity : Activity() {
         gen++; coinBtn.text = "Moeda: ${Crypto.coins[coin].second} (${Crypto.coins[coin].first}) ▾"
         scalp.card.visibility = if (mode != 1) View.VISIBLE else View.GONE; swing.card.visibility = if (mode != 0) View.VISIBLE else View.GONE
         for (p in listOf(scalp, swing)) { p.hud.set(0, 0, 0, "CARREGANDO", ""); p.story.text = ""; p.plan.text = ""; p.rooms.text = "" }
-        swingViews = listOf(null, null, null); align.text = ""; outlook.text = ""; ladder.set(Double.NaN, Double.NaN, Double.NaN, 0, emptyList(), emptyList())
+        swings = listOf(null, null, null); fresh = listOf(false, false, false); align.text = ""; measuredTv.text = ""; outlook.text = ""; ladder.set(Double.NaN, Double.NaN, Double.NaN, 0, emptyList(), emptyList())
         h.removeCallbacks(pollScalp); h.removeCallbacks(pollSwing); h.post(pollScalp); h.post(pollSwing)
     }
     private fun px(x: Double) = if (x.isNaN()) "–" else String.format(br, if (x >= 1000) "%,.1f" else if (x >= 1) "%,.3f" else "%,.5f", x)
 
-    private fun load(sym: String, interval: String): Pair<RoomsView?, Boolean> {
-        var body: String? = null
+    // candles kept per "SYMBOL/interval": 200 once, then only the last 3 are asked for and merged
+    private val hist = java.util.concurrent.ConcurrentHashMap<String, List<btc.engine.Candle>>()
+    private fun get(sym: String, interval: String, limit: Int): List<btc.engine.Candle>? {
         for (host in listOf("https://api.binance.com", "https://data-api.binance.vision")) {
-            body = runCatching { (URL("$host/api/v3/klines?symbol=$sym&interval=$interval&limit=200").openConnection() as HttpURLConnection).run {
-                connectTimeout = 4000; readTimeout = 4000; try { inputStream.bufferedReader().readText() } finally { disconnect() } } }.getOrNull()
-            if (body != null) break
+            val body = runCatching { (URL("$host/api/v3/klines?symbol=$sym&interval=$interval&limit=$limit").openConnection() as HttpURLConnection).run {
+                connectTimeout = 3000; readTimeout = 3000; try { inputStream.bufferedReader().readText() } finally { disconnect() } } }.getOrNull() ?: continue
+            val cs = Crypto.parseKlines(body); if (cs.isNotEmpty()) return cs
         }
-        return runCatching { Rooms.evaluate(Crypto.parseKlines(body ?: "").let { if (interval == "1m") it else it.dropLast(1) }, System.currentTimeMillis(), emptyMap()) }.getOrNull() to (body == null)      // swing reads closed candles only, like the lab
+        return null
+    }
+    /** All candles of the pair including the forming one, or null without connection. */
+    private fun candles(sym: String, interval: String): List<btc.engine.Candle>? {
+        val key = "$sym/$interval"; val old = hist[key]
+        if (old != null && old.size >= 150) { val tail = get(sym, interval, 3) ?: return null
+            if (tail.first().openTime <= old.last().openTime) { val m = (old.filter { it.openTime < tail.first().openTime } + tail).takeLast(200); hist[key] = m; return m } }
+        val full = get(sym, interval, 200) ?: return null; hist[key] = full; return full
+    }
+
+    /** One swing timeframe: the lab-faithful state (computed once per closed candle) and the live price. */
+    private class Swing(val st: Crypto.SwingState?, val live: Double, val closeAt: Long, val key: Long)
+    private val swingMemo = java.util.concurrent.ConcurrentHashMap<String, Swing>()
+    private fun loadSwing(sym: String, interval: String): Swing? {
+        val cs = candles(sym, interval) ?: return null; if (cs.size < 2) return null
+        val closed = cs.dropLast(1); val k = closed.last().openTime; val old = swingMemo["$sym/$interval"]
+        val st = if (old != null && old.key == k) old.st else runCatching { Crypto.swingState(closed) }.getOrNull()          // swing reads closed candles only, like the lab
+        return Swing(st, cs.last().close, cs.last().openTime, k).also { swingMemo["$sym/$interval"] = it }
     }
 
     private fun fetch(sw: Boolean) {
         val g = gen; val sym = Crypto.coins[coin].first; val busy = if (sw) busySwing else busyScalp
         if (!busy.compareAndSet(false, true)) return          // the last request has not come back: never queue another behind it
         io.execute { try {
-            if (!sw) { val (v, off) = load(sym, "1m"); h.post { if (g == gen) show(scalp, v, false, off) } }
-            else { val r = tfs.map { load(sym, it.first) }; h.post { if (g == gen) { swingViews = r.map { it.first }; offlineSwing = r.all { it.second }; showSwing() } } }
-        } finally { busy.set(false) } }
+            if (!sw) { val cs = candles(sym, "1m"); val v = cs?.let { runCatching { Rooms.evaluate(it, System.currentTimeMillis(), emptyMap()) }.getOrNull() }; h.post { if (g == gen) show(scalp, v, cs == null) } }
+            else { val r = tfs.map { loadSwing(sym, it.first) }; h.post { if (g == gen) { swings = tfs.indices.map { k -> r[k] ?: swings[k] }; fresh = r.map { it != null }; showSwing() } } }
+        } finally { busy.set(false); if (g != gen) h.post { fetch(sw) } } }          // the coin changed while this was in flight: ask again at once
     }
-    private var offlineSwing = false
-    /** What the lab measured for this coin and timeframe, in one honest line. */
-    private fun measured(iv: String): String { val sym = Crypto.coins[coin].first; val m = btc.engine.CoinStats.table["$sym/$iv"] ?: return "\nMedição: não há para $sym neste tempo gráfico."
-        return String.format(java.util.Locale("pt", "BR"), "\nMedido (%s, %s): %.0f operações, %.0f%% no lucro, média bruta %+.2f%%, líquida %+.2f%% com custo suposto de %.2f%%.%s", sym, iv, m[0], m[1] * 100, m[2], m[3], btc.engine.CoinStats.costPct, if (m[0] < 100) " Poucas operações: é ruído, não prova." else if (iv == "1d") " Verificado: no D1 o ganho veio da alta do mercado; ficar comprado pelos mesmos dias rendeu igual ou mais. Não é vantagem do sinal." else "") }
+    private var swings: List<Swing?> = listOf(null, null, null); private var fresh = listOf(false, false, false)
     private val busyScalp = java.util.concurrent.atomic.AtomicBoolean(false); private val busySwing = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val hm = java.text.SimpleDateFormat("dd/MM HH:mm", Locale.US)
+    private fun pct(a: Double, b: Double) = String.format(br, "%+.2f%%", (a - b) / b * 100)
 
-    /** Swing pane for the chosen timeframe, plus how the three timeframes line up. */
+    /** What the lab measured for this coin and timeframe, in one short honest line. */
+    private fun measured(iv: String): String { val sym = Crypto.coins[coin].first; val m = btc.engine.CoinStats.table["$sym/$iv"] ?: return "Medição: não há para $sym em $iv."
+        return String.format(br, "Medido em %s: %.0f operações, %.0f%% no lucro, média líquida %+.2f%% (custo suposto de %.2f%%)", iv.uppercase(), m[0], m[1] * 100, m[3], btc.engine.CoinStats.costPct) +
+            (if (iv == "1m") "." else String.format(br, " · alvo em %.0f%%, stop em %.0f%%, o resto saiu na virada ou em %d candles.", m[4] * 100, m[5] * 100, Crypto.MAX_HOLD)) +
+            (if (m[0] < 100) " Poucas operações: ruído." else if (iv == "1d") " No D1 o ganho veio da alta do mercado, não do sinal." else "") }
+
+    /** Swing pane for the chosen timeframe: the plan anchored on the turn, the live price against it, and how the timeframes line up. */
     private fun showSwing() {
-        val v = swingViews.getOrNull(tf); show(swing, v, true, offlineSwing)
-        val teams = swingViews.map { it?.team() }
-        val main = teams.getOrNull(tf)?.dir ?: 0; val same = teams.count { it != null && it.dir != 0 && it.dir == main }
-        align.text = tfs.indices.joinToString("   ") { k -> tfs[k].second + " " + (teams[k]?.let { if (it.dir > 0) "▲ COMPRA" else if (it.dir < 0) "▼ VENDA" else "· NEUTRO" } ?: "–") } +
-            (if (main == 0) "\nSem lado no ${tfs[tf].second}." else "\n$same de 3 tempos gráficos a favor" + (if (same == 3) " — alinhados" else if (same == 1) " — só o ${tfs[tf].second}: cuidado" else "")) + measured(tfs[tf].first)
-        if (v == null) { outlook.text = ""; ladder.set(Double.NaN, Double.NaN, Double.NaN, 0, emptyList(), emptyList()); return }
-        val t = v.team(); val s = Crypto.swing(v, t)
-        outlook.text = Crypto.outlook(v, t, s, tfs[tf].second).joinToString("\n") { "• $it" }
-        ladder.set(v.price, s?.stop ?: Double.NaN, s?.target ?: Double.NaN, t.dir, v.levelsUp, v.levelsDown)
+        val sw = swings.getOrNull(tf); val st = sw?.st; val name = tfs[tf].second
+        val dirs = swings.map { it?.st?.team?.dir }; val loaded = dirs.count { it != null }; val main = st?.team?.dir ?: 0; val same = dirs.count { it != null && it != 0 && it == main }
+        align.text = tfs.indices.joinToString("   ") { k -> tfs[k].second + " " + (dirs[k]?.let { if (it > 0) "▲ COMPRA" else if (it < 0) "▼ VENDA" else "· NEUTRO" } ?: "sem dados") + (if (dirs[k] != null && !fresh[k]) "*" else "") } +
+            (if (main == 0) "" else "\n$same de $loaded do mesmo lado (o alinhamento não foi medido)") + (if (fresh.contains(false) && loaded > 0) "\n* leitura anterior: a última consulta falhou" else "")
+        measuredTv.text = measured(tfs[tf].first)
+        if (sw == null || st == null) { swing.hud.set(0, 0, 0, if (sw == null) "SEM CONEXÃO" else "SEM DADOS", ""); swing.story.text = ""; swing.plan.text = "Sem leitura agora: nenhum nível é mostrado."; swing.rooms.text = ""
+            outlook.text = ""; ladder.set(Double.NaN, Double.NaN, Double.NaN, 0, emptyList(), emptyList()); return }
+        val v = st.view; val t = st.team; val pl = st.plan; val live = sw.live; val coinName = Crypto.coins[coin].second; val side = if (t.dir > 0) "COMPRA" else "VENDA"
+        swing.hud.set(t.dir, t.buy, t.sell, t.label, "$coinName ${px(live)} · ${t.buy}×${t.sell}")
+        swing.story.text = "Preço agora: ${px(live)} · último fechamento de $name: ${px(v.price)} (${hm.format(java.util.Date(sw.closeAt))})"
+        val since = "virada no fechamento de ${hm.format(java.util.Date(st.anchorTime))}, há ${st.age} candles"
+        swing.plan.text = when {
+            st.status == "SEM_LADO" -> "A equipe está sem lado em $name. Sem plano."
+            st.status == "FORA" || pl == null -> "LADO: $side há mais de ${st.age} candles. A virada está fora da janela: não há plano medido para mostrar."
+            st.status == "STOP" -> "LADO: $side ($since).\nO plano dessa virada JÁ TERMINOU: o stop em ${px(pl.stop)} foi atingido.\nPlano novo só na próxima virada da equipe."
+            st.status == "ALVO" -> "LADO: $side ($since).\nO plano dessa virada JÁ TERMINOU: o alvo em ${px(pl.target)} foi atingido.\nPlano novo só na próxima virada da equipe."
+            st.status == "TEMPO" -> "LADO: $side ($since).\nO plano dessa virada JÁ TERMINOU: passou dos ${Crypto.MAX_HOLD} candles medidos.\nPlano novo só na próxima virada da equipe."
+            (live - pl.stop) * pl.dir <= 0 -> "LADO: $side ($since).\nO PREÇO AGORA JÁ PASSOU DO STOP (${px(pl.stop)}). O candle ainda não fechou, mas o plano está sendo invalidado."
+            (live - pl.target) * pl.dir >= 0 -> "LADO: $side ($since).\nO PREÇO AGORA JÁ PASSOU DO ALVO (${px(pl.target)})."
+            else -> "LADO: $side ($since)\nENTRADA DA VIRADA: ${px(pl.entry)} · preço agora ${pct(live, pl.entry)} dela\nSTOP: ${px(pl.stop)} (${pct(pl.stop, live)} do preço agora)\nALVO: ${px(pl.target)} (${pct(pl.target, live)} do preço agora)\nSAÍDA: no stop, no alvo, quando a equipe virar ou em ${Crypto.MAX_HOLD} candles (faltam ${(Crypto.MAX_HOLD - st.age).coerceAtLeast(0)})."
+        }
+        swing.rooms.text = v.rooms.joinToString("\n") { "Sala ${it.name}: ${it.label} · ${it.buy} compra, ${it.sell} venda" }
+        val open = st.status == "ABERTA" && pl != null
+        outlook.text = Crypto.outlook(v, t, if (open) pl else null, name).joinToString("\n") { "• $it" }
+        val near = if (open) pl!!.target else Double.NaN
+        ladder.set(live, if (open) pl!!.stop else Double.NaN, near, t.dir, v.levelsUp.filter { near.isNaN() || Math.abs(it - near) > 0.1 * v.atr }, v.levelsDown.filter { near.isNaN() || Math.abs(it - near) > 0.1 * v.atr })
     }
 
-    private fun show(p: Pane, v: RoomsView?, sw: Boolean, offline: Boolean) {
+    private fun show(p: Pane, v: RoomsView?, offline: Boolean) {
         if (v == null) { p.hud.set(0, 0, 0, if (offline) "SEM CONEXÃO" else "SEM DADOS", ""); p.story.text = ""; p.plan.text = "Sem leitura agora: nenhum nível é mostrado."; p.rooms.text = ""; return }
         val t = v.team(); val name = Crypto.coins[coin].second
         p.hud.set(t.dir, t.buy, t.sell, t.label, "$name ${px(v.price)} · ${t.buy}×${t.sell}")
         p.story.text = t.story
-        val s = Crypto.swing(v, t)
-        p.plan.text = if (!sw) (if (t.dir == 0) "Sem lado: aguarde a equipe decidir."
-                else "LADO ATUAL: ${t.label} (leitura contínua, não é sinal novo) · preço ${px(v.price)}\nALVO: ${px(v.price + t.dir * RoomStats.targetAtr * v.atr)} (${RoomStats.targetAtr} ATR)\nSTOP: ${px(v.price - t.dir * RoomStats.stopAtr * v.atr)} (${RoomStats.stopAtr} ATR)\nNível real mais próximo a favor: ${px(t.target)}\nSAÍDA: no alvo, no stop, em até 5 minutos ou quando a equipe virar.")
-            else if (s == null) "A equipe está sem lado neste tempo gráfico. Aguarde."
-            else "ENTRADA: ${if (s.dir > 0) "COMPRA" else "VENDA"} perto de ${px(s.entry)}\nSTOP: ${px(s.stop)} (2 ATR · risco de ${px(s.risk)} por unidade)\nSAÍDA NO ALVO: ${px(s.target)} (ganho de ${px(s.reward)} por unidade)\nSAIA ANTES se a equipe virar de lado neste tempo gráfico."
+        p.plan.text = (if (t.dir == 0) "Sem lado: aguarde a equipe decidir."
+                else "LADO ATUAL: ${t.label} (leitura contínua, não é sinal novo) · preço ${px(v.price)}\nALVO: ${px(v.price + t.dir * RoomStats.targetAtr * v.atr)} (${RoomStats.targetAtr} ATR)\nSTOP: ${px(v.price - t.dir * RoomStats.stopAtr * v.atr)} (${RoomStats.stopAtr} ATR)\nNível real mais próximo a favor: ${px(t.target)}\nSAÍDA: no alvo, no stop, em até 5 minutos ou quando a equipe virar.") +
+            "\n" + (if (Crypto.coins[coin].first == "BTCUSDT") "Medido no laboratório das salas: perde cerca de US$ 4 por operação a 1 BTC depois do custo." else measured("1m"))
         p.rooms.text = v.rooms.joinToString("\n") { "Sala ${it.name}: ${it.label} · ${it.buy} compra, ${it.sell} venda" }
     }
 

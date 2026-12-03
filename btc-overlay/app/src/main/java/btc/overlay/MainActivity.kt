@@ -55,21 +55,23 @@ class MainActivity : Activity() {
 
     private fun startCard() = card().apply {
         addView(text("Central flutuante", 16f, Theme.TEXT, Theme.MEDIUM))
-        addView(text("Fica por cima do MetaTrader: COMPRA, VENDA ou AGUARDAR, o alerta SAIA DA OPERAÇÃO, a força do sinal e a duração estimada em candles. O segundo ícone abre o painel dos especialistas.", 13f, Theme.MUTED, Theme.REGULAR), lp(top = 4))
-        addView(text("Medido em dados reais: todas as estratégias deste aplicativo perdem depois do spread. Os sinais são informação, não garantia.", 12f, Color.parseColor("#FBBF24"), Theme.MEDIUM), lp(top = 8))
-        addView(text("Ativo no painel", 13f, Theme.TEXT, Theme.MEDIUM), lp(top = 14))
         val syms = listOf("BTCUSDT", "XAUUSD")
-        addView(segmented(syms, syms.indexOf(prefs.symbol).coerceAtLeast(0)) { prefs.symbol = syms[it]; notifyService() }, lp(top = 8))
-        addView(text("BTCUSDT: preço e fluxo reais da Binance. XAUUSD: preço da sua corretora lido da tela do MetaTrader (precisa da leitura de tela ligada e cerca de 90 minutos de coleta antes do primeiro sinal).", 12f, Theme.MUTED, Theme.REGULAR), lp(top = 8))
-        addView(button(if (LiveState.running) "Reiniciar central" else "Iniciar central", Theme.BUY, Color.parseColor("#052E16"), filled = true) { start() }, lp(top = 16, h = 50))
+        addView(segmented(syms, syms.indexOf(prefs.symbol).coerceAtLeast(0)) { prefs.symbol = syms[it]; notifyService() }, lp(top = 10))
+        addView(button(if (LiveState.running) "Reiniciar central" else "Iniciar central", Theme.BUY, Color.parseColor("#052E16"), filled = true) { start() }, lp(top = 12, h = 50))
         addView(button("Parar", Theme.STROKE, Theme.TEXT, filled = false) { prefs.runFlag = false; WatchdogReceiver.cancel(this@MainActivity); stopService(Intent(this@MainActivity, OverlayService::class.java)); LiveState.running = false; build() }, lp(top = 10, h = 46))
+        addView(text("Medido em dados reais: todas as estratégias deste aplicativo perdem depois do spread. Os sinais são informação, não garantia.", 12f, Color.parseColor("#FBBF24"), Theme.MEDIUM), lp(top = 12))
+        addView(text("Fica por cima do MetaTrader: COMPRA, VENDA ou AGUARDAR, o alerta SAIA DA OPERAÇÃO, as salas e o Oráculo. BTCUSDT usa preço e fluxo reais da Binance. XAUUSD usa o preço da sua corretora lido da tela do MetaTrader (leitura de tela ligada e cerca de 90 minutos de coleta antes do primeiro sinal).", 12f, Theme.MUTED, Theme.REGULAR), lp(top = 8))
+        // the phone may stop the panel to save battery: the user is shown where to change that, and changes it himself
+        addView(button("Bateria: impedir que o sistema pare o painel", Theme.STROKE, Theme.TEXT, filled = false) {
+            android.widget.Toast.makeText(this@MainActivity, "Procure FRC Trader na lista e escolha \"Não otimizar\" / \"Sem restrições\"", android.widget.Toast.LENGTH_LONG).show()
+            runCatching { startActivity(Intent(AndroidSettings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } }, lp(top = 10, h = 44))
     }
 
     private fun toolsCard() = card().apply {
         addView(text("Ferramentas", 16f, Theme.TEXT, Theme.MEDIUM))
         fun open(label: String, c: Class<*>, filled: Boolean = false) = addView(button(label, Theme.ACCENT, if (filled) Color.parseColor("#1F1300") else Theme.ACCENT, filled) { startActivity(Intent(this@MainActivity, c)) }, lp(top = 10, h = 46))
-        open("Salas de operação: 3 salas, 150 traders", RoomsActivity::class.java, true)
-        open("Criptomoedas: Ethereum e outras · scalp e swing trade", CryptoActivity::class.java, true)
+        open("Salas de operação", RoomsActivity::class.java, true)
+        open("Criptomoedas · scalp e swing", CryptoActivity::class.java, true)
         open("Configurações avançadas", SettingsActivity::class.java)
         open("Paper trading: histórico dos sinais", StatsActivity::class.java)
         open("Indicadores ao vivo, por família", IndicatorsActivity::class.java)
@@ -78,7 +80,7 @@ class MainActivity : Activity() {
 
     private fun gesturesCard() = card().apply {
         addView(text("Gestos", 16f, Theme.TEXT, Theme.MEDIUM))
-        for ((k, v) in listOf("Toque" to "ação escolhida nas configurações", "Arrastar" to "mover (a posição fica salva)", "Dois dedos" to "redimensionar o painel", "Segurar 1,5 s" to "fechar a central")) {
+        for ((k, v) in listOf("Toque" to "painel e ícone: ação das configurações · faixa das salas: encolher", "Arrastar" to "mover (a posição fica salva)", "Dois dedos" to "redimensionar o painel", "Segurar 1,5 s" to "minimizar · na faixa das salas: abrir as salas", "Parar" to "pela notificação ou pelo botão Parar")) {
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 addView(text(k, 13f, Theme.TEXT, Theme.MEDIUM), LinearLayout.LayoutParams(dpi(120), LinearLayout.LayoutParams.WRAP_CONTENT))
@@ -99,7 +101,7 @@ class MainActivity : Activity() {
     private fun notifyService() { if (LiveState.running) startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_RELOAD)) }
 
     private fun start() {
-        if (!AndroidSettings.canDrawOverlays(this)) { pendingStart = true; startActivity(Intent(AndroidSettings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))); return }
+        if (!AndroidSettings.canDrawOverlays(this)) { pendingStart = true; android.widget.Toast.makeText(this, "Ative \"Sobrepor a outros apps\" para o FRC Trader e volte: o painel inicia sozinho", android.widget.Toast.LENGTH_LONG).show(); startActivity(Intent(AndroidSettings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))); return }
         stopService(Intent(this, OverlayService::class.java))
         startForegroundService(Intent(this, OverlayService::class.java))
         moveTaskToBack(true)

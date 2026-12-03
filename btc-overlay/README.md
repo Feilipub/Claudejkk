@@ -2,6 +2,31 @@
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
 
+## 6.2.0 — Ciclo 2: primeiro minuto, velocidade da saída e tela Criptomoedas
+
+Três auditores (agentes de revisão que leram o código; nada foi rodado em aparelho) revisaram a 6.1. Corrigido:
+
+**Saída mais rápida** (as regras não mudaram; muda só o instante em que são avisadas)
+- A saída por tempo das salas é conferida no segundo em que vence, mesmo com o preço parado (antes esperava a próxima mudança de preço: até ~2 s).
+- Uma saída nunca mais espera outra saída terminar de vibrar: toca na hora (antes até ~2,3 s de fila quando painel, Oráculo e salas saíam juntos).
+- O registro em arquivo saiu do caminho do alerta (escrita em segundo plano; o corte do arquivo agora é por tamanho e não regrava tudo a cada evento).
+- Negócio que chega dentro da janela de 150 ms é analisado quando a janela acaba, sem esperar o próximo.
+- FECHE + nova ENTRADA: os dois textos aparecem juntos; só a vibração da entrada espera a do FECHE.
+- Um único redesenho para vários alertas no mesmo instante.
+
+**Criptomoedas / swing**
+- O plano do swing é o que o laboratório mediu: preso ao candle da virada da equipe, com hora da virada, idade em candles, preço ao vivo e distância em % até stop e alvo.
+- Plano que já bateu stop, alvo ou passou de 60 candles aparece como TERMINADO, sem níveis para seguir.
+- Linha "Medido" por moeda e tempo gráfico, com quantas operações saíram no alvo e no stop.
+- Alinhamento H1/H4/D1 com o aviso de que não foi medido; leitura antiga marcada com *.
+- Só 3 candles por consulta depois da primeira carga; troca de moeda refaz o pedido na hora.
+
+**Primeiro minuto**
+- Botão de iniciar no topo da tela inicial; botão para a lista de otimização de bateria do sistema; aviso quando falta a permissão de sobreposição.
+- Faixa das salas com texto escuro sobre dourado; contornos mais discretos; rótulos de tema curtos.
+
+**Não verificado:** nada foi executado em aparelho. Os ganhos de tempo são lidos do código, não medidos. O sinal continua perdendo depois do custo em todas as medições (`docs/`).
+
 ## 6.1.0 — Ciclo 1 de melhoria contínua: auditoria da 6.0 (33 críticas)
 
 Três auditores leram o código novo da 6.0. Corrigido:

@@ -24,7 +24,7 @@ object Ui {
     fun Context.button(label: String, color: Int, textColor: Int, filled: Boolean, onClick: () -> Unit) = TextView(this).apply {
         text = label; textSize = 15f; typeface = Theme.BOLD; setTextColor(textColor); gravity = Gravity.CENTER
         background = GradientDrawable().apply {
-            cornerRadius = dp(14f); if (filled) setColor(color) else { setColor(Color.TRANSPARENT); setStroke(dpi(1), color) }
+            cornerRadius = dp(14f); if (filled) setColor(color) else { setColor(Color.TRANSPARENT); setStroke(dpi(1), if (color == Theme.STROKE) Theme.MUTED else color) }
         }
         foreground = getDrawable(android.R.drawable.list_selector_background)
         isClickable = true; setOnClickListener { onClick() }
@@ -36,7 +36,7 @@ object Ui {
         val views = ArrayList<TextView>()
         fun paint(sel: Int) = views.forEachIndexed { i, v ->
             v.setTextColor(if (i == sel) Color.parseColor("#052E16") else Theme.TEXT)
-            (v.background as GradientDrawable).apply { setColor(if (i == sel) Theme.BUY else Color.TRANSPARENT); setStroke(dpi(1), if (i == sel) Theme.BUY else Theme.STROKE) }
+            (v.background as GradientDrawable).apply { setColor(if (i == sel) Theme.BUY else Color.TRANSPARENT); setStroke(dpi(1), if (i == sel) Theme.BUY else Theme.MUTED) }
         }
         labels.forEachIndexed { i, l ->
             val v = TextView(this).apply {

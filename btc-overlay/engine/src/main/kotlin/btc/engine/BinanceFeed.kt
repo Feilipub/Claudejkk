@@ -46,6 +46,7 @@ class BinanceFeed(
         .connectTimeout(5, TimeUnit.SECONDS).readTimeout(0, TimeUnit.SECONDS)
         .pingInterval(15, TimeUnit.SECONDS).build()
     private val exec: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
+    private val flushPending = java.util.concurrent.atomic.AtomicBoolean(false)
     val book = CandleBook()
     val micro = MicroAggregator()
     @Volatile private var futWs: WebSocket? = null
@@ -186,7 +187,11 @@ class BinanceFeed(
             val t = BinanceParse.trade(text) ?: return
             val now = clock(); lastMsgAt = now; tradeEvents++
             if (t.eventTime > 0) { latency = (now + clockOffset - t.eventTime).coerceAtLeast(0); lastEventAt = t.eventTime - clockOffset }
-            if (book.onTrade(t.tradeTime, t.price) && now - lastTradePublish >= TRADE_PUBLISH_MS) { lastTradePublish = now; publish() }
+            if (book.onTrade(t.tradeTime, t.price)) {
+                if (now - lastTradePublish >= TRADE_PUBLISH_MS) { lastTradePublish = now; publish() }
+                // a price change inside the throttle window is analysed when the window ends, instead of waiting for the next trade or kline
+                else if (flushPending.compareAndSet(false, true)) try { exec.schedule({ flushPending.set(false); if (running) { lastTradePublish = clock(); publish() } }, (TRADE_PUBLISH_MS - (now - lastTradePublish)).coerceAtLeast(1), TimeUnit.MILLISECONDS) } catch (_: Exception) { flushPending.set(false) }
+            }
             return
         }
         val k = BinanceParse.kline(text) ?: return

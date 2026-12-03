@@ -41,9 +41,10 @@ class LadderView(ctx: Context) : View(ctx) {
         // pulsing price dot and an arrow travelling from the price toward the target
         val t = (System.currentTimeMillis() % 1600L) / 1600f; val cx = (x0 + x1) / 2
         fill.color = Color.WHITE; c.drawCircle(cx, y(price), d * 4, fill); line.color = (0xFFFFFF) or (((1 - t) * 200).toInt() shl 24); line.strokeWidth = d * 1.5f; c.drawCircle(cx, y(price), d * (4 + 12 * t), line)
-        if (!target.isNaN() && dir != 0) { val ay = y(price) + (y(target) - y(price)) * t; val s = if (y(target) < y(price)) -1 else 1
+        // a fixed arrow at mid-way: the direction of the plan, never a promise that the price is travelling there
+        if (!target.isNaN() && dir != 0) { val ay = (y(price) + y(target)) / 2; val s = if (y(target) < y(price)) -1 else 1
             line.color = if (dir > 0) Theme.BUY else Theme.SELL; line.strokeWidth = d * 2.5f
             c.drawLine(cx - d * 7, ay - s * d * 7, cx, ay, line); c.drawLine(cx + d * 7, ay - s * d * 7, cx, ay, line) }
-        if (isShown) postInvalidateOnAnimation()
+        if (isShown) postInvalidateDelayed(100)          // ten frames a second are enough for the pulse
     }
 }

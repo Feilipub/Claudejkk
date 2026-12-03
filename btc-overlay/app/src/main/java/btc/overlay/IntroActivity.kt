@@ -56,7 +56,7 @@ class IntroActivity : Activity() {
         // shown when enabled, and always once after an update so a new opening is never missed
         val sp = getSharedPreferences(PREFS_FILE, MODE_PRIVATE); val ver = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: ""
         val fresh = sp.getString("intro_ver", "") != ver; if (fresh) sp.edit().putString("intro_ver", ver).apply()
-        if (!fresh && !sp.getBoolean(PREF, true)) {
+        if (!sp.getBoolean(PREF, true)) {          // turned off by the user: never forced back, not even after an update
             openMain(false)
             return
         }
@@ -199,11 +199,12 @@ class IntroActivity : Activity() {
             line.color = alpha(red, title * (if (progress > 0.76f && progress < 0.80f && ((progress * 400).toInt() % 2 == 0)) 0.35f else 1f)); line.strokeWidth = d * 2.5f;        // one neon flicker
              val half = w * 0.27f * title; c.drawLine(cx - half, ty + w * 0.135f, cx + half, ty + w * 0.135f, line)
             txt.typeface = serif; txt.letterSpacing = 0.30f; txt.textSize = w * 0.034f; txt.color = alpha(goldHi, tag); c.drawText("O MERCADO É SEU", cx, ty + w * 0.20f, txt)
-            txt.typeface = sans; txt.letterSpacing = 0.22f; txt.textSize = w * 0.024f; txt.color = alpha(0xFF94A3B8.toInt(), tag); c.drawText("BTC SIGNAL 6.1 · SCALP M1 · SWING", cx, ty + w * 0.25f, txt)
+            txt.typeface = sans; txt.letterSpacing = 0.22f; txt.textSize = w * 0.024f; txt.color = alpha(0xFFB8A88A.toInt(), tag); c.drawText("BTC SIGNAL 6.2 · SCALP M1 · SWING", cx, ty + w * 0.25f, txt)
             // 7. creator credit
             val cr = seg(0.78f, 0.90f)
-            txt.letterSpacing = 0.2f; txt.textSize = w * 0.022f; txt.color = alpha(0xFF94A3B8.toInt(), cr); c.drawText(CREDIT_1, cx, h - m - d * 44, txt)
+            txt.letterSpacing = 0.2f; txt.textSize = w * 0.022f; txt.color = alpha(0xFFB8A88A.toInt(), cr); c.drawText(CREDIT_1, cx, h - m - d * 44, txt)
             txt.letterSpacing = 0.08f; txt.textSize = w * 0.034f; txt.color = alpha(white, cr); c.drawText(CREDIT_2, cx, h - m - d * 24, txt)
+            txt.typeface = sans; txt.letterSpacing = 0.1f; txt.textSize = w * 0.028f; txt.color = alpha(0xFFB8A88A.toInt(), 0.8f); c.drawText("toque para pular", cx, m + d * 26, txt)
             // 8. fade to black
             val out = seg(0.93f, 1f); if (out > 0f) { fill.color = alpha(Color.BLACK, out); c.drawRect(0f, 0f, w, h, fill) }
         }

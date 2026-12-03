@@ -18,11 +18,11 @@ enum class PanelMode(val label: String) { COMPACTO("Compacto"), DETALHADO("Detal
 
 /** Colour themes of the floating windows. [decor] = how much background artwork (circuit lines, grid, glow) the theme draws, 0..1. */
 enum class PanelTheme(val label: String, val surface: Int, val surface2: Int, val text: Int, val muted: Int, val accent: Int, val decor: Float) {
-    MIAMI("Miami noir (FRC)", Color.parseColor("#070506"), Color.parseColor("#170D10"), Color.parseColor("#FAF5E6"), Color.parseColor("#B8A88A"), Color.parseColor("#D4AF37"), 1f),
-    FUTURISTA("Futurista escuro", Color.parseColor("#070D18"), Color.parseColor("#0E1A2E"), Color.parseColor("#F1F5F9"), Color.parseColor("#8DA2C0"), Color.parseColor("#F7931A"), 1f),
-    NEON("Preto e neon", Color.parseColor("#000000"), Color.parseColor("#0A0A12"), Color.parseColor("#FFFFFF"), Color.parseColor("#A1A1AA"), Color.parseColor("#39FF14"), 1f),
-    AZUL("Tecnológico azul", Color.parseColor("#04121F"), Color.parseColor("#082338"), Color.parseColor("#E0F2FE"), Color.parseColor("#7DD3FC"), Color.parseColor("#38BDF8"), 0.8f),
-    MINIMAL("Minimalista", Color.parseColor("#0B1220"), Color.parseColor("#0B1220"), Color.parseColor("#F8FAFC"), Color.parseColor("#94A3B8"), Color.parseColor("#CBD5E1"), 0f),
+    MIAMI("Noir", Color.parseColor("#070506"), Color.parseColor("#170D10"), Color.parseColor("#FAF5E6"), Color.parseColor("#B8A88A"), Color.parseColor("#D4AF37"), 1f),
+    FUTURISTA("Futuro", Color.parseColor("#070D18"), Color.parseColor("#0E1A2E"), Color.parseColor("#F1F5F9"), Color.parseColor("#8DA2C0"), Color.parseColor("#F7931A"), 1f),
+    NEON("Neon", Color.parseColor("#000000"), Color.parseColor("#0A0A12"), Color.parseColor("#FFFFFF"), Color.parseColor("#A1A1AA"), Color.parseColor("#39FF14"), 1f),
+    AZUL("Azul", Color.parseColor("#04121F"), Color.parseColor("#082338"), Color.parseColor("#E0F2FE"), Color.parseColor("#7DD3FC"), Color.parseColor("#38BDF8"), 0.8f),
+    MINIMAL("Mínimo", Color.parseColor("#0B1220"), Color.parseColor("#0B1220"), Color.parseColor("#F8FAFC"), Color.parseColor("#94A3B8"), Color.parseColor("#CBD5E1"), 0f),
 }
 
 /** Buy / sell colour pairs. */
@@ -131,9 +131,9 @@ class Prefs(ctx: Context) {
     /** The stop was already announced by a notification (the card on the main screen stays until the user acts). */
     var killNotified: Boolean get() = run.getBoolean("knot", false); set(v) { run.edit().putBoolean("knot", v).apply() }
     var alive: Long get() = run.getLong("alive", 0L); set(v) { run.edit().putLong("alive", v).apply() }
-    var roomsMin: Boolean get() = b("rmin", false); set(v) = set("rmin", v)
+    var roomsMin: Boolean get() = b("rmin", true); set(v) = set("rmin", v)
     var roomsX: Int get() = i("rx", 24); set(v) = set("rx", v)
-    var roomsY: Int get() = i("ry", 420); set(v) = set("ry", v)
+    var roomsY: Int get() = i("ry", 250); set(v) = set("ry", v)
     var oracleX: Int get() = i("ox", 24); set(v) = set("ox", v)
     var oracleY: Int get() = i("oy", 1100); set(v) = set("oy", v)
     var oracleWidth: Int get() = i("ow", ORACLE_W); set(v) = set("ow", v)

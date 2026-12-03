@@ -108,7 +108,7 @@ class SettingsActivity : Activity() {
                 sl("Opacidade do Oráculo", 30, 100, prefs.oracleAlpha, 2, { "$it%" }) { prefs.oracleAlpha = it }
             }, lp(top = 14))
             addView(section("Aparência") {
-                label("Tema"); pick(PanelTheme.entries, prefs.theme, { it.label }) { prefs.theme = it }
+                label("Tema das janelas flutuantes"); pick(PanelTheme.entries, prefs.theme, { it.label }) { prefs.theme = it }
                 label("Animações"); pick(listOf(0, 1, 2, 3), prefs.animLevel, { listOf("Desligadas", "Leves", "Normais", "Intensas")[it] }) { prefs.animLevel = it }
                 sw("Gráficos auxiliares", prefs.showCharts, "Mini gráfico de candles, ondas de momentum e indicadores circulares") { prefs.showCharts = it }
                 label("Cores de compra / venda"); pick(SignalColors.entries, prefs.colors, { it.label }) { prefs.colors = it }
