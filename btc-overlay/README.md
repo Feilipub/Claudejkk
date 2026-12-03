@@ -2,6 +2,10 @@
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
 
+## 5.8.0 — Abertura FRC Trader e swing trade com três tempos gráficos
+
+Abertura nova "FRC TRADER" (cena original estilo Miami anos 80: pôr do sol listrado, palmeiras, moldura art-déco dourada). Swing trade: seletor H1/H4/D1, alinhamento dos três tempos, bloco "para onde o preço está indo" (vantagem dos votos, eficiência do movimento, distância ao alvo, ritmo estimado, faixa do próximo candle) e escada animada de níveis com preço, alvo, stop, resistências e suportes. Sem medição nova: o swing continua sem vantagem demonstrada (`docs/rooms-lab.md` §5).
+
 ## 5.7.0 — Saída por alvo/stop medida, criptomoedas em dois modos e cockpit animado
 
 As instruções das salas ganharam alvo (2 ATR) e stop (1 ATR), escolhidos no período de escolha entre oito variantes: no teste a perda média caiu de −5,16 para −4,43 por operação (continua negativa; `docs/rooms-lab.md` §2). O selo de volatilidade alta foi testado e ficou desligado. Criptomoedas: modo de operação em destaque (SCALP M1, SWING TRADE ou OS DOIS), cada um com entrada, alvo, stop e saída. Visual: radar animado (HudView) nas telas de salas e criptomoedas, barra de contagem e moldura pulsante na faixa flutuante.

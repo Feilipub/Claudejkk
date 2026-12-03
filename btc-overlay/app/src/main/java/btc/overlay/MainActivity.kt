@@ -20,7 +20,7 @@ import btc.overlay.ui.Ui.lp
 import btc.overlay.ui.Ui.segmented
 import btc.overlay.ui.Ui.text
 
-/** Home screen of BTC Signal 5.7: start/stop the floating control center, pick the instrument, open the tools. */
+/** Home screen of BTC Signal 5.8: start/stop the floating control center, pick the instrument, open the tools. */
 class MainActivity : Activity() {
     private lateinit var prefs: Prefs
 
@@ -56,8 +56,8 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(dpi(52), dpi(52)))
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dpi(14), 0, 0, 0)
-            addView(text("BTC Signal 5.4", 24f, Theme.TEXT, Theme.BOLD))
-            addView(text("Scalping M1 · 50 especialistas · 3 salas · Oráculo", 13f, Theme.MUTED, Theme.REGULAR))
+            addView(text("FRC Trader", 24f, Theme.TEXT, Theme.BOLD))
+            addView(text("BTC Signal 5.8 · scalp M1 · swing · 3 salas · Oráculo", 13f, Theme.MUTED, Theme.REGULAR))
         })
     }
 

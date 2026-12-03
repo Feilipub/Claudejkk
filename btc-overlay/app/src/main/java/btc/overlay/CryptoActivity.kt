@@ -15,6 +15,7 @@ import btc.engine.Rooms
 import btc.engine.RoomStats
 import btc.engine.RoomsView
 import btc.overlay.ui.HudView
+import btc.overlay.ui.LadderView
 import btc.overlay.ui.Theme
 import btc.overlay.ui.Theme.dpi
 import btc.overlay.ui.Ui.button
@@ -35,7 +36,9 @@ import java.util.concurrent.Executors
 class CryptoActivity : Activity() {
     private class Pane(val card: LinearLayout, val hud: HudView, val story: TextView, val plan: TextView, val rooms: TextView)
     private val h = Handler(Looper.getMainLooper()); private val io = Executors.newFixedThreadPool(2); private val br = Locale("pt", "BR")
-    private var coin = 1; private var mode = 0; private var gen = 0
+    private var coin = 1; private var mode = 0; private var gen = 0; private var tf = 0
+    private val tfs = listOf("1h" to "H1", "4h" to "H4", "1d" to "D1"); private var swingViews: List<RoomsView?> = listOf(null, null, null)
+    private lateinit var align: TextView; private lateinit var ladder: LadderView; private lateinit var outlook: TextView
     private lateinit var coinBtn: TextView; private lateinit var scalp: Pane; private lateinit var swing: Pane
     private val pollScalp = object : Runnable { override fun run() { if (mode != 1) fetch(false); h.postDelayed(this, 2_000) } }
     private val pollSwing = object : Runnable { override fun run() { if (mode != 0) fetch(true); h.postDelayed(this, 20_000) } }
@@ -49,7 +52,13 @@ class CryptoActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        scalp = pane("SCALP M1 · leitura a cada 2 s", Theme.ACCENT); swing = pane("SWING TRADE H1 · entrada, stop e saída", Color.parseColor("#38BDF8"))
+        scalp = pane("SCALP M1 · leitura a cada 2 s", Theme.ACCENT); swing = pane("SWING TRADE · entrada, stop e saída", Color.parseColor("#38BDF8"))
+        align = text("", 13f, Theme.TEXT, Theme.BOLD).apply { setLineSpacing(dpi(3).toFloat(), 1f) }; ladder = LadderView(this); outlook = text("", 13.5f, Theme.TEXT, Theme.REGULAR).apply { setLineSpacing(dpi(4).toFloat(), 1f) }
+        swing.card.addView(text("TEMPO GRÁFICO DO PLANO", 11f, Color.parseColor("#38BDF8"), Theme.BOLD).apply { letterSpacing = 0.12f }, 1, lp(top = 8))
+        swing.card.addView(segmented(tfs.map { it.second }, 0) { tf = it; showSwing() }, 2, lp(top = 6))
+        swing.card.addView(align, 3, lp(top = 10))
+        swing.card.addView(text("PARA ONDE O PREÇO ESTÁ INDO", 11f, Color.parseColor("#38BDF8"), Theme.BOLD).apply { letterSpacing = 0.12f }, lp(top = 14))
+        swing.card.addView(outlook, lp(top = 6)); swing.card.addView(ladder, lp(top = 8))
         coinBtn = button("", Theme.ACCENT, Theme.ACCENT, false) {
             AlertDialog.Builder(this).setTitle("Criptomoeda").setItems(Crypto.coins.map { "${it.second} (${it.first})" }.toTypedArray()) { _, k -> coin = k; restart() }.show() }
         val col = LinearLayout(this).apply {
@@ -72,22 +81,41 @@ class CryptoActivity : Activity() {
         gen++; coinBtn.text = "Moeda: ${Crypto.coins[coin].second} (${Crypto.coins[coin].first}) ▾"
         scalp.card.visibility = if (mode != 1) View.VISIBLE else View.GONE; swing.card.visibility = if (mode != 0) View.VISIBLE else View.GONE
         for (p in listOf(scalp, swing)) { p.hud.set(0, 0, 0, "CARREGANDO", ""); p.story.text = ""; p.plan.text = ""; p.rooms.text = "" }
+        swingViews = listOf(null, null, null); align.text = ""; outlook.text = ""; ladder.set(Double.NaN, Double.NaN, Double.NaN, 0, emptyList(), emptyList())
         h.removeCallbacks(pollScalp); h.removeCallbacks(pollSwing); h.post(pollScalp); h.post(pollSwing)
     }
     private fun px(x: Double) = if (x.isNaN()) "–" else String.format(br, if (x >= 1000) "%,.1f" else if (x >= 1) "%,.3f" else "%,.5f", x)
 
+    private fun load(sym: String, interval: String): Pair<RoomsView?, Boolean> {
+        var body: String? = null
+        for (host in listOf("https://api.binance.com", "https://data-api.binance.vision")) {
+            body = runCatching { (URL("$host/api/v3/klines?symbol=$sym&interval=$interval&limit=200").openConnection() as HttpURLConnection).run {
+                connectTimeout = 4000; readTimeout = 4000; try { inputStream.bufferedReader().readText() } finally { disconnect() } } }.getOrNull()
+            if (body != null) break
+        }
+        return runCatching { Rooms.evaluate(Crypto.parseKlines(body ?: ""), System.currentTimeMillis(), emptyMap()) }.getOrNull() to (body == null)
+    }
+
     private fun fetch(sw: Boolean) {
         val g = gen; val sym = Crypto.coins[coin].first
         io.execute {
-            var body: String? = null
-            for (host in listOf("https://api.binance.com", "https://data-api.binance.vision")) {
-                body = runCatching { (URL("$host/api/v3/klines?symbol=$sym&interval=${if (sw) "1h" else "1m"}&limit=200").openConnection() as HttpURLConnection).run {
-                    connectTimeout = 4000; readTimeout = 4000; try { inputStream.bufferedReader().readText() } finally { disconnect() } } }.getOrNull()
-                if (body != null) break
-            }
-            val v = runCatching { Rooms.evaluate(Crypto.parseKlines(body ?: ""), System.currentTimeMillis(), emptyMap()) }.getOrNull()
-            h.post { if (g == gen) show(if (sw) swing else scalp, v, sw, body == null) }
+            if (!sw) { val (v, off) = load(sym, "1m"); h.post { if (g == gen) show(scalp, v, false, off) } }
+            else { val r = tfs.map { load(sym, it.first) }; h.post { if (g == gen) { swingViews = r.map { it.first }; offlineSwing = r.all { it.second }; showSwing() } } }
         }
+    }
+    private var offlineSwing = false
+
+    /** Swing pane for the chosen timeframe, plus how the three timeframes line up. */
+    private fun showSwing() {
+        val v = swingViews.getOrNull(tf); show(swing, v, true, offlineSwing)
+        val teams = swingViews.map { it?.team() }
+        val main = teams.getOrNull(tf)?.dir ?: 0; val same = teams.count { it != null && it.dir != 0 && it.dir == main }
+        align.text = tfs.indices.joinToString("   ") { k -> tfs[k].second + " " + (teams[k]?.let { if (it.dir > 0) "▲ COMPRA" else if (it.dir < 0) "▼ VENDA" else "· NEUTRO" } ?: "–") } +
+            (if (main == 0) "\nSem lado no ${tfs[tf].second}." else "\n$same de 3 tempos gráficos a favor" + (if (same == 3) " — alinhados" else if (same == 1) " — só o ${tfs[tf].second}: cuidado" else ""))
+        if (v == null) { outlook.text = ""; ladder.set(Double.NaN, Double.NaN, Double.NaN, 0, emptyList(), emptyList()); return }
+        val t = v.team(); val s = Crypto.swing(v, t)
+        outlook.text = Crypto.outlook(v, t, s, tfs[tf].second).joinToString("\n") { "• $it" }
+        ladder.set(v.price, s?.stop ?: Double.NaN, s?.target ?: Double.NaN, t.dir, v.levelsUp, v.levelsDown)
     }
 
     private fun show(p: Pane, v: RoomsView?, sw: Boolean, offline: Boolean) {
@@ -98,8 +126,8 @@ class CryptoActivity : Activity() {
         val s = Crypto.swing(v, t)
         p.plan.text = if (!sw) (if (t.dir == 0) "Sem lado: aguarde a equipe decidir."
                 else "ENTRADA: ${t.label} agora, perto de ${px(v.price)}\nALVO: ${px(v.price + t.dir * RoomStats.targetAtr * v.atr)} (${RoomStats.targetAtr} ATR)\nSTOP: ${px(v.price - t.dir * RoomStats.stopAtr * v.atr)} (${RoomStats.stopAtr} ATR)\nNível real mais próximo a favor: ${px(t.target)}\nSAÍDA: no alvo, no stop, em até 5 minutos ou quando a equipe virar.")
-            else if (s == null) "A equipe está sem lado no gráfico de 1 hora. Aguarde."
-            else "ENTRADA: ${if (s.dir > 0) "COMPRA" else "VENDA"} perto de ${px(s.entry)}\nSTOP: ${px(s.stop)} (2 ATR · risco de ${px(s.risk)} por unidade)\nSAÍDA NO ALVO: ${px(s.target)} (ganho de ${px(s.reward)} por unidade)\nSAIA ANTES se a equipe virar de lado no H1."
+            else if (s == null) "A equipe está sem lado neste tempo gráfico. Aguarde."
+            else "ENTRADA: ${if (s.dir > 0) "COMPRA" else "VENDA"} perto de ${px(s.entry)}\nSTOP: ${px(s.stop)} (2 ATR · risco de ${px(s.risk)} por unidade)\nSAÍDA NO ALVO: ${px(s.target)} (ganho de ${px(s.reward)} por unidade)\nSAIA ANTES se a equipe virar de lado neste tempo gráfico."
         p.rooms.text = v.rooms.joinToString("\n") { "Sala ${it.name}: ${it.label} · ${it.buy} compra, ${it.sell} venda" }
     }
 

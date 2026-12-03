@@ -74,7 +74,11 @@ data class TeamView(val buy: Int, val sell: Int, val dir: Int, val story: String
 data class RoomsView(val time: Long, val rooms: List<RoomView>, val dir: Int, val key: Int, val plan: RoomPlan?,
                      val price: Double = Double.NaN, val atr: Double = Double.NaN,
                      /** Nearest level above / below the price: a recent high or low (20, 60, 120 candles) or a round number, at least 0.3 ATR away. */
-                     val up: Double = Double.NaN, val down: Double = Double.NaN) {
+                     val up: Double = Double.NaN, val down: Double = Double.NaN,
+                     /** Up to four real levels on each side, nearest first. */
+                     val levelsUp: List<Double> = emptyList(), val levelsDown: List<Double> = emptyList(),
+                     /** Efficiency of the last 20 candles (0 = sideways, 1 = straight line) and their net change in percent. */
+                     val efficiency: Double = Double.NaN, val changePct: Double = Double.NaN) {
     /**
      * One side wins with a lead of [Team.MIN_LEAD] votes, so the team is rarely neutral. The line of text is a
      * description of real levels and votes, not a forecast: "buscando o alvo" names the nearest level on the team's side.
@@ -183,9 +187,10 @@ object Rooms {
         val dir = RoomCtx.sgn(rooms.sumOf { it.dir }.toDouble())
         val k = if (dir == 0) -1 else key(rooms.map { it.dir }, dir)
         val p = x.c[x.i]; val gap = 0.3 * x.atr; val step = Math.pow(10.0, Math.floor(Math.log10(p))) / 20
-        val up = listOf(x.hi(20), x.hi(60), x.hi(120), (Math.floor(p / step) + 1) * step, (Math.floor(p / step) + 2) * step).filter { it > p + gap }.minOrNull() ?: Double.NaN
-        val down = listOf(x.lo(20), x.lo(60), x.lo(120), (Math.ceil(p / step) - 1) * step, (Math.ceil(p / step) - 2) * step).filter { it < p - gap }.maxOrNull() ?: Double.NaN
-        return RoomsView(time, rooms, dir, k, plans[k], p, x.atr, up, down)
+        fun distinct(l: List<Double>): List<Double> { val o = ArrayList<Double>(); for (v in l) if (o.none { Math.abs(it - v) < gap }) o += v; return o.take(4) }
+        val ups = distinct(listOf(x.hi(20), x.hi(60), x.hi(120), (Math.floor(p / step) + 1) * step, (Math.floor(p / step) + 2) * step).filter { it > p + gap }.sorted())
+        val downs = distinct(listOf(x.lo(20), x.lo(60), x.lo(120), (Math.ceil(p / step) - 1) * step, (Math.ceil(p / step) - 2) * step).filter { it < p - gap }.sortedDescending())
+        return RoomsView(time, rooms, dir, k, plans[k], p, x.atr, ups.firstOrNull() ?: Double.NaN, downs.firstOrNull() ?: Double.NaN, ups, downs, x.er(20), x.ret(20) / x.c[x.i - 20] * 100)
     }
 }
 

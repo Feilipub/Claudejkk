@@ -10,6 +10,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
@@ -21,8 +22,10 @@ import java.util.Random
 /**
  * Cinematic opening shown at app start.
  *
- * Draws a short (~5 s) canvas-only sequence (grid, data particles, candlestick
- * chart, light sweep, logo, creator credit, fade out) and then opens
+ * FRC TRADER opening: an original 1980s Miami crime-noir sequence drawn on the
+ * canvas (striped sunset, palm silhouettes, blind-slat light, art-deco gold
+ * frame, gold candle skyline, monogram, title, creator credit, fade out). No
+ * film image, character or line is reproduced. It then opens
  * [MainActivity]. A tap anywhere skips it. The intro is shown only while the
  * boolean preference [PREF] in the `btc_overlay` preferences is `true`
  * (the default, so the first launch always shows it).
@@ -40,8 +43,8 @@ class IntroActivity : Activity() {
         const val PREF = "intro"
 
         private const val PREFS_FILE = "btc_overlay"
-        private const val DURATION_MS = 5200L
-        private const val BG = 0xFF05070B.toInt()
+        private const val DURATION_MS = 6400L
+        private const val BG = 0xFF050305.toInt()
     }
 
     private var launched = false
@@ -113,338 +116,85 @@ class IntroActivity : Activity() {
 
     /** Canvas-only view rendering the whole sequence from [progress] (0..1). */
     private class IntroView(context: Context) : View(context) {
-
         /** Timeline position, 0..1. */
         var progress = 0f
 
-        // Colours
-        private val cGrid = 0xFF0F1722.toInt()
-        private val cOrange = 0xFFF7931A.toInt()
-        private val cBlue = 0xFF38BDF8.toInt()
-        private val cUp = 0xFF22C55E.toInt()
-        private val cDown = 0xFFEF4444.toInt()
-        private val cWhite = 0xFFF8FAFC.toInt()
-        private val cMuted = 0xFF94A3B8.toInt()
+        private val gold = 0xFFD4AF37.toInt(); private val goldHi = 0xFFFFE9A3.toInt(); private val red = 0xFFB91C1C.toInt(); private val pink = 0xFFFF2E88.toInt(); private val white = 0xFFF8FAFC.toInt()
+        private val d = resources.displayMetrics.density
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG); private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+        private val serif = Typeface.create(Typeface.SERIF, Typeface.BOLD); private val sans = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+        private val path = Path(); private val rnd = Random(1983)
+        private val bars = FloatArray(34) { 0.18f + rnd.nextFloat() * 0.82f }; private val barUp = BooleanArray(34) { rnd.nextFloat() > 0.42f }
+        private var sun: Shader? = null
 
-        // Paints (all pre-allocated)
-        private val gridPaint = Paint().apply { color = cGrid; strokeWidth = 1f }
-        private val particlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            strokeCap = Paint.Cap.ROUND
-        }
-        private val candlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val sweepPaint = Paint()
-        private val linePaint = Paint()
-        private val fadePaint = Paint().apply { color = Color.BLACK }
-        private val bold = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        private val logoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = bold
-            letterSpacing = 0.18f
-        }
-        private val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = cMuted
-            typeface = Typeface.SANS_SERIF
-            letterSpacing = 0.3f
-            textAlign = Paint.Align.CENTER
-        }
-        private val credit1Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = cMuted
-            typeface = Typeface.SANS_SERIF
-            letterSpacing = 0.2f
-            textAlign = Paint.Align.CENTER
-        }
-        private val credit2Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = cWhite
-            typeface = bold
-            letterSpacing = 0.08f
-            textAlign = Paint.Align.CENTER
+        private fun ease(x: Float) = x.coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
+        /** 0 before [a], 1 after [b], eased in between. */
+        private fun seg(a: Float, b: Float) = ease((progress - a) / (b - a))
+        private fun alpha(c: Int, k: Float) = (c and 0xFFFFFF) or ((255 * k.coerceIn(0f, 1f)).toInt() shl 24)
+
+        override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+            sun = LinearGradient(0f, h * 0.16f, 0f, h * 0.52f, intArrayOf(0xFFFFC857.toInt(), pink, red), null, Shader.TileMode.CLAMP)
         }
 
-        // Particles: deterministic drifting data lines
-        private val particleCount = 64
-        private val pX = FloatArray(particleCount)
-        private val pY = FloatArray(particleCount)
-        private val pLen = FloatArray(particleCount)
-        private val pSpeed = FloatArray(particleCount)
-        private val pAlpha = FloatArray(particleCount)
-        private val pBlue = BooleanArray(particleCount)
-
-        // Candles: fixed series normalised to 0..1 (0 = lowest price)
-        private val candleCount = 26
-        private val cOpen = FloatArray(candleCount)
-        private val cClose = FloatArray(candleCount)
-        private val cHigh = FloatArray(candleCount)
-        private val cLow = FloatArray(candleCount)
-
-        // Layout, computed in onSizeChanged
-        private var density = 1f
-        private var logoW1 = 0f
-        private var logoW = 0f
-        private var logoY = 0f
-        private var subY = 0f
-        private var lineY = 0f
-        private var lineHalf = 0f
-        private var credit1Y = 0f
-        private var credit2Y = 0f
-        private var chartL = 0f
-        private var chartR = 0f
-        private var chartT = 0f
-        private var chartB = 0f
-        private var bandW = 0f
-
-        private val logoA = "BTC "
-        private val logoB = "SIGNAL"
-        private val subText = "5.7 · COCKPIT"
-
-        init {
-            density = resources.displayMetrics.density
-
-            val rp = Random(20090103L)
-            for (i in 0 until particleCount) {
-                pX[i] = rp.nextFloat()
-                pY[i] = rp.nextFloat()
-                pLen[i] = 0.015f + rp.nextFloat() * 0.07f
-                pSpeed[i] = 0.25f + rp.nextFloat() * 0.9f
-                pAlpha[i] = 0.06f + rp.nextFloat() * 0.20f
-                pBlue[i] = rp.nextInt(3) == 0
-            }
-
-            // Random walk with a mild upward drift.
-            val rc = Random(21000000L)
-            var price = 100f
-            var min = Float.MAX_VALUE
-            var max = -Float.MAX_VALUE
-            for (i in 0 until candleCount) {
-                val o = price
-                val c = o + (rc.nextFloat() - 0.40f) * 5.2f
-                val hi = maxOf(o, c) + rc.nextFloat() * 1.8f
-                val lo = minOf(o, c) - rc.nextFloat() * 1.8f
-                cOpen[i] = o; cClose[i] = c; cHigh[i] = hi; cLow[i] = lo
-                if (lo < min) min = lo
-                if (hi > max) max = hi
-                price = c
-            }
-            val range = if (max - min > 0f) max - min else 1f
-            for (i in 0 until candleCount) {
-                cOpen[i] = (cOpen[i] - min) / range
-                cClose[i] = (cClose[i] - min) / range
-                cHigh[i] = (cHigh[i] - min) / range
-                cLow[i] = (cLow[i] - min) / range
-            }
+        private fun palm(c: Canvas, x: Float, base: Float, height: Float, lean: Float, k: Float) {
+            line.color = alpha(Color.BLACK, k); line.strokeWidth = height * 0.045f
+            val tx = x + lean; val ty = base - height
+            path.rewind(); path.moveTo(x, base); path.quadTo(x + lean * 0.2f, base - height * 0.55f, tx, ty); c.drawPath(path, line)
+            line.strokeWidth = height * 0.03f
+            for (i in 0 until 7) { val an = Math.toRadians(200.0 + i * 23.0); val len = height * (0.42f + 0.08f * (i % 3))
+                val ex = tx + (Math.cos(an) * len).toFloat(); val ey = ty + (Math.sin(an) * len * 0.55f).toFloat() + len * 0.22f
+                path.rewind(); path.moveTo(tx, ty); path.quadTo((tx + ex) / 2, ty - len * 0.28f, ex, ey); c.drawPath(path, line) }
         }
 
-        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-            super.onSizeChanged(w, h, oldw, oldh)
-            if (w <= 0 || h <= 0) return
-            val wf = w.toFloat()
-            val hf = h.toFloat()
-            val base = minOf(wf, hf)
-
-            // Logo: shrink until it fits in 80% of the width.
-            var s = base * 0.088f
-            logoPaint.textSize = s
-            while (s > 8f && logoPaint.measureText(logoA) + logoPaint.measureText(logoB) > wf * 0.80f) {
-                s *= 0.95f
-                logoPaint.textSize = s
-            }
-            logoW1 = logoPaint.measureText(logoA)
-            logoW = logoW1 + logoPaint.measureText(logoB)
-            val logoSize = s
-
-            subPaint.textSize = base * 0.030f
-
-            // Credit line 2 never exceeds 86% of the width.
-            s = base * 0.058f
-            credit2Paint.textSize = s
-            while (s > 6f && credit2Paint.measureText(CREDIT_2) > wf * 0.86f) {
-                s *= 0.95f
-                credit2Paint.textSize = s
-            }
-            val c2Size = s
-
-            s = base * 0.027f
-            credit1Paint.textSize = s
-            while (s > 5f && credit1Paint.measureText(CREDIT_1) > wf * 0.86f) {
-                s *= 0.95f
-                credit1Paint.textSize = s
-            }
-
-            logoY = hf * 0.30f
-            subY = logoY + logoSize * 0.75f
-            lineY = subY + subPaint.textSize * 1.5f
-            credit1Y = lineY + c2Size * 1.7f
-            credit2Y = credit1Y + c2Size * 1.4f
-            lineHalf = wf * 0.30f
-
-            chartL = wf * 0.08f
-            chartR = wf * 0.92f
-            chartT = hf * 0.58f
-            chartB = hf * 0.84f
-
-            bandW = wf * 0.30f
-            sweepPaint.shader = LinearGradient(
-                0f, 0f, bandW, 0f,
-                intArrayOf(0x0038BDF8, 0x4038BDF8, 0x0038BDF8),
-                floatArrayOf(0f, 0.5f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            linePaint.shader = LinearGradient(
-                -lineHalf, 0f, lineHalf, 0f,
-                intArrayOf(0x00F7931A, 0xFFF7931A.toInt(), 0x00F7931A),
-                floatArrayOf(0f, 0.5f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            particlePaint.strokeWidth = maxOf(1f, density * 1.1f)
-        }
-
-        /** Smoothstep-eased progress of [t] inside the window [a]..[b]. */
-        private fun phase(t: Float, a: Float, b: Float): Float {
-            val x = (t - a) / (b - a)
-            if (x <= 0f) return 0f
-            if (x >= 1f) return 1f
-            return x * x * (3f - 2f * x)
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            val w = width.toFloat()
-            val h = height.toFloat()
-            if (w <= 0f || h <= 0f) return
-            val t = progress
-
-            canvas.drawColor(BG)
-
-            // 1. Grid
-            val gridA = phase(t, 0f, 0.12f)
-            if (gridA > 0f) {
-                gridPaint.alpha = (gridA * 255f).toInt()
-                val step = w / 12f
-                var x = step
-                while (x < w) {
-                    canvas.drawLine(x, 0f, x, h, gridPaint)
-                    x += step
-                }
-                var y = step
-                while (y < h) {
-                    canvas.drawLine(0f, y, w, y, gridPaint)
-                    y += step
-                }
-            }
-
-            // 2. Drifting data lines
-            val partA = phase(t, 0.05f, 0.14f) * (1f - phase(t, 0.48f, 0.60f))
-            if (partA > 0f) {
-                for (i in 0 until particleCount) {
-                    val len = pLen[i] * w
-                    var fx = pX[i] + pSpeed[i] * t
-                    fx -= fx.toInt()
-                    val x = fx * (w + len) - len
-                    val y = pY[i] * h
-                    particlePaint.color = if (pBlue[i]) cBlue else cOrange
-                    particlePaint.alpha = (pAlpha[i] * partA * 255f).toInt()
-                    canvas.drawLine(x, y, x + len, y, particlePaint)
-                }
-            }
-
-            // 3. Candlestick chart (dims once the logo takes over)
-            val chartP = (t - 0.15f) / 0.40f
-            if (chartP > 0f) {
-                val dim = 1f - 0.55f * phase(t, 0.55f, 0.75f)
-                val slot = (chartR - chartL) / candleCount
-                val bodyHalf = slot * 0.31f
-                val ch = chartB - chartT
-                val wickW = maxOf(1f, density * 0.9f)
-                val minBody = maxOf(1f, density * 0.75f)
-                val head = (if (chartP > 1f) 1f else chartP) * (candleCount + 4f)
-                for (i in 0 until candleCount) {
-                    var g = (head - i) / 4f
-                    if (g <= 0f) break
-                    if (g > 1f) g = 1f
-                    g = g * g * (3f - 2f * g)
-                    val o = cOpen[i]
-                    val c = o + (cClose[i] - o) * g
-                    val hi = o + (cHigh[i] - o) * g
-                    val lo = o + (cLow[i] - o) * g
-                    val cx = chartL + slot * (i + 0.5f)
-                    candlePaint.color = if (cClose[i] >= o) cUp else cDown
-                    candlePaint.alpha = (g * dim * 235f).toInt()
-                    canvas.drawRect(
-                        cx - wickW * 0.5f, chartB - hi * ch,
-                        cx + wickW * 0.5f, chartB - lo * ch, candlePaint
-                    )
-                    var top = chartB - maxOf(o, c) * ch
-                    var bot = chartB - minOf(o, c) * ch
-                    if (bot - top < minBody) {
-                        val mid = (top + bot) * 0.5f
-                        top = mid - minBody * 0.5f
-                        bot = mid + minBody * 0.5f
-                    }
-                    canvas.drawRect(cx - bodyHalf, top, cx + bodyHalf, bot, candlePaint)
-                }
-            }
-
-            // 4. Light sweep across the chart
-            val sweepRaw = (t - 0.45f) / 0.25f
-            if (sweepRaw > 0f && sweepRaw < 1f) {
-                val sp = phase(t, 0.45f, 0.70f)
-                val pad = (chartB - chartT) * 0.12f
-                canvas.save()
-                canvas.translate(-bandW + (w + bandW) * sp, 0f)
-                canvas.drawRect(0f, chartT - pad, bandW, chartB + pad, sweepPaint)
-                canvas.restore()
-            }
-
-            // 4b. Thin glowing line under the logo
-            val lineP = phase(t, 0.47f, 0.70f)
-            if (lineP > 0f) {
-                val th = maxOf(1f, density * 0.75f)
-                canvas.save()
-                canvas.translate(w * 0.5f, lineY)
-                canvas.scale(lineP, 1f)
-                linePaint.alpha = (lineP * 48f).toInt()
-                canvas.drawRect(-lineHalf, -th * 3f, lineHalf, th * 3f, linePaint)
-                linePaint.alpha = (lineP * 230f).toInt()
-                canvas.drawRect(-lineHalf, -th * 0.5f, lineHalf, th * 0.5f, linePaint)
-                canvas.restore()
-            }
-
-            // 5. Logo
-            val logoP = phase(t, 0.50f, 0.80f)
-            if (logoP > 0f) {
-                val a = (logoP * 255f).toInt()
-                val sc = 0.94f + 0.06f * logoP
-                val x0 = (w - logoW) * 0.5f
-                canvas.save()
-                canvas.scale(sc, sc, w * 0.5f, logoY)
-                logoPaint.color = cWhite
-                logoPaint.alpha = a
-                canvas.drawText(logoA, x0, logoY, logoPaint)
-                logoPaint.color = cOrange
-                logoPaint.alpha = a
-                canvas.drawText(logoB, x0 + logoW1, logoY, logoPaint)
-                subPaint.alpha = (phase(t, 0.58f, 0.80f) * 255f).toInt()
-                canvas.drawText(subText, w * 0.5f, subY, subPaint)
-                canvas.restore()
-            }
-
-            // 6. Creator credit
-            val c1 = phase(t, 0.68f, 0.84f)
-            if (c1 > 0f) {
-                credit1Paint.alpha = (c1 * 255f).toInt()
-                canvas.drawText(CREDIT_1, w * 0.5f, credit1Y, credit1Paint)
-            }
-            val c2 = phase(t, 0.72f, 0.92f)
-            if (c2 > 0f) {
-                val glow = ((c2 * 150f).toInt() shl 24) or 0x00F7931A
-                credit2Paint.setShadowLayer(density * 7f, 0f, 0f, glow)
-                credit2Paint.alpha = (c2 * 255f).toInt()
-                canvas.drawText(CREDIT_2, w * 0.5f, credit2Y + (1f - c2) * density * 6f, credit2Paint)
-            }
-
-            // 7. Fade to black
-            val out = phase(t, 0.92f, 1f)
-            if (out > 0f) {
-                fadePaint.alpha = (out * 255f).toInt()
-                canvas.drawRect(0f, 0f, w, h, fadePaint)
-            }
+        override fun onDraw(c: Canvas) {
+            val w = width.toFloat(); val h = height.toFloat(); val cx = w / 2
+            c.drawColor(BG)
+            // 1. striped sunset rising behind the horizon
+            val rise = seg(0.02f, 0.34f); val horizon = h * 0.52f; val r = w * 0.36f; val sy = horizon + r * 0.9f - rise * r * 1.25f
+            fill.shader = sun; fill.alpha = (255 * rise).toInt()
+            c.save(); c.clipRect(0f, 0f, w, horizon); c.drawCircle(cx, sy, r, fill); c.restore(); fill.shader = null; fill.alpha = 255
+            fill.color = BG; for (i in 0 until 7) { val y = sy + r * (0.05f + i * 0.14f); val th = d * (2f + i * 1.6f); if (y < horizon) c.drawRect(cx - r, y, cx + r, minOf(y + th, horizon), fill) }
+            // glow on the water line
+            line.color = alpha(pink, rise * 0.9f); line.strokeWidth = d * 1.5f; c.drawLine(w * 0.06f, horizon, w * 0.94f, horizon, line)
+            // 2. palms in silhouette
+            val pk = seg(0.10f, 0.36f)
+            palm(c, w * 0.13f, horizon + d * 2, h * 0.30f, w * 0.07f, pk); palm(c, w * 0.26f, horizon + d * 2, h * 0.20f, -w * 0.03f, pk)
+            palm(c, w * 0.88f, horizon + d * 2, h * 0.33f, -w * 0.08f, pk); palm(c, w * 0.74f, horizon + d * 2, h * 0.18f, w * 0.03f, pk)
+            // 3. gold candle skyline growing under the horizon, mirrored like a reflection
+            val grow = seg(0.22f, 0.56f); val bw = w * 0.88f / bars.size
+            for (i in bars.indices) { val k = ease(grow * 1.6f - i.toFloat() / bars.size * 0.6f); if (k <= 0f) continue
+                val bh = h * 0.13f * bars[i] * k; val x = w * 0.06f + i * bw
+                fill.color = alpha(if (barUp[i]) gold else red, 0.85f); c.drawRect(x + bw * 0.2f, horizon + d * 6, x + bw * 0.8f, horizon + d * 6 + bh, fill) }
+            // 4. blind-slat light crossing the scene
+            val sweep = seg(0.30f, 0.62f)
+            if (sweep > 0f && sweep < 1f) { fill.color = alpha(goldHi, 0.10f); c.save(); c.rotate(-14f, cx, h / 2)
+                val x0 = -w + sweep * w * 2.4f; for (i in 0 until 6) c.drawRect(x0 + i * d * 26, -h * 0.2f, x0 + i * d * 26 + d * 12, h * 1.2f, fill); c.restore() }
+            // 5. art-deco double frame drawing itself, with stepped corners
+            val fr = seg(0.36f, 0.66f); val m = d * 18
+            if (fr > 0f) { line.color = alpha(gold, 0.95f)
+                for ((k, inset) in floatArrayOf(m, m + d * 6).withIndex()) { line.strokeWidth = d * (if (k == 0) 2f else 0.8f); val per = 2 * (w - 2 * inset) + 2 * (h - 2 * inset); var left = per * fr
+                    val pts = floatArrayOf(inset, inset, w - inset, inset, w - inset, h - inset, inset, h - inset, inset, inset)
+                    for (s in 0 until 4) { val x1 = pts[s * 2]; val y1 = pts[s * 2 + 1]; val x2 = pts[s * 2 + 2]; val y2 = pts[s * 2 + 3]
+                        val len = Math.abs(x2 - x1) + Math.abs(y2 - y1); val f = (left / len).coerceIn(0f, 1f); if (f > 0f) c.drawLine(x1, y1, x1 + (x2 - x1) * f, y1 + (y2 - y1) * f, line); left -= len } }
+                if (fr > 0.9f) for (sx in intArrayOf(-1, 1)) for (sy2 in intArrayOf(-1, 1)) { val px = if (sx < 0) m else w - m; val py = if (sy2 < 0) m else h - m
+                    for (j in 1..3) c.drawLine(px - sx * d * 0f, py - sy2 * -d * 5f * j, px - sx * -d * (22f - 6f * j), py - sy2 * -d * 5f * j, line) } }
+            // 6. monogram, title, rule and tag line
+            val mono = seg(0.44f, 0.62f); val title = seg(0.56f, 0.76f); val tag = seg(0.70f, 0.84f); val ty = h * 0.66f
+            txt.typeface = serif; txt.letterSpacing = 0.10f; txt.textSize = w * 0.30f * (1.25f - 0.25f * mono)
+            txt.shader = LinearGradient(0f, ty - w * 0.26f, 0f, ty, goldHi, gold, Shader.TileMode.CLAMP); txt.alpha = (255 * mono).toInt()
+            c.drawText("FRC", cx, ty, txt); txt.shader = null
+            val word = "T R A D E R"; val shown = word.substring(0, (word.length * title).toInt().coerceIn(0, word.length))
+            txt.typeface = sans; txt.letterSpacing = 0.12f; txt.textSize = w * 0.062f; txt.color = alpha(white, 1f); c.drawText(shown, cx, ty + w * 0.105f, txt)
+            line.color = alpha(red, title); line.strokeWidth = d * 2.5f; val half = w * 0.27f * title; c.drawLine(cx - half, ty + w * 0.135f, cx + half, ty + w * 0.135f, line)
+            txt.typeface = serif; txt.letterSpacing = 0.30f; txt.textSize = w * 0.034f; txt.color = alpha(goldHi, tag); c.drawText("O MERCADO É SEU", cx, ty + w * 0.20f, txt)
+            txt.typeface = sans; txt.letterSpacing = 0.22f; txt.textSize = w * 0.024f; txt.color = alpha(0xFF94A3B8.toInt(), tag); c.drawText("BTC SIGNAL 5.8 · SCALP M1 · SWING", cx, ty + w * 0.25f, txt)
+            // 7. creator credit
+            val cr = seg(0.78f, 0.90f)
+            txt.letterSpacing = 0.2f; txt.textSize = w * 0.022f; txt.color = alpha(0xFF94A3B8.toInt(), cr); c.drawText(CREDIT_1, cx, h - m - d * 44, txt)
+            txt.letterSpacing = 0.08f; txt.textSize = w * 0.034f; txt.color = alpha(white, cr); c.drawText(CREDIT_2, cx, h - m - d * 24, txt)
+            // 8. fade to black
+            val out = seg(0.93f, 1f); if (out > 0f) { fill.color = alpha(Color.BLACK, out); c.drawRect(0f, 0f, w, h, fill) }
         }
     }
 }
