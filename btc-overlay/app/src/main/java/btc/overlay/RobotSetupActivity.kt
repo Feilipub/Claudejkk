@@ -179,7 +179,7 @@ class RobotSetupActivity : Activity() {
         if (bad.isNotEmpty()) { say("Valor inválido em: " + bad.joinToString()); return }
         s.limits = l; applyNow()
         val warn = if (l.maxSpread < s.instrument.defaultCost) " Atenção: o spread máximo (${l.maxSpread}) é menor que o spread normal de ${s.instrument.symbol} (${s.instrument.defaultCost}); assim o robô nunca entra." else ""
-        say("Limites salvos. O robô volta pausado: toque em INICIAR.$warn")
+        say("Limites salvos. O robô volta pausado: toque em INICIAR na faixa do robô, no painel (ela só aparece com \"Execução assistida\" ligada nas Configurações).$warn")
     }
 
     // ---- venue ----

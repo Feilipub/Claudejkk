@@ -89,16 +89,20 @@ class OracleMind(private val cost: Double, private val unit: String, /** The lab
         val sum = voices.sumOf { it.dir }; val dir = if (sum >= 2) 1 else if (sum <= -2) -1 else 0
         val op = v.op; val ref = op?.dir ?: dir
         val favor = voices.filter { ref != 0 && it.dir == ref }.map { it.name }; val against = voices.filter { ref != 0 && it.dir == -ref }.map { it.name }
-        val agree = if (ref == 0) maxOf(voices.count { it.dir > 0 }, voices.count { it.dir < 0 }) else favor.size; val whole = ref != 0 && favor.size == voices.size
+        val agree = if (ref == 0) maxOf(voices.count { it.dir > 0 }, voices.count { it.dir < 0 }) else favor.size
+        // the rooms' voice is their open operation; when their reading has already left that side, nobody is told "one voice"
+        val roomStale = roomOp != null && rooms != null && rooms.dir != roomOp.dir; val staleNote = if (roomStale) " Salas: operação aberta, mas a leitura delas já mudou." else ""
+        val whole = ref != 0 && favor.size == voices.size && !roomStale
         val contra = if (against.isEmpty()) "" else "; contra: ${against.joinToString(", ")}"
         val look = op?.dir ?: if (v.forming != 0) v.forming else dir
         val verdict = when {
             c == null -> "Sem dados: não tenho opinião agora."
-            op != null -> "Na ${side(op.dir).uppercase()}: ${favor.size} de ${voices.size} a favor$contra."
+            op != null -> "Na ${side(op.dir).uppercase()}: ${favor.size} de ${voices.size} a favor$contra.$staleNote"
             dir == 0 && voices.any { it.dir > 0 } && voices.any { it.dir < 0 } -> "Dividido: " + voices.filter { it.dir != 0 }.joinToString(", ") { "${it.name} em ${side(it.dir)}" } + "."
+            dir == 0 && voices.any { it.dir != 0 } -> "Só " + voices.filter { it.dir != 0 }.joinToString(", ") { it.name } + " em ${side(voices.first { it.dir != 0 }.dir).uppercase()}; o resto neutro. Sem maioria."
             dir == 0 -> "Sem lado: ninguém aqui dentro tem convicção."
             whole -> "Uma só voz: ${side(dir).uppercase()} (${voices.size} de ${voices.size})."
-            else -> "${side(dir).uppercase()}: ${favor.joinToString(", ")} (${favor.size} de ${voices.size})" + (if (against.isEmpty()) "; o resto neutro." else "$contra.")
+            else -> "${side(dir).uppercase()}: ${favor.joinToString(", ")} (${favor.size} de ${voices.size})" + (if (against.isEmpty()) (if (favor.size == voices.size) "." else "; o resto neutro.") else "$contra.") + staleNote
         }
         // ---- own observations ----
         val wis = ArrayList<String>(5); val br = java.util.Locale("pt", "BR")

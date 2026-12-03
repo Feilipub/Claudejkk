@@ -228,7 +228,7 @@ class OverlayService : Service() {
         if (destroyed) return
         log.event("ROOMS_" + a.kind.name, a.time, (a.text + " | " + a.why).replace(',', ' '))
         if (!prefs.alertBtc || !prefs.roomsVisible) return          // hiding the rooms strip also silences it
-        lastAlert = "Salas: " + a.text; lastAlertAt = a.time
+        lastAlert = "Salas BTC: " + (if (a.kind == RoomAlertKind.FECHE) "FECHE A " + (if (a.dir > 0) "COMPRA" else "VENDA") + " · " + a.why else a.text); lastAlertAt = a.time          // every exit names its source and its side
         if (a.kind == RoomAlertKind.FECHE) { runCatching { tts?.stop() }; alert(4, EXIT) } else alert(2, if (a.dir > 0) BUY else SELL, a.dir)          // the side is felt; the minutes are in the text
         renderSoon()
     }
@@ -238,7 +238,7 @@ class OverlayService : Service() {
         val stale = feed?.isStale() == true
         runCatching { runner?.onBtcCandles(candles, closed, stale) }
         val src = feed?.sources()
-        val problems = listOfNotNull("livro de ofertas".takeIf { src?.book == false }, "futuros".takeIf { src?.futures == false }, "open interest".takeIf { src?.openInterest == false })
+        val problems = listOfNotNull("livro de ofertas".takeIf { src?.book == false }, "futuros".takeIf { src?.futures == false }, "contratos em aberto".takeIf { src?.openInterest == false })
         val f = if (stale || candles.size < ScalpDesk.MIN_CANDLES) null else btcDesk.features(candles)
         if (f != null) { val u = engine.updateDetailed(candles, closed, false, now, f); LiveState.out = u.display; LiveState.sources = src; LiveState.updatedAt = now }
         val q = RobotHub.screen?.takeIf { now - RobotHub.screenAt < 3000 && it.confident && it.instrument == Instrument.BTCUSDT }?.quote
@@ -263,7 +263,7 @@ class OverlayService : Service() {
         val cs = goldCandles.candles().takeLast(run + 1)
         val stale = now - goldQuoteAt > engine.config.staleMs
         var up = goldDesk.update(cs, false, q?.spread ?: Double.NaN, stale && cs.size >= ScalpDesk.MIN_CANDLES, listOf("volume (a corretora não mostra)", "livro de ofertas", "futuros"), nowMs = now); goldRecent = cs.takeLast(30)
-        if (!reading) up = ScalpDesk.Update(up.signal.copy(blocked = "XAUUSD usa o preço da sua corretora: ligue a leitura da tela do MetaTrader em Configurações › Execução e leitura de tela"), null, emptyList(), false, null, null)
+        if (!reading) up = ScalpDesk.Update(up.signal.copy(blocked = "XAUUSD usa o preço da sua corretora: ligue a leitura da tela do MetaTrader na tela inicial, em Execução assistida e leitura de tela"), null, emptyList(), false, null, null)
         else if (q == null && cs.size < ScalpDesk.MIN_CANDLES) up = ScalpDesk.Update(up.signal.copy(blocked = "Abra o XAUUSD no MetaTrader para o aplicativo ler o preço · " + up.signal.blocked), null, emptyList(), false, null, null)
         roomViews["XAUUSD"] = if (stale) null else runCatching { Rooms.evaluate(cs, now, emptyMap()) }.getOrNull()      // no calibration for gold: reading only, no instruction
         val newBar = cs.size != goldBars; goldBars = cs.size
@@ -365,7 +365,7 @@ class OverlayService : Service() {
 
     private fun deliver(a: Alert) {
         if (destroyed) return
-        lastAlert = a.text; lastAlertAt = System.currentTimeMillis(); log.event("ALERT_" + a.type.name, a.time, a.text.replace(',', ' '))
+        lastAlert = "Painel: " + a.text; lastAlertAt = System.currentTimeMillis(); log.event("ALERT_" + a.type.name, a.time, a.text.replace(',', ' '))
         val kind = when (a.type) { AlertType.COMPRA, AlertType.VENDA -> 0; AlertType.SAIDA, AlertType.REVERSAO, AlertType.PERDEU_FORCA, AlertType.INVALIDADO -> 1
             AlertType.CONEXAO_PERDIDA, AlertType.DADOS_ATRASADOS, AlertType.SPREAD_ELEVADO, AlertType.RISCO_EXCESSIVO -> 2; else -> 3 }
         when { a.type == AlertType.SAIDA -> { runCatching { tts?.stop() }; alert(4, EXIT) }; kind == 1 -> alert(3, WARN); kind == 0 -> alert(2, if (a.type == AlertType.VENDA) SELL else BUY, if (a.type == AlertType.VENDA) -1 else 1)
@@ -383,7 +383,7 @@ class OverlayService : Service() {
         log.event("ORACLE_" + (if (m.command == OracleCommand.NENHUM) m.state.name else m.command.name), m.time,
             m.text.replace(',', ' ') + " | evento=${m.eventMs} recebido=${m.receivedMs} calculado=${m.computedMs} exibido=${m.emittedMs} total_ms=${m.totalLatency}")
         if (m.command != OracleCommand.NENHUM && audible) {
-            lastAlert = m.text; lastAlertAt = m.emittedMs
+            lastAlert = "Oráculo: " + m.text; lastAlertAt = m.emittedMs
             val blocked = m.state == OracleState.BLOQUEADA && m.emittedMs - blockBuzzAt < 60_000          // the reason of a blocked entry changes often: one buzz a minute
             when { m.command == OracleCommand.SAIA -> alert(4, if (m.state == OracleState.ALVO) EXIT_TARGET else EXIT); m.command == OracleCommand.COMPRA -> alert(2, BUY, 1); m.command == OracleCommand.VENDA -> alert(2, SELL, -1)
                 !blocked -> { if (m.state == OracleState.BLOQUEADA) blockBuzzAt = m.emittedMs; alert(1, WARN) } }

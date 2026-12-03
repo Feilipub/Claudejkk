@@ -47,6 +47,8 @@ class Prefs(ctx: Context) {
     init { if (!p.getBoolean("noir60", false)) p.edit().putBoolean("noir60", true).putString("theme", PanelTheme.MIAMI.name).apply() }
     private fun b(k: String, d: Boolean) = p.getBoolean(k, d)
     private fun i(k: String, d: Int) = p.getInt(k, d)
+    // first-run positions in dp, stacked without overlap: rooms strip on top, panel under it, Oráculo under the panel, icon on the right edge
+    private val dm = ctx.resources.displayMetrics; private fun dpx(d: Int) = (d * dm.density).toInt()
     private fun set(k: String, v: Any) { val e = p.edit(); when (v) { is Boolean -> e.putBoolean(k, v); is Int -> e.putInt(k, v); is String -> e.putString(k, v); is Long -> e.putLong(k, v) }; e.apply() }
     private inline fun <reified T : Enum<T>> en(k: String, d: T) = runCatching { enumValueOf<T>(p.getString(k, d.name)!!) }.getOrDefault(d)
 
@@ -78,8 +80,8 @@ class Prefs(ctx: Context) {
     var mode: PanelMode get() = en("mode", PanelMode.DETALHADO); set(v) = set("mode", v.name)
     var theme: PanelTheme get() = en("theme", PanelTheme.MIAMI); set(v) = set("theme", v.name)
     var colors: SignalColors get() = en("colors", SignalColors.CLASSICO); set(v) = set("colors", v.name)
-    var panelX: Int get() = i("px", 24); set(v) = set("px", v)
-    var panelY: Int get() = i("py", 360); set(v) = set("py", v)
+    var panelX: Int get() = i("px", dpx(8)); set(v) = set("px", v)
+    var panelY: Int get() = i("py", dpx(180)); set(v) = set("py", v)
     /** Size in dp of the main window (free resize). */
     var panelWidth: Int get() = i("pw", PANEL_W); set(v) = set("pw", v)
     var panelHeight: Int get() = i("ph", PANEL_H); set(v) = set("ph", v)
@@ -108,8 +110,8 @@ class Prefs(ctx: Context) {
 
     // ---- specialists icon and window ----
     var iconVisible: Boolean get() = b("ivis", true); set(v) = set("ivis", v)
-    var iconX: Int get() = i("ix", 24); set(v) = set("ix", v)
-    var iconY: Int get() = i("iy", 200); set(v) = set("iy", v)
+    var iconX: Int get() = i("ix", (dm.widthPixels - dpx(64)).coerceAtLeast(0)); set(v) = set("ix", v)
+    var iconY: Int get() = i("iy", dpx(70)); set(v) = set("iy", v)
     /** Diameter in dp, 36..80. */
     var iconSize: Int get() = i("isz", 52); set(v) = set("isz", v)
     var iconAlpha: Int get() = i("ia", 92); set(v) = set("ia", v)
@@ -132,10 +134,10 @@ class Prefs(ctx: Context) {
     var killNotified: Boolean get() = run.getBoolean("knot", false); set(v) { run.edit().putBoolean("knot", v).apply() }
     var alive: Long get() = run.getLong("alive", 0L); set(v) { run.edit().putLong("alive", v).apply() }
     var roomsMin: Boolean get() = b("rmin", true); set(v) = set("rmin", v)
-    var roomsX: Int get() = i("rx", 24); set(v) = set("rx", v)
-    var roomsY: Int get() = i("ry", 250); set(v) = set("ry", v)
-    var oracleX: Int get() = i("ox", 24); set(v) = set("ox", v)
-    var oracleY: Int get() = i("oy", 1100); set(v) = set("oy", v)
+    var roomsX: Int get() = i("rx", dpx(8)); set(v) = set("rx", v)
+    var roomsY: Int get() = i("ry", dpx(70)); set(v) = set("ry", v)
+    var oracleX: Int get() = i("ox", dpx(8)); set(v) = set("ox", v)
+    var oracleY: Int get() = i("oy", dpx(438)); set(v) = set("oy", v)
     var oracleWidth: Int get() = i("ow", ORACLE_W); set(v) = set("ow", v)
     var oracleHeight: Int get() = i("oh", ORACLE_H); set(v) = set("oh", v)
     var oracleMin: Boolean get() = b("omin", false); set(v) = set("omin", v)

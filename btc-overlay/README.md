@@ -1,6 +1,27 @@
-# FRC Trader · BTC Signal 6.4 — central de scalping M1 com painéis flutuantes, 50 especialistas, 3 salas de operação e Oráculo de uma só voz
+# FRC Trader · BTC Signal 6.5 — central de scalping M1 com painéis flutuantes, 50 especialistas, 3 salas de operação e Oráculo de uma só voz
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
+
+## 6.5.0 — Ciclo 5: uma só voz de verdade e primeiro minuto
+
+Dois auditores (agentes de revisão que leram o código; nada foi rodado em aparelho) revisaram a 6.4.
+
+**Uma só voz**
+- Toda saída diz de quem é e de que lado: "Salas BTC: FECHE A VENDA · motivo", "Oráculo: …", "Painel: …". A faixa das salas mostra "FECHE A COMPRA/VENDA".
+- A faixa do Oráculo só é comando enquanto é recente: depois de 10 s vira "NA COMPRA · estado" (antes ficava "ENTRE NO SCALP" a operação inteira) e "SAÍDA há N s" (antes "SAIA DO SCALP" por 90 s).
+- O Oráculo não diz mais "uma só voz" nem "estou inteiro" quando as salas estão numa operação cuja leitura já mudou; e diz "Só Salas em COMPRA; o resto neutro" em vez de "ninguém tem convicção".
+- Na saída, a manchete do Oráculo é o comando, não o placar. Com as salas operando contra, a linha curta começa com "SALAS CONTRA".
+- Salas: "SALAS SEM ENTRADA · leitura: COMPRA (já usada)" no lugar de "VOCÊ ESTÁ FORA"; "SEM LADO" no lugar de "AGUARDE". Painel: "CARREGANDO" e "SEM LEITURA" no lugar de "AGUARDAR" quando não há dados.
+
+**Primeiro minuto**
+- As instruções de permissão e a notificação de parada usam o nome que aparece no telefone (BTC Signal).
+- Ao iniciar: "Central ligada. Abra o MetaTrader: o painel fica por cima."
+- Posições iniciais das janelas em dp, empilhadas sem se cobrir (faixa das salas, painel, Oráculo; ícone à direita). Vale para quem nunca arrastou as janelas.
+- Criptomoedas abre no Bitcoin. Textos em português ("Simulação", "contratos em aberto") e caminhos de menu corrigidos.
+
+**Não feito:** pedir a permissão de notificação com explicação antes; reordenar a tela de Configurações; interruptor próprio para os avisos das salas.
+
+**Não verificado:** nada foi executado em aparelho; a disposição inicial é conta feita sobre o código.
 
 ## 6.4.0 — Ciclo 4: alertas com uma só forma, faixa das salas que cabe e segurança do robô
 

@@ -63,7 +63,7 @@ class MainActivity : Activity() {
         addView(text("Fica por cima do MetaTrader: COMPRA, VENDA ou AGUARDAR, o alerta SAIA DA OPERAÇÃO, as salas e o Oráculo. BTCUSDT usa preço e fluxo reais da Binance. XAUUSD usa o preço da sua corretora lido da tela do MetaTrader (leitura de tela ligada e cerca de 90 minutos de coleta antes do primeiro sinal).", 12f, Theme.MUTED, Theme.REGULAR), lp(top = 8))
         // the phone may stop the panel to save battery: the user is shown where to change that, and changes it himself
         addView(button("Bateria: impedir que o sistema pare o painel", Theme.STROKE, Theme.TEXT, filled = false) {
-            android.widget.Toast.makeText(this@MainActivity, "Procure FRC Trader na lista e escolha \"Não otimizar\" / \"Sem restrições\"", android.widget.Toast.LENGTH_LONG).show()
+            android.widget.Toast.makeText(this@MainActivity, "Na lista, troque o filtro para \"Todos os apps\", procure BTC Signal e escolha \"Não otimizar\" / \"Sem restrições\"", android.widget.Toast.LENGTH_LONG).show()
             runCatching { startActivity(Intent(AndroidSettings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } }, lp(top = 10, h = 44))
     }
 
@@ -73,7 +73,7 @@ class MainActivity : Activity() {
         open("Salas de operação", RoomsActivity::class.java, true)
         open("Criptomoedas · scalp e swing", CryptoActivity::class.java, true)
         open("Configurações avançadas", SettingsActivity::class.java)
-        open("Paper trading: histórico dos sinais", StatsActivity::class.java)
+        open("Simulação: histórico dos sinais", StatsActivity::class.java)
         open("Indicadores ao vivo, por família", IndicatorsActivity::class.java)
         open("Execução assistida e leitura de tela", RobotSetupActivity::class.java)
     }
@@ -101,9 +101,10 @@ class MainActivity : Activity() {
     private fun notifyService() { if (LiveState.running) startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_RELOAD)) }
 
     private fun start() {
-        if (!AndroidSettings.canDrawOverlays(this)) { pendingStart = true; android.widget.Toast.makeText(this, "Ative \"Sobrepor a outros apps\" para o FRC Trader e volte: o painel inicia sozinho", android.widget.Toast.LENGTH_LONG).show(); startActivity(Intent(AndroidSettings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))); return }
+        if (!AndroidSettings.canDrawOverlays(this)) { pendingStart = true; android.widget.Toast.makeText(this, "Ative \"Sobrepor a outros apps\" para o BTC Signal e volte: o painel inicia sozinho", android.widget.Toast.LENGTH_LONG).show(); startActivity(Intent(AndroidSettings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))); return }
         stopService(Intent(this, OverlayService::class.java))
         startForegroundService(Intent(this, OverlayService::class.java))
+        android.widget.Toast.makeText(this, "Central ligada. Abra o MetaTrader: o painel fica por cima.", android.widget.Toast.LENGTH_LONG).show()
         moveTaskToBack(true)
     }
 }

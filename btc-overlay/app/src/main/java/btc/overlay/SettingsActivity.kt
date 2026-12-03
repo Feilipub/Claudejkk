@@ -51,7 +51,7 @@ class SettingsActivity : Activity() {
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dpi(20), dpi(28), dpi(20), dpi(28))
             addView(text("Configurações avançadas", 22f, Theme.TEXT, Theme.BOLD))
-            addView(section("Perfil de scalping", "Mais agressivo = mais sinais e mais curtos, não mais lucro: no laboratório os três perfis perderam depois do spread. Veja o relatório 5.1.") {
+            addView(section("Perfil de scalping", "Mais agressivo = mais sinais e mais curtos, não mais lucro: no laboratório os três perfis perderam depois do spread.") {
                 val pr = prefs.profile
                 pick(ScalpProfile.entries, pr, { it.label }) { prefs.profile = it; build() }
                 addView(text(listOf("Só o consenso dos indicadores com nota A+; cerca de 1 sinal por dia no teste.", "Aceita setups A e B, rompimentos, impulsos e retrações; cerca de 140 sinais por dia no teste.", "Reage a micro movimentos e, ao vivo, antes do candle fechar; cerca de 300 sinais por dia no teste.")[pr.ordinal], 12f, Theme.MUTED, Theme.REGULAR), lp(top = 8))

@@ -153,7 +153,7 @@ class SignalPanel(ctx: Context, private val prefs: Prefs) : FrameLayout(ctx), Fl
         }
         col = newCol
         val full = raw?.symbol ?: prefs.symbol; sSym = full.removeSuffix("USDT")
-        sTitle = when { g == null -> "AGUARDAR"; g.exit -> "SAIA DA OPERAÇÃO"; else -> g.state.label }
+        sTitle = when { raw == null -> "CARREGANDO"; g == null -> "SEM LEITURA"; g.exit -> "SAIA DA OPERAÇÃO"; else -> g.state.label }
         sPrice = if (prefs.showPrice && raw != null) price(raw.price) else ""
         secs = d.secondsToClose.coerceIn(0, 60); sCount = "fecha em ${d.secondsToClose}s"; sCountShort = "${d.secondsToClose}s"
         strength = g?.strength?.coerceIn(0, 100) ?: 0; sStr = if (g != null) "$strength" else "–"

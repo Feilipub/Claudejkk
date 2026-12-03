@@ -42,7 +42,7 @@ class WatchdogReceiver : BroadcastReceiver() {
             val nm = ctx.getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(NotificationChannel("watchdog", "Painel encerrado pelo sistema", NotificationManager.IMPORTANCE_HIGH))
             val at = whenText(lastAlive)
-            val n = Notification.Builder(ctx, "watchdog").setSmallIcon(android.R.drawable.stat_notify_error).setContentTitle("FRC Trader parou: você está SEM SINAIS")
+            val n = Notification.Builder(ctx, "watchdog").setSmallIcon(android.R.drawable.stat_notify_error).setContentTitle("BTC Signal parou: você está SEM SINAIS")
                 .setContentText("O painel parou sem você mandar (último sinal de vida: $at). Toque para religar.")
                 .setStyle(Notification.BigTextStyle().bigText("O painel parou sem você mandar (último sinal de vida: $at). Pode ter sido o sistema economizando bateria, o telefone reiniciado ou uma falha do aplicativo. Nenhum alerta de entrada ou de saída foi entregue desde então. Se você está em uma operação, confira no MetaTrader. Toque para abrir e religar."))
                 .setAutoCancel(true).setContentIntent(PendingIntent.getActivity(ctx, 8, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)).build()

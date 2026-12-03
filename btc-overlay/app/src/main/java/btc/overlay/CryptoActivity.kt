@@ -36,7 +36,7 @@ import java.util.concurrent.Executors
 class CryptoActivity : Activity() {
     private class Pane(val card: LinearLayout, val hud: HudView, val story: TextView, val plan: TextView, val rooms: TextView)
     private val h = Handler(Looper.getMainLooper()); private val io = Executors.newFixedThreadPool(2); private val br = Locale("pt", "BR")
-    private var coin = 1; private var mode = 0; private var gen = 0; private var tf = 0
+    private var coin = 0; private var mode = 0; private var gen = 0; private var tf = 0
     private val tfs = listOf("1h" to "H1", "4h" to "H4", "1d" to "D1"); private lateinit var measuredTv: TextView
     private lateinit var align: TextView; private lateinit var ladder: LadderView; private lateinit var outlook: TextView
     private lateinit var coinBtn: TextView; private lateinit var scalp: Pane; private lateinit var swing: Pane

@@ -194,5 +194,5 @@ class RobotRunner(private val ctx: Context, private val worker: Handler, private
      */
     override fun reload() { worker.post { settings.savePerformance(perf); build(paused = true)?.let { RobotHub.lastMessage = it }; step() } }
 
-    private companion object { const val LOCKED = "há posição aberta: feche antes de mudar a configuração" }
+    private companion object { const val LOCKED = "há posição aberta: feche antes de mudar a configuração (botão FECHAR no painel)" }
 }

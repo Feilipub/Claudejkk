@@ -3,9 +3,9 @@ package btc.engine
 /** The warnings of the alert system. */
 enum class AlertType(val label: String) {
     COMPRA("Novo sinal de compra"), VENDA("Novo sinal de venda"), PERDEU_FORCA("Sinal perdeu força"), INVALIDADO("Sinal invalidado"),
-    REVERSAO("Possível reversão"), SAIDA("SAIA DA OPERAÇÃO (saída do painel)"), POSICAO_ABERTA("Posição aberta"), POSICAO_ENCERRADA("Posição encerrada"),
+    REVERSAO("Possível reversão"), SAIDA("SAIA DA OPERAÇÃO (aviso do painel principal)"), POSICAO_ABERTA("Posição aberta"), POSICAO_ENCERRADA("Posição encerrada"),
     CONEXAO_PERDIDA("Conexão perdida"), DADOS_ATRASADOS("Dados atrasados"), SPREAD_ELEVADO("Spread elevado"), RISCO_EXCESSIVO("Risco excessivo"),
-    OPINIAO_MUDOU("Especialistas mudaram de opinião"), DURACAO_MUDOU("Duração estimada mudou"), MENSAGEM("Mensagem dos scalpers"), ORACULO("Oráculo: entradas, saídas e voz"),
+    OPINIAO_MUDOU("Especialistas mudaram de opinião"), DURACAO_MUDOU("Duração estimada mudou"), MENSAGEM("Mensagem dos scalpers"), ORACULO("Oráculo: som e vibração de entrada e saída (desligado, a voz também cala)"),
 }
 
 data class AlertPrefs(

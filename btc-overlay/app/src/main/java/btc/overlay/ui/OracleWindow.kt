@@ -590,7 +590,11 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
 
         // ---- the command band ----
         if (cmd == OracleCommand.NENHUM) band.content(v.state.label, oa(th.muted, 46), if (v.state == OracleState.ANALISANDO) th.text else sCol, oa(sCol, 150), prog, sig(v.forming))
-        else { val ink = oink(col); band.content(cmd.label, col, ink, 0, prog, ink) }
+        else { val ink = oink(col); val age = if (cm == null) 0L else System.currentTimeMillis() - cm.time
+            // the band is a command only while it is fresh: later it says where the Oráculo is, not "enter now" or "leave" again
+            val label = if ((cmd == OracleCommand.COMPRA || cmd == OracleCommand.VENDA) && o != null && age > 10_000) "NA " + (if (o.dir > 0) "COMPRA" else "VENDA") + " · " + v.state.label
+                else if (cmd == OracleCommand.SAIA && o == null && age > 10_000) "SAÍDA há " + age / 1000 + " s" else cmd.label
+            band.content(label, col, ink, 0, prog, ink) }
         symbol.oput(if (roomTag.isEmpty()) v.symbol else roomTag); tint(col)
         // real events only: a new command animates the band once, a new headline pulses the avatar
         val ck = if (cm == null) 0L else cm.time * 31 + cm.command.ordinal + 1
@@ -602,9 +606,9 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
 
         // ---- the one line of the tiny bar and of the pill ----
         // the Oráculo speaks as one: its own sentence first, then what the whole says; the raw message stays in the history
-        val mv = mind; val said = mv?.talk?.firstOrNull()?.text
-        val head = if (said != null) "“$said”\n${mv.verdict}" + mv.talk.drop(1).take(2).joinToString("") { "\n${clock(it.time)}  ${it.text}" } else h?.text?.takeIf { it.isNotEmpty() } ?: WAITING
-        line.oput(if (o != null) "alvo ${px(o.target)} · ${px(abs(o.target - v.price))} · ${v.opBars} candles"
+        val mv = mind; val top = mv?.talk?.firstOrNull(); val said = (mv?.talk?.firstOrNull { it.time == top?.time && it.spoken.isNotEmpty() } ?: top)?.text          // at an exit the command is the headline, not the scoreboard said in the same second
+        val head = if (said != null) "“$said”\n${mv!!.verdict}" + mv.talk.drop(1).take(2).joinToString("") { "\n${clock(it.time)}  ${it.text}" } else h?.text?.takeIf { it.isNotEmpty() } ?: WAITING
+        line.oput(if (o != null) (if (mv != null && mv.voices.any { it.name == "Salas" && it.dir == -o.dir }) "SALAS CONTRA · " else "") + "alvo ${px(o.target)} · ${px(abs(o.target - v.price))} · ${v.opBars} candles"
             else if (head.length > LINE_CHARS) head.substring(0, LINE_CHARS).trimEnd() + "…" else head)
         if (minimized) { updateLoop(); return }
 

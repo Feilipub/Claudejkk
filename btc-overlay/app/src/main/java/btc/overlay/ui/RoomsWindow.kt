@@ -57,7 +57,7 @@ class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
                 (if (held.target.isNaN()) "" else String.format(Locale("pt", "BR"), "\nALVO %,.0f · STOP %,.0f", held.target, held.stop)))
             band(Theme.ACCENT); bar.color = Theme.ACCENT; bar.frac = (held.end - now).toFloat() / (held.minutes * 60_000f); bar.invalidate(); votes.put("sem leitura das salas"); team.put(""); story.put(""); stat.put(""); fast = true; return }
         val shut = l?.last
-        if (l != null && (v == null || late) && shut != null && shut.kind == RoomAlertKind.FECHE && now - shut.time < 12_000) { big.put("FECHE A OPERAÇÃO\n" + shut.why); band(if ((now / 400) % 2 == 0L) Theme.ACCENT else Color.parseColor("#7C2D12")); team.put(""); story.put(""); stat.put(""); fast = true; return }          // a FECHE without data is still shown
+        if (l != null && (v == null || late) && shut != null && shut.kind == RoomAlertKind.FECHE && now - shut.time < 12_000) { big.put("FECHE A " + (if (shut.dir > 0) "COMPRA" else "VENDA") + "\n" + shut.why); band(if ((now / 400) % 2 == 0L) Theme.ACCENT else Color.parseColor("#7C2D12")); team.put(""); story.put(""); stat.put(""); fast = true; return }          // a FECHE without data is still shown
         if (l == null || v == null || late) { fast = false; big.put("AGUARDANDO DADOS"); band(Theme.STROKE); votes.put("carregando o histórico de M1…"); stat.put(""); team.put(""); story.put(""); bar.frac = -1f; bar.invalidate(); frame.setStroke(context.dpi(1), Theme.STROKE); return }
         val op = l.op; val last = l.last
         when {
@@ -67,10 +67,10 @@ class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
                     (if (op.target.isNaN()) "" else String.format(Locale("pt", "BR"), "\nALVO %,.0f · STOP %,.0f", op.target, op.stop)) +
                     (if (compact) "" else String.format(Locale("pt", "BR"), "\nentrada %,.0f · ", op.entry) + RoomsDesk.label(op.minutes)))
                 band(if (left <= 10 && (now / 400) % 2 == 0L) Theme.ACCENT else if (op.dir > 0) Color.parseColor("#15803D") else Color.parseColor("#B91C1C")) }
-            last != null && last.kind == RoomAlertKind.FECHE && now - last.time < 12_000 -> { big.put("FECHE A OPERAÇÃO\n" + last.why); band(if ((now / 400) % 2 == 0L) Theme.ACCENT else Color.parseColor("#7C2D12")) }
+            last != null && last.kind == RoomAlertKind.FECHE && now - last.time < 12_000 -> { big.put("FECHE A " + (if (last.dir > 0) "COMPRA" else "VENDA") + "\n" + last.why); band(if ((now / 400) % 2 == 0L) Theme.ACCENT else Color.parseColor("#7C2D12")) }
             v.dir != 0 && v.plan == null -> { big.put("SEM INSTRUÇÃO\ncombinação sem histórico medido"); band(Theme.STROKE) }
-            v.dir != 0 -> { big.put("VOCÊ ESTÁ FORA\nlado " + (if (v.dir > 0) "COMPRA" else "VENDA") + " mantido\nsinal novo só na virada"); band(Theme.STROKE) }
-            else -> { big.put("AGUARDE\nsalas sem lado definido"); band(Theme.STROKE) }
+            v.dir != 0 -> { big.put("SALAS SEM ENTRADA\nleitura: " + (if (v.dir > 0) "COMPRA" else "VENDA") + " (já usada)"); band(Theme.STROKE) }
+            else -> { big.put("SEM LADO\nsalas divididas"); band(Theme.STROKE) }
         }
         // the frame breathes with the instruction: side colour while an operation runs, orange on FECHE
         fast = op != null && op.end - now < 10_000 || (last != null && last.kind == RoomAlertKind.FECHE && now - last.time < 12_000)
