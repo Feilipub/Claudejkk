@@ -141,4 +141,49 @@ object Ta {
         }
         return out
     }
+
+    /** Wilder ADX. Returns (adx, +DI, -DI). */
+    fun adx(s: Series, p: Int): Triple<DoubleArray, DoubleArray, DoubleArray> {
+        val pdm = DoubleArray(s.size); val ndm = DoubleArray(s.size)
+        for (i in 1 until s.size) {
+            val up = s.h[i] - s.h[i - 1]; val dn = s.l[i - 1] - s.l[i]
+            pdm[i] = if (up > dn && up > 0) up else 0.0; ndm[i] = if (dn > up && dn > 0) dn else 0.0
+        }
+        val tr = smma(trueRange(s), p); val sp = smma(pdm, p); val sn = smma(ndm, p)
+        val pdi = DoubleArray(s.size) { if (tr[it] == 0.0) 0.0 else 100 * sp[it] / tr[it] }
+        val ndi = DoubleArray(s.size) { if (tr[it] == 0.0) 0.0 else 100 * sn[it] / tr[it] }
+        val dx = DoubleArray(s.size) { val t = pdi[it] + ndi[it]; if (t == 0.0) 0.0 else 100 * abs(pdi[it] - ndi[it]) / t }
+        val a = smma(dx, p); for (i in 0 until minOf(2 * p, s.size)) a[i] = Double.NaN
+        return Triple(a, pdi, ndi)
+    }
+
+    /** Rank (0..1) of x[i] among the previous [p] values including itself. NaN until defined. */
+    fun percentileRank(x: DoubleArray, p: Int): DoubleArray {
+        val out = DoubleArray(x.size) { Double.NaN }
+        for (i in x.indices) {
+            val v = x[i]; if (v.isNaN() || i < 20) continue
+            // mid-rank: ties count half, so a flat series ranks 0.5 instead of 1.0
+            var below = 0.0; var n = 0
+            for (k in maxOf(0, i - p + 1)..i) { val y = x[k]; if (y.isNaN()) continue; n++; if (y < v) below += 1.0 else if (y == v) below += 0.5 }
+            out[i] = below / n
+        }
+        return out
+    }
+
+    /**
+     * Swing pivots confirmed [k] bars later (no look-ahead): pivotHigh[j] is true when h[j] is the
+     * strict maximum of h[j-k..j+k]; it becomes usable only at bar j+k.
+     */
+    fun pivots(h: DoubleArray, l: DoubleArray, k: Int): Pair<BooleanArray, BooleanArray> {
+        val ph = BooleanArray(h.size); val pl = BooleanArray(h.size)
+        for (j in k until h.size - k) {
+            var isH = true; var isL = true
+            for (d in 1..k) {
+                if (h[j - d] >= h[j] || h[j + d] > h[j]) isH = false
+                if (l[j - d] <= l[j] || l[j + d] < l[j]) isL = false
+            }
+            ph[j] = isH; pl[j] = isL
+        }
+        return ph to pl
+    }
 }
