@@ -72,7 +72,7 @@ class Prefs(ctx: Context) {
     fun scalpConfig() = ScalpProfiles.config(profile, knobs(profile))
     fun engineConfig(): EngineConfig { val d = EngineConfig()
         return ScalpProfiles.engine(d.copy(useLiveOnly = liveOnly, groupWeights = d.groupWeights.mapValues { it.value * familyWeight(it.key) / 100.0 }), knobs(profile)) }
-    fun resetSizes() { val e = p.edit(); for (k in listOf("pw", "ph", "sw", "sh", "pmin", "smin", "px", "py", "sx", "sy", "ix", "iy", "ox", "oy", "ow", "oh", "omin")) e.remove(k); e.apply() }
+    fun resetSizes() { val e = p.edit(); for (k in listOf("pw", "ph", "sw", "sh", "pmin", "smin", "px", "py", "sx", "sy", "ix", "iy", "ox", "oy", "ow", "oh", "omin", "rx", "ry", "rmin")) e.remove(k); e.apply() }
 
     // ---- main panel ----
     var mode: PanelMode get() = en("mode", PanelMode.DETALHADO); set(v) = set("mode", v.name)

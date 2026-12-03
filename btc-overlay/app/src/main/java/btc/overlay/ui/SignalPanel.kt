@@ -187,7 +187,7 @@ class SignalPanel(ctx: Context, private val prefs: Prefs) : FrameLayout(ctx), Fl
             }
         }
         if (d.room.isNotEmpty()) i1.line(d.room)
-        if (d.lastAlert.isNotEmpty()) i1.line("Aviso: ${d.lastAlert}")
+        if (d.lastAlert.isNotEmpty()) w.line("Aviso: ${d.lastAlert}")          // the newest alert goes with the warnings: it is the last text to be cut, not the first
         if (prefs.showConnection) {
             i2.line(listOf(d.source, d.conn?.let { conn(it) } ?: "", g?.let { "dados ${it.dataQuality}%" } ?: "").filter { it.isNotEmpty() }.joinToString("  ·  "))
             raw?.dataProblems?.takeIf { it.isNotEmpty() }?.let { i2.line("Faltando: " + it.joinToString(", ")) }

@@ -401,6 +401,7 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
     private val grid = OracleGrid(ctx, th, sc)
     private val info = tv(10.5f, false, th.text).apply { maxLines = 4; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(ctx.dp(1.5f), 1f) }
     private val blockedTv = tv(10.5f, true, Theme.REVERSAL).apply { maxLines = 3; ellipsize = TextUtils.TruncateAt.END }
+    private var headKey = ""
     private val headTv = tv(11.5f, false, th.text).apply { maxLines = 9; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(ctx.dp(1.5f), 1f) }
     private val chart = OracleChart(ctx, th, cols, sc)
     private val bar = OracleScoreBar(ctx, th, cols)
@@ -702,7 +703,9 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
         var sChart = full && chart.hasContent; var sBar = full && hasCons; var sMeta = full && metaHas; var sAudit = full && auditHas; var sHist = full && histN > 0
         var sHead = true                                      // the Oráculo's own sentence: the last thing to go
         val hGrid = if (sGrid) mh(grid, 5) else 0; val hInfo = if (sInfo) mh(info, 5) else 0; val hBlock = if (sBlock) mh(blockedTv, 4) else 0
-        val hHead = mh(headTv, 5); val hDisc = mh(disclaimer, 4); val hBar = context.dpi(8)
+        val hk = headTv.text.toString() + "|" + width + "|" + rest          // the full sentence is tried again only when the text or the room for it changes
+        if (hk != headKey) { headKey = hk; if (headTv.maxLines != 9) headTv.maxLines = 9 }
+        var hHead = mh(headTv, 5); var headLines = headTv.maxLines; val hDisc = mh(disclaimer, 4); val hBar = context.dpi(8)
         val hMeta = if (sMeta) mh(meta, 5) else 0; val hAudit = if (sAudit) mh(audit, 4) else 0
         val hChart = chartMin + context.dpi(5); val hHist = histMin + context.dpi(6)
         fun need() = (if (sGrid) hGrid else 0) + (if (sInfo) hInfo else 0) + (if (sBlock) hBlock else 0) + (if (sHead) hHead else 0) + (if (sDisc) hDisc else 0) +
@@ -712,12 +715,14 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
         if (need() > rest) sBar = false
         if (need() > rest) sMeta = false
         if (need() > rest) sChart = false
-        if (need() > rest) sHead = false
-        if (need() > rest) sDisc = false
+        if (need() > rest) sDisc = false                      // the fixed disclaimer goes before the sentence does
+        if (need() > rest) { val over = need() - rest; val lh = headTv.lineHeight.coerceAtLeast(1); val lines = headTv.lineCount; val keep = lines - (over + lh - 1) / lh
+            if (lines > 0 && keep >= 1) { headLines = keep; hHead -= (lines - keep) * lh } else sHead = false }          // a shorter sentence instead of a hole in the window
         if (need() > rest) sBlock = false
         if (need() > rest) sInfo = false
         if (need() > rest) sGrid = false
         if (!sHead && need() + hHead <= rest) sHead = true
+        if (sHead && headTv.maxLines != headLines) headTv.maxLines = headLines
         line.oshow(false); grid.oshow(sGrid); info.oshow(sInfo); blockedTv.oshow(sBlock); headTv.oshow(sHead); chart.oshow(sChart); bar.oshow(sBar)
         meta.oshow(sMeta); audit.oshow(sAudit); scroll.oshow(sHist); disclaimer.oshow(sDisc)
         // chart and history share what is left; alone, either takes it all

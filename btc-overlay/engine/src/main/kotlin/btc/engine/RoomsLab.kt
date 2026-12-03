@@ -103,17 +103,30 @@ fun roomsLab(args: Array<String>) {
         out("| ${t.code} | ${Rooms.names[t.room]} | ${t.style} | ${t.rule} | ${a.cnt} | ${if (a.cnt > 0) f(a.wr * 100, 1) + "%" else "–"} | ${if (a.cnt > 0) f(a.exp) else "–"} |") }
 
     // ---- 4. the whole team of 150 by simple majority, test period ----
-    fun teamSection(title: String, note: String, cl: List<Candle>, from: Int, holds: IntArray, unit: String) {
-        val m = cl.size; val td = ByteArray(m)
-        IntStream.range(w - 1, m).parallel().forEach { i -> td[i] = (Rooms.evaluate(cl.subList(i - w + 1, i + 1), 0, emptyMap())?.team()?.dir ?: 0).toByte() }
+    fun teamSection(title: String, note: String, cl: List<Candle>, from: Int, holds: IntArray, unit: String, planBars: Int = 0) {
+        val m = cl.size; val td = ByteArray(m); val ta = DoubleArray(m) { Double.NaN }
+        IntStream.range(w - 1, m).parallel().forEach { i -> val v = Rooms.evaluate(cl.subList(i - w + 1, i + 1), 0, emptyMap()); td[i] = (v?.team()?.dir ?: 0).toByte(); ta[i] = v?.atr ?: Double.NaN }
         val a = Array(holds.size) { Acc() }; var active = 0
         for (i in maxOf(from, w) until m - holds.last()) { if (td[i].toInt() != 0) active++; val d = td[i].toInt(); if (d == 0 || d == td[i - 1].toInt()) continue
             for (j in holds.indices) a[j].add((cl[i + holds[j]].close - cl[i].close) * d - cost) }
         out(); out(title); out(); out(note + " A equipe teve lado em ${f(active * 100.0 / (m - holds.last() - maxOf(from, w)), 1)}% das leituras."); out()
         out("| Segurar | Sinais | Acerto líquido | Expectativa | Antes do custo |"); out("|---|---|---|---|---|")
         for (j in holds.indices) out("| ${holds[j]} $unit | ${a[j].cnt} | ${f(a[j].wr * 100, 1)}% | ${f(a[j].exp)} | ${f(a[j].exp + cost)} |")
+        if (planBars > 0) {          // the plan the Criptomoedas screen prints for the team: target and stop in ATR, exit on the opposite side or at the time limit
+            val p = Acc(); var nt = 0; var ns = 0; var nf = 0
+            for (i in maxOf(from, w) until m - planBars) { val d = td[i].toInt(); if (d == 0 || d == td[i - 1].toInt() || ta[i].isNaN() || ta[i] <= 0) continue
+                val e = cl[i].close; val tg = e + d * bestV.first * ta[i]; val st = e - d * bestV.second * ta[i]; var x = cl[i + planBars].close
+                for (j in 1..planBars) { val c = cl[i + j]
+                    if (if (d > 0) c.low <= st else c.high >= st) { x = st; ns++; break }          // stop first, as everywhere else
+                    if (if (d > 0) c.high >= tg else c.low <= tg) { x = tg; nt++; break }
+                    if (td[i + j].toInt() == -d) { x = c.close; nf++; break } }
+                p.add((x - e) * d - cost) }
+            out(); out("Mesmos sinais com o plano da tela (alvo de ${bestV.first} ATR, stop de ${bestV.second} ATR, saída na virada da equipe ou em $planBars $unit; candle fechado, stop e alvo sem derrapagem):"); out()
+            out("| Sinais | Acerto líquido | Expectativa | Antes do custo | No alvo | No stop | Na virada |"); out("|---|---|---|---|---|---|---|")
+            if (p.cnt > 0) out("| ${p.cnt} | ${f(p.wr * 100, 1)}% | ${f(p.exp)} | ${f(p.exp + cost)} | ${f(nt * 100.0 / p.cnt, 1)}% | ${f(ns * 100.0 / p.cnt, 1)}% | ${f(nf * 100.0 / p.cnt, 1)}% |")
+        }
     }
-    teamSection("## 4. Equipe inteira (150 traders) por maioria simples, período de teste", "Lado = vantagem de ${Team.MIN_LEAD} votos ou mais. Sinal = candle em que o lado muda.", candles, split, hs, "min")
+    teamSection("## 4. Equipe inteira (150 traders) por maioria simples, período de teste", "Lado = vantagem de ${Team.MIN_LEAD} votos ou mais. Sinal = candle em que o lado muda.", candles, split, hs, "min", 5)
     val h1 = candles.groupBy { it.openTime / 3_600_000 }.values.filter { it.size == 60 }.map { g -> Candle(g[0].openTime, g[0].open, g.maxOf { it.high }, g.minOf { it.low }, g.last().close, g.sumOf { it.volume }, g.sumOf { it.trades }, g.sumOf { it.takerBuy }, g.last().perpClose) }
     teamSection("## 5. Swing trade: a mesma equipe em candles de 1 hora, período de teste", "Candles de 1 hora montados dos mesmos dados. Nenhuma escolha de parâmetro foi feita para o swing.", h1, (h1.size * 0.6).toInt(), intArrayOf(4, 12, 24), "h")
     File(args[2]).writeText(sb.toString())
