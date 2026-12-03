@@ -10,12 +10,14 @@ class OracleMindTest {
     private fun view(c: OracleConsensus?, op: OracleOp? = null, pnl: Double = 0.0, price: Double = 100.0) =
         OracleView("BTCUSDT", 0, OracleState.ANALISANDO, null, c, null, "", emptyList(), emptyList(), emptyList(), price, op = op, opPnl = pnl)
     private fun rooms(dir: Int) = RoomsView(0, emptyList(), dir, 0, null, 100.0, 50.0)
-    private fun mind() = OracleMind(6.4) { String.format(java.util.Locale.US, "%.0f", it) }
+    private fun mind() = OracleMind(6.4, "1 BTC", true) { String.format(java.util.Locale.US, "%.0f", it) }
     private fun trade(dir: Int, net: Double) = OracleTrade(dir, 0, 0, 100.0, 100.0, net, 1, "STOP", 60, OracleLevel.AGRESSIVO)
 
     @Test fun every_part_on_one_side_is_one_voice_and_a_split_is_said_as_a_split() {
         val a = mind().update(view(cons(1, 0.5)), rooms(1), null, 1, emptyList(), OracleWisdom(), 10_000)
-        assertEquals(1, a.dir); assertTrue(a.verdict.startsWith("Uma só voz: COMPRA")); assertTrue(a.talk.first().text.contains("compra"))
+        assertEquals(1, a.dir); assertTrue(a.verdict.startsWith("Uma só voz: COMPRA (4 de 4)")); assertTrue(a.talk.first().text.contains("compra"))
+        // two of four on one side is a lean, never "one voice"
+        assertTrue(mind().update(view(cons(0, 0.0)), rooms(1), null, 1, emptyList(), OracleWisdom(), 10_000).verdict.startsWith("COMPRA: Motor, Salas (2 de 4); o resto neutro"))
         val b = mind().update(view(cons(1, 0.5)), rooms(-1), null, -1, emptyList(), OracleWisdom(), 10_000)
         assertEquals(0, b.dir); assertTrue(b.verdict.startsWith("Dividido"))
     }
@@ -28,10 +30,23 @@ class OracleMindTest {
     @Test fun inside_a_trade_it_reports_the_real_result_and_does_not_repeat_itself_within_the_same_window() {
         val op = OracleOp(1, 100.0, 0, 0, 50.0, 60.0, 180.0, false, null, "x", 50, 0.3, 60, OracleLevel.AGRESSIVO)
         val m = mind(); val a = m.update(view(cons(1, 0.5), op, 20.0, 120.0), rooms(1), null, 1, emptyList(), OracleWisdom(), 20_000)
-        assertTrue(a.talk.first().text.contains("+20")); assertEquals(1, a.talk.size)
-        assertEquals(1, m.update(view(cons(1, 0.5), op, 21.0, 121.0), rooms(1), null, 1, emptyList(), OracleWisdom(), 21_000).talk.size)
-        val c = m.update(view(cons(1, 0.5), op, -15.0, 85.0), rooms(1), null, 1, emptyList(), OracleWisdom(), 30_000)
-        assertEquals(2, c.talk.size); assertTrue(c.talk.first().text.contains("stop"))
+        assertTrue(a.talk.first().text.contains("paga o custo")); assertEquals(1, a.talk.size); assertTrue(a.verdict.startsWith("Na COMPRA: 4 de 4"))
+        assertEquals(1, m.update(view(cons(1, 0.5), op, 21.0, 121.0), rooms(1), null, 1, emptyList(), OracleWisdom(), 25_000).talk.size)
+        // a gain smaller than the cost is never called "ahead"
+        assertTrue(m.update(view(cons(1, 0.5), op, 3.0, 103.0), rooms(1), null, 1, emptyList(), OracleWisdom(), 30_000).talk.first().text.startsWith("Ainda não paga"))
+        val c = m.update(view(cons(1, 0.5), op, -15.0, 85.0), rooms(1), null, 1, emptyList(), OracleWisdom(), 40_000)
+        assertEquals(3, c.talk.size); assertTrue(c.talk.first().text.contains("stop"))
+        // without data inside the trade it stops coaching
+        assertTrue(m.update(view(null, op, -15.0, 85.0), null, null, 0, emptyList(), OracleWisdom(), 50_000).talk.first().text.startsWith("Sem dados"))
+    }
+
+    @Test fun an_exit_and_an_entry_in_the_same_update_are_said_as_one_turn_and_the_rooms_operation_is_their_voice() {
+        val op = OracleOp(-1, 100.0, 0, 0, 50.0, 140.0, 20.0, false, null, "x", 50, 0.3, 60, OracleLevel.AGRESSIVO)
+        fun msg(cmd: OracleCommand, st: OracleState, text: String) = OracleMessage(0, "BTCUSDT", st, text, -1, 0, cmd)
+        val v = mind().update(view(cons(-1, -0.5), op), rooms(1), RoomOp(-1, 100.0, 0, 2, RoomPlan(2, 1, 0.4, -3.0)), -1,
+            listOf(msg(OracleCommand.SAIA, OracleState.ENCERRADA, "Leitura virou para venda"), msg(OracleCommand.VENDA, OracleState.ATIVA, "VENDA VALIDADA")), OracleWisdom(), 10_000)
+        val l = v.talk.first { it.tone == -1 }; assertTrue(l.text.startsWith("Fecha a compra e vira: VENDA")); assertEquals("Fecha e vira. venda. Agora.", l.spoken)
+        assertEquals(-1, v.voices.last().dir); assertTrue(l.text.contains("inteiro"))
     }
 
     @Test fun the_rules_only_veto_when_switched_on_but_always_report() {
@@ -57,5 +72,12 @@ class OracleMindTest {
         val b = RoomsDesk(0, 0, 2.0, 1.0, 0.0, false, false); assertTrue(b.restore(saved)); assertEquals(a.op, b.op)
         assertEquals(RoomAlertKind.FECHE, b.update(null, 100.0, 120_000).single().kind)
         assertEquals("", b.save()); assertTrue(!RoomsDesk().restore("lixo"))
+        // reopened after the time ran out: no target or stop is claimed from today's price, even if it is beyond the old target
+        val c = RoomsDesk(0, 0, 2.0, 1.0, 0.0, false, false); c.restore(saved)
+        val late = c.update(RoomsView(0, emptyList(), 1, 0, RoomPlan(2, 1000, 0.4, -3.0), 110.0, 2.0), 110.0, 3_600_000, 110.0, 110.0).first()
+        assertTrue(late.why.contains("resultado desconhecido")); assertEquals("TEMPO", c.trades.single().why)
+        // reopened in time: the extremes since the entry decide, stop first
+        val d = RoomsDesk(0, 0, 2.0, 1.0, 0.0, false, false); d.restore(saved); assertTrue(d.restored)
+        assertTrue(d.update(RoomsView(0, emptyList(), 1, 0, RoomPlan(2, 1000, 0.4, -3.0), 105.0, 2.0), 105.0, 60_000, 105.0, 97.0).single().why.startsWith("stop")); assertTrue(!d.restored)
     }
 }

@@ -41,6 +41,8 @@ enum class TapAction(val label: String) { ALTERNAR("Alternar tamanho"), ESPECIAL
  */
 class Prefs(ctx: Context) {
     private val p = ctx.getSharedPreferences("btc_overlay", Context.MODE_PRIVATE)
+    // run state lives in its own small file: written every few seconds, and never wiped by "restaurar padrão"
+    private val run = ctx.getSharedPreferences("btc_run", Context.MODE_PRIVATE)
     // 6.0 turned the whole interface to the Miami noir look: applied once, the user can pick another theme afterwards
     init { if (!p.getBoolean("noir60", false)) p.edit().putBoolean("noir60", true).putString("theme", PanelTheme.MIAMI.name).apply() }
     private fun b(k: String, d: Boolean) = p.getBoolean(k, d)
@@ -123,10 +125,12 @@ class Prefs(ctx: Context) {
     var oracleVisible: Boolean get() = b("ovis", true); set(v) = set("ovis", v)
     var roomsVisible: Boolean get() = b("rvis", true); set(v) = set("rvis", v)
     /** Open operation of the rooms, kept across a restart ("" = none). */
-    var roomOp: String get() = p.getString("rop", "") ?: ""; set(v) { p.edit().putString("rop", v).apply() }
+    var roomOp: String get() = run.getString("rop", "") ?: ""; set(v) { run.edit().putString("rop", v).commit() }
     /** True while the panel is supposed to be running, and the last moment it was seen alive: how an unexpected kill is noticed. */
-    var runFlag: Boolean get() = b("runflag", false); set(v) = set("runflag", v)
-    var alive: Long get() = p.getLong("alive", 0L); set(v) { p.edit().putLong("alive", v).apply() }
+    var runFlag: Boolean get() = run.getBoolean("runflag", false); set(v) { run.edit().putBoolean("runflag", v).apply() }
+    /** The stop was already announced by a notification (the card on the main screen stays until the user acts). */
+    var killNotified: Boolean get() = run.getBoolean("knot", false); set(v) { run.edit().putBoolean("knot", v).apply() }
+    var alive: Long get() = run.getLong("alive", 0L); set(v) { run.edit().putLong("alive", v).apply() }
     var roomsMin: Boolean get() = b("rmin", false); set(v) = set("rmin", v)
     var roomsX: Int get() = i("rx", 24); set(v) = set("rx", v)
     var roomsY: Int get() = i("ry", 420); set(v) = set("ry", v)
@@ -172,5 +176,5 @@ class Prefs(ctx: Context) {
     companion object { const val PANEL_W = 280; const val PANEL_H = 250; const val SPEC_W = 330; const val SPEC_H = 520; const val ORACLE_W = 280; const val ORACLE_H = 200 }
 
     /** Back to the defaults (saved layouts and the trade history are kept). */
-    fun restoreDefaults() { val e = p.edit(); for (k in p.all.keys) if (!k.startsWith("layout")) e.remove(k); e.putBoolean("intro", true).apply() }
+    fun restoreDefaults() { val e = p.edit(); for (k in p.all.keys) if (!k.startsWith("layout") && k != "noir60" && k != "intro_ver") e.remove(k); e.putBoolean("intro", true).apply() }
 }

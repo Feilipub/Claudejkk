@@ -347,6 +347,7 @@ class OracleDesk(val inst: Instrument, var level: OracleLevel = OracleLevel.AGRE
      * @param project projection for (direction, strong consensus) at this moment, or null when there is no measured history.
      */
     /** What the operation rooms were saying, appended to the next entry message (empty = no reading). */
+    private var noDataSince = 0L
     private var roomsNote = ""
     private fun noteRooms(v: RoomsView?) { roomsNote = if (v == null) "" else " Salas: " + v.rooms.joinToString(", ") { "${it.name} ${it.label.lowercase()} (${it.buy}×${it.sell})" } + "." }
 
@@ -366,7 +367,7 @@ class OracleDesk(val inst: Instrument, var level: OracleLevel = OracleLevel.AGRE
         // ---- exits by reading ----
         op?.let { o ->
             if (ready && det == -o.dir) close(o, t.price, "Leitura virou para ${side(det)} ($how).", "REVERSAO", out)
-            else if (t.closed && t.bar - o.bar >= Oracle.HORIZON) close(o, t.price, "Movimento não chegou ao alvo em ${Oracle.HORIZON} candles.", "TEMPO", out)
+            else if ((t.closed && t.bar - o.bar >= Oracle.HORIZON) || t.bar - o.bar > Oracle.HORIZON) close(o, t.price, "Movimento não chegou ao alvo em ${Oracle.HORIZON} candles.", "TEMPO", out)
         }
         // ---- stage 2: validation, then the entry command ----
         val cur = op
@@ -423,11 +424,16 @@ class OracleDesk(val inst: Instrument, var level: OracleLevel = OracleLevel.AGRE
         val path = if (f == null) emptyList() else (maxOf(0, f.n - 30) until f.n).map { f.close[it] }
         if (panel == null || f == null) {
             val why = sig.blocked.ifEmpty { "dados insuficientes" }; val out = ArrayList<OracleMessage>(); val o = op
+            if (o != null) tick = OracleTick(now, sig.time / 60_000, px, px, px, false, o.atr, OracleConsensus(0.0, 0, 0, emptyMap(), emptyList(), 0, 0), 0, why, eventMs = inp.eventMs, receivedMs = inp.receivedMs)
             if (o != null && saidOnce.add("nodata")) { tick = OracleTick(now, sig.time / 60_000, px, px, px, false, o.atr, OracleConsensus(0.0, 0, 0, emptyMap(), emptyList(), 0, 0), 0, why, eventMs = inp.eventMs, receivedMs = inp.receivedMs)
                 out += say(OracleState.ENFRAQUECENDO, OracleCommand.ATENCAO, "$name: ATENÇÃO. Sem dados válidos ($why): operação sem acompanhamento. Decida no MetaTrader.", o.dir, o.time) }
+            if (o != null) { if (noDataSince == 0L) noDataSince = now
+                if (now - noDataSince >= NO_DATA_MS) {          // blind for too long: stop following, claim no result, keep it out of the record
+                    op = null; saidOnce.clear(); noDataSince = 0
+                    out += say(OracleState.ENCERRADA, OracleCommand.SAIA, "$name: SAIA DO SCALP. Sem dados há ${NO_DATA_MS / 1000} s: acompanhamento encerrado, resultado desconhecido. Decida no MetaTrader.", o.dir, o.time) } }
             return view(sig, null, null, path, "Projeção indisponível: $why", emptyList(), why, now) to out
         }
-        saidOnce.remove("nodata")
+        saidOnce.remove("nodata"); noDataSince = 0
         val i = f.n - 1; val cfg = config(); val bucket = DurationModel.bucket(f, i, cfg); val ctx = bucket / 4
         val cons = Oracle.consensus(panel, level.activeOnly, ctx)
         if (inp.closed && sig.time / 60_000 != memBar) { memBar = sig.time / 60_000; memory.onClosed(panel, px, memBar, ctx) }
@@ -476,5 +482,5 @@ class OracleDesk(val inst: Instrument, var level: OracleLevel = OracleLevel.AGRE
             if (o == null) formDir else 0, held, level.holdSeconds, strength, mom, proj?.reversalRisk, record, audit, blocked)
     }
 
-    companion object { /** Exchange event -> app delay above which no entry is called. */ const val MAX_FEED_LATENCY = 1500L }
+    companion object { /** Exchange event -> app delay above which no entry is called. */ const val MAX_FEED_LATENCY = 1500L; /** An operation without any valid data for this long is dropped. */ const val NO_DATA_MS = 120_000L }
 }

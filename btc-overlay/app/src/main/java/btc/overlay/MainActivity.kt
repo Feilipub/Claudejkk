@@ -39,8 +39,8 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL; setPadding(dpi(20), dpi(28), dpi(20), dpi(28))
             addView(header())
             if (prefs.runFlag && !LiveState.running) addView(card().apply {          // the panel died without being stopped by the user
-                addView(text("O painel foi encerrado pelo sistema", 15f, Theme.SELL, Theme.BOLD))
-                addView(text("Último sinal de vida às " + java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(prefs.alive)) + ". Nenhum alerta foi entregue desde então; se você está em uma operação, confira no MetaTrader. Para evitar isso, tire o aplicativo da otimização de bateria nas configurações do telefone.", 13f, Theme.MUTED, Theme.REGULAR), lp(top = 4))
+                addView(text("O painel parou sem você mandar", 15f, Theme.SELL, Theme.BOLD))
+                addView(text("Último sinal de vida: " + WatchdogReceiver.whenText(prefs.alive) + ". Pode ter sido o sistema economizando bateria, o telefone reiniciado ou uma falha do aplicativo. Nenhum alerta foi entregue desde então; se você está em uma operação, confira no MetaTrader. Para evitar isso, tire o aplicativo da otimização de bateria nas configurações do telefone.", 13f, Theme.MUTED, Theme.REGULAR), lp(top = 4))
                 addView(button("Religar a central", Theme.BUY, Color.parseColor("#052E16"), filled = true) { start() }, lp(top = 12, h = 46)) }, lp(top = 14))
             addView(startCard(), lp(top = 22))
             addView(toolsCard(), lp(top = 14))
@@ -62,7 +62,7 @@ class MainActivity : Activity() {
         addView(segmented(syms, syms.indexOf(prefs.symbol).coerceAtLeast(0)) { prefs.symbol = syms[it]; notifyService() }, lp(top = 8))
         addView(text("BTCUSDT: preço e fluxo reais da Binance. XAUUSD: preço da sua corretora lido da tela do MetaTrader (precisa da leitura de tela ligada e cerca de 90 minutos de coleta antes do primeiro sinal).", 12f, Theme.MUTED, Theme.REGULAR), lp(top = 8))
         addView(button(if (LiveState.running) "Reiniciar central" else "Iniciar central", Theme.BUY, Color.parseColor("#052E16"), filled = true) { start() }, lp(top = 16, h = 50))
-        addView(button("Parar", Theme.STROKE, Theme.TEXT, filled = false) { stopService(Intent(this@MainActivity, OverlayService::class.java)); LiveState.running = false; build() }, lp(top = 10, h = 46))
+        addView(button("Parar", Theme.STROKE, Theme.TEXT, filled = false) { prefs.runFlag = false; WatchdogReceiver.cancel(this@MainActivity); stopService(Intent(this@MainActivity, OverlayService::class.java)); LiveState.running = false; build() }, lp(top = 10, h = 46))
     }
 
     private fun toolsCard() = card().apply {

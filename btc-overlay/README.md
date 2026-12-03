@@ -1,6 +1,17 @@
-# FRC Trader · BTC Signal 6.0 — central de scalping M1 com painéis flutuantes, 50 especialistas, 3 salas de operação e Oráculo de uma só voz
+# FRC Trader · BTC Signal 6.1 — central de scalping M1 com painéis flutuantes, 50 especialistas, 3 salas de operação e Oráculo de uma só voz
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
+
+## 6.1.0 — Ciclo 1 de melhoria contínua: auditoria da 6.0 (33 críticas)
+
+Três auditores leram o código novo da 6.0. Corrigido:
+
+- **Saídas**: o relógio das salas roda mesmo com a conexão caída (o FECHE por tempo é avisado); operação restaurada depois de um reinício é julgada pelos candles desde a entrada, stop primeiro, e se o tempo já acabou o aviso diz "resultado desconhecido" em vez de inventar alvo; mudar uma configuração não apaga mais a operação que o Oráculo acompanha; o Oráculo encerra o acompanhamento depois de 2 minutos sem dados; negócios durante a reconexão não são descartados; um FECHE nunca é engolido por outro alerta (toca logo em seguida).
+- **Voz do Oráculo**: saída e entrada no mesmo instante viram uma frase só ("Fecha a compra e vira: VENDA…"); "uma só voz" só com todas as partes do mesmo lado; dentro da operação o veredito é contado pelo lado da operação; "estamos na frente" só depois de pagar o custo; sem números que mudam nas frases; não promete chamar entrada que o motor já descartou; fala curta ("Compra. Agora.", "Sai. Stop."), respeita o modo silencioso e o som desligado.
+- **Aviso de parada**: "Parar" não mostra mais o cartão de parada; o aviso não aparece ao religar; texto neutro ("parou sem você mandar"), com data; painel travado também é avisado; "restaurar padrão" não desliga o vigia.
+- **Bateria**: o banner só anima quando está na tela.
+
+Medido neste ciclo: o swing D1 positivo não é vantagem do sinal (`docs/coins-lab.md`); nenhuma faixa de volatilidade paga o custo no scalp (`docs/rooms-lab.md`). Nada foi executado em aparelho.
 
 ## 6.0.0 — Oráculo de uma só voz, pendências da auditoria e visual Miami noir
 

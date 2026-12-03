@@ -100,14 +100,15 @@ class OverlayService : Service() {
     private val btcOracle = OracleDesk(Instrument.BTCUSDT, clock = System::currentTimeMillis) { engine.config }; private val goldOracle = OracleDesk(Instrument.XAUUSD, clock = System::currentTimeMillis) { engine.config }
     private val oracleViews = java.util.concurrent.ConcurrentHashMap<String, OracleView>()
     // the Oráculo's single voice: one mind per instrument, fed with everything the app reads
-    private val btcMind = OracleMind(Instrument.BTCUSDT.defaultCost) { String.format(java.util.Locale("pt", "BR"), "%,.0f", it) }
-    private val goldMind = OracleMind(Instrument.XAUUSD.defaultCost) { String.format(java.util.Locale("pt", "BR"), "%,.2f", it) }
+    private val btcMind = OracleMind(Instrument.BTCUSDT.defaultCost, "1 BTC", true) { String.format(java.util.Locale("pt", "BR"), "%,.0f", it) }
+    private val goldMind = OracleMind(Instrument.XAUUSD.defaultCost, "1 onça", false) { String.format(java.util.Locale("pt", "BR"), "%,.2f", it) }
+    private var carryHigh = Double.NaN; private var carryLow = Double.NaN
     private val mindViews = java.util.concurrent.ConcurrentHashMap<String, MindView>(); private var savedRoom: String? = null; private var aliveAt = 0L
     private var oracleWin: OracleWindow? = null; private var oracleParams: WindowManager.LayoutParams? = null; private var goldBars = 0
     private var feed: BinanceFeed? = null
     private var tone: ToneGenerator? = null
     // the phone's own speech engine reads the Oráculo's sentence; silent when the engine or the Portuguese voice is missing
-    private var tts: android.speech.tts.TextToSpeech? = null; @Volatile private var ttsOk = false; private var spokenAt = 0L
+    private var tts: android.speech.tts.TextToSpeech? = null; @Volatile private var ttsOk = false
     private var runner: RobotRunner? = null
 
     @Volatile private var btc: ScalpDesk.Update? = null
@@ -115,7 +116,12 @@ class OverlayService : Service() {
     @Volatile private var conn: ConnStatus? = null
     private var lastAlert = ""; private var lastAlertAt = 0L
     private var lastRobotState: RobotState? = null
-    private val tick = object : Runnable { override fun run() { runCatching { runner?.tick(); goldTick() }; workerH.postDelayed(this, 1000) } }
+    /** Once a second: with the feed silent no update arrives, so the rooms' clock is run from here and the time exit is still announced. */
+    private fun silentClock() { val o = roomsDesk.op ?: return; if (feed?.isStale() != true) return; val now = System.currentTimeMillis()
+        val ra = roomsDesk.update(null, btc?.signal?.price ?: o.entry, now); if (ra.isEmpty()) return
+        lastRoomAlert = ra.last(); ra.forEach { a -> main.post { deliverRoom(a) } }; val sv = roomsDesk.save(); savedRoom = sv; prefs.roomOp = sv
+        LiveState.rooms["BTCUSDT"] = RoomsLive(null, roomsDesk.op, lastRoomAlert, null); main.post(::render) }
+    private val tick = object : Runnable { override fun run() { runCatching { runner?.tick(); goldTick() }; runCatching { silentClock() }; workerH.postDelayed(this, 1000) } }
     private val clock = object : Runnable { override fun run() { render(); main.postDelayed(this, 1000) } }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -126,13 +132,13 @@ class OverlayService : Service() {
         if (!android.provider.Settings.canDrawOverlays(this) || runCatching { startInForeground() }.isFailure) { dead = true; stopSelf(); return }
         buildEngines()
         // an unexpected death is noticed by the flag that stayed up: say so now, then keep the flag and the alarm while running
-        if (prefs.runFlag && prefs.alive > 0 && System.currentTimeMillis() - prefs.alive > 60_000) WatchdogReceiver.notifyKilled(this, prefs.alive)
+        WatchdogReceiver.clearNotice(this); prefs.killNotified = false          // the user is turning it on: any old "parou" notice is over
         prefs.runFlag = true; prefs.alive = System.currentTimeMillis(); WatchdogReceiver.schedule(this)
         savedRoom = prefs.roomOp; if (savedRoom!!.isNotEmpty()) roomsDesk.restore(savedRoom!!)          // the rooms' open operation survives a restart: its FECHE is still announced
         runner = RobotRunner(this, workerH, main) { render() }.also { it.active = prefs.execEnabled }
         buildWindows()
         tone = runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, prefs.soundVolume) }.getOrNull()
-        tts = runCatching { android.speech.tts.TextToSpeech(this) { st -> ttsOk = st == android.speech.tts.TextToSpeech.SUCCESS && runCatching { (tts?.setLanguage(java.util.Locale("pt", "BR")) ?: -2) >= 0 }.getOrDefault(false); runCatching { tts?.setSpeechRate(1.15f) } } }.getOrNull()
+        if (prefs.oracleVoice) tts = runCatching { android.speech.tts.TextToSpeech(this) { st -> ttsOk = st == android.speech.tts.TextToSpeech.SUCCESS && runCatching { (tts?.setLanguage(java.util.Locale("pt", "BR")) ?: -2) >= 0 }.getOrDefault(false); runCatching { tts?.setSpeechRate(1.15f); tts?.setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build()) } } }.getOrNull()
         feed = BinanceFeed("BTCUSDT", ::onCandles, { s -> conn = s; main.post(::render) }, staleMs = engine.config.staleMs).also { it.start() }
         workerH.postDelayed(tick, 1000); main.post(clock); LiveState.running = true
     }
@@ -158,7 +164,9 @@ class OverlayService : Service() {
         val c = prefs.engineConfig(); val sc = prefs.scalpConfig()
         engine = LiveEngine(c); btcDesk = ScalpDesk(Instrument.BTCUSDT, c, sc); goldDesk = ScalpDesk(Instrument.XAUUSD, c, sc)
         alerts.prefs = prefs.alertPrefs(); oracleViews.clear()
-        for (o in listOf(btcOracle, goldOracle)) { o.reset(); o.level = prefs.oracleLevel; o.memory.restore(prefs.oracleMemory(o.inst.symbol)) }
+        btcMind.reset(); goldMind.reset(); mindViews.clear()
+        for (o in listOf(btcOracle, goldOracle)) { if (o.op == null) o.reset()          // a settings change never drops an operation being followed
+            o.level = prefs.oracleLevel; o.memory.restore(prefs.oracleMemory(o.inst.symbol)) }
     }
 
     /** Settings changed while running: new engine parameters, alert preferences and windows. */
@@ -201,11 +209,12 @@ class OverlayService : Service() {
         log.event("ROOMS_" + a.kind.name, a.time, (a.text + " | " + a.why).replace(',', ' '))
         if (!prefs.alertBtc) return
         lastAlert = "Salas: " + a.text; lastAlertAt = a.time
-        val close = a.kind == RoomAlertKind.FECHE; val go = mayBuzz(if (close) 3 else 2)
-        if (prefs.vibrate && go) { val on = prefs.vibrateStrength.coerceIn(1, 255)
+        val close = a.kind == RoomAlertKind.FECHE
+        buzz(if (close) 3 else 2, if (close) 1150 else 600) {
+        if (prefs.vibrate) { val on = prefs.vibrateStrength.coerceIn(1, 255)
             val t = if (close) longArrayOf(0, 300, 120, 300, 120, 300) else LongArray(1 + 2 * a.minutes.coerceAtMost(3)) { if (it == 0) 0 else if (it % 2 == 1) 110 else 80 }
             runCatching { getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createWaveform(t, IntArray(t.size) { if (it % 2 == 1) on else 0 }, -1)) } }
-        if (prefs.sound && go) runCatching { tone?.startTone(if (close) ToneGenerator.TONE_PROP_NACK else if (a.dir > 0) ToneGenerator.TONE_PROP_BEEP else ToneGenerator.TONE_PROP_BEEP2, if (close) 450 else 220) }
+        if (prefs.sound) runCatching { tone?.startTone(if (close) ToneGenerator.TONE_PROP_NACK else if (a.dir > 0) ToneGenerator.TONE_PROP_BEEP else ToneGenerator.TONE_PROP_BEEP2, if (close) 450 else 220) } }
         render()
     }
 
@@ -268,23 +277,29 @@ class OverlayService : Service() {
         if (fired.isNotEmpty()) main.post { fired.forEach(::deliver) }
         val od = if (sym == "XAUUSD") goldOracle else btcOracle
         val audible = prefs.alertOn(AlertType.ORACULO) && (if (sym == "XAUUSD") prefs.alertGold else prefs.alertBtc)
-        val ex = if (sym == "BTCUSDT") feed?.book?.drainExtremes() else null          // trades between two updates: a touch of the target or stop is not lost
+        // trades between two updates: a touch of the target or stop is not lost, and nothing is thrown away while nobody could check it (reconnecting, no panel)
+        if (sym == "BTCUSDT") feed?.book?.drainExtremes()?.let { carryHigh = if (carryHigh.isNaN()) it.first else maxOf(carryHigh, it.first); carryLow = if (carryLow.isNaN()) it.second else minOf(carryLow, it.second) }
+        var ex = if (sym == "BTCUSDT" && !carryHigh.isNaN()) carryHigh to carryLow else null
+        // an operation put back after a restart is judged on everything traded since it started, stop first
+        if (sym == "BTCUSDT" && roomsDesk.restored) roomsDesk.op?.let { o -> val since = btcRecent.filter { it.openTime + 60_000 > o.start }
+            if (since.isNotEmpty()) ex = maxOf(since.maxOf { it.high }, ex?.first ?: g.price) to minOf(since.minOf { it.low }, ex?.second ?: g.price) }
         val (ov, said) = od.update(g, up.panel, up.features, OracleInput(closedCandle, now, eventMs, receivedMs, spreadHigh, feedLatency, roomViews[sym], ex?.first ?: Double.NaN, ex?.second ?: Double.NaN)); oracleViews[sym] = ov
-        mindViews[sym] = (if (sym == "XAUUSD") goldMind else btcMind).update(ov, roomViews[sym], if (sym == "BTCUSDT") roomsDesk.op else null, g.pos?.dir ?: g.early, said, od.wisdom, now)
         if (now - aliveAt > 15_000) { aliveAt = now; prefs.alive = now }
-        // spoken only for the sentences that answer a real event (entry, exit, warning) of the symbol on the panel
-        if (said.isNotEmpty() && audible && sym == prefs.symbol && prefs.oracleVoice && ttsOk) mindViews[sym]?.talk?.firstOrNull { it.tone != 0 }?.let { l -> if (l.time > spokenAt) { spokenAt = l.time
-            runCatching { tts?.speak(l.text, if (l.tone == 3) android.speech.tts.TextToSpeech.QUEUE_FLUSH else android.speech.tts.TextToSpeech.QUEUE_ADD, null, "o" + l.time) } } }
         for (t in od.drainTrades()) log.event("ORACLE_TRADE", t.exitTime, "$sym ${t.level.name} ${t.dir} ${t.why} ${t.kind} entry=${t.entry} exit=${t.exit} net=${"%.2f".format(java.util.Locale.US, t.net)} bars=${t.bars} sec=${t.second}")
         if (closedCandle && up.panel != null) prefs.saveOracleMemory(sym, od.memory.serialize())
         if (said.isNotEmpty()) main.post { said.forEach { deliverOracle(it, audible) } }
         val rv = roomViews[sym]
         if (sym == "BTCUSDT") {
             val ra = roomsDesk.update(if (stale || !connected) null else rv, g.price, now, maxOf(g.price, ex?.first ?: g.price), minOf(g.price, ex?.second ?: g.price))      // without data only the clock runs: the time exit is still announced
-            if (ra.isNotEmpty()) { lastRoomAlert = ra.last(); ra.forEachIndexed { k, a -> main.postDelayed({ deliverRoom(a) }, k * 700L) } }       // FECHE first, the new entry a moment later: two buzzes, not one
-            val sv = roomsDesk.save(); if (sv != savedRoom) { savedRoom = sv; prefs.roomOp = sv }
+            if (ra.isNotEmpty()) { lastRoomAlert = ra.last(); ra.forEachIndexed { k, a -> main.postDelayed({ deliverRoom(a) }, k * 1400L) } }       // FECHE first, the new entry a moment later: two buzzes, not one
+            val sv = roomsDesk.save(); if (sv != savedRoom) { savedRoom = sv; prefs.roomOp = sv }          // written at once (commit): a FECHE is not repeated after a kill
             LiveState.rooms[sym] = RoomsLive(rv, roomsDesk.op, lastRoomAlert, rv?.team(pn?.buyers?.size ?: 0, pn?.sellers?.size ?: 0))
         } else LiveState.rooms[sym] = RoomsLive(rv, null, null, rv?.team(pn?.buyers?.size ?: 0, pn?.sellers?.size ?: 0))
+        if ((!(stale || !connected) && up.panel != null && up.features != null) || (sym == "BTCUSDT" && roomsDesk.op == null && od.op == null)) { carryHigh = Double.NaN; carryLow = Double.NaN }
+        runCatching { mindViews[sym] = (if (sym == "XAUUSD") goldMind else btcMind).update(ov, roomViews[sym], if (sym == "BTCUSDT") roomsDesk.op else null, g.pos?.dir ?: g.early, said, od.wisdom, now) }.onFailure { log.event("MIND_ERROR", now, it.toString().replace(',', ' ')) }          // the voice must never take the signals down with it
+        // spoken: only a sentence written in this very update, in its short form; an entry or exit cuts whatever was being said
+        if (audible && prefs.sound && sym == prefs.symbol && prefs.oracleVoice && ttsOk) mindViews[sym]?.talk?.firstOrNull { it.time == now && it.spoken.isNotEmpty() }?.let { l ->
+            runCatching { tts?.speak(l.spoken, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "o" + l.time) } }
     }
 
     /** The one tag every window shows while the rooms are in an operation: side and time left, with the levels on the long form. */
@@ -297,28 +312,31 @@ class OverlayService : Service() {
     // ---- alerts ----
 
     /** Several windows can speak in the same instant and the phone only plays the last buzz: the most urgent one wins, duplicates are dropped. */
-    private var buzzAt = 0L; private var buzzPri = 0
-    private fun mayBuzz(pri: Int): Boolean { val now = System.currentTimeMillis(); if (now - buzzAt < 450 && pri <= buzzPri) return false; buzzAt = now; buzzPri = pri; return true }
+    private var buzzUntil = 0L; private var buzzPri = 0
+    /** Plays [play] unless something at least as urgent is still sounding. An exit (priority 3) is never dropped: it is played right after. Main thread. */
+    private fun buzz(pri: Int, durMs: Long, play: () -> Unit) { val now = System.currentTimeMillis()
+        if (now < buzzUntil && pri <= buzzPri) { if (pri == 3) { val at = buzzUntil; buzzUntil = at + durMs + 150; main.postDelayed({ runCatching(play) }, at - now + 150) }; return }
+        buzzUntil = now + durMs + 150; buzzPri = pri; play() }
 
     private fun deliver(a: Alert) {
         lastAlert = a.text; lastAlertAt = System.currentTimeMillis(); log.event("ALERT_" + a.type.name, a.time, a.text.replace(',', ' '))
         val kind = when (a.type) { AlertType.COMPRA, AlertType.VENDA -> 0; AlertType.SAIDA, AlertType.REVERSAO, AlertType.PERDEU_FORCA, AlertType.INVALIDADO -> 1
             AlertType.CONEXAO_PERDIDA, AlertType.DADOS_ATRASADOS, AlertType.SPREAD_ELEVADO, AlertType.RISCO_EXCESSIVO -> 2; else -> 3 }
-        val go = mayBuzz(if (kind == 1) 3 else if (kind == 0) 2 else 1)
-        if (prefs.vibrate && go) {
+        buzz(if (kind == 1) 3 else if (kind == 0) 2 else 1, if (a.type == AlertType.SAIDA) 950 else 450) {
+        if (prefs.vibrate) {
             val on = prefs.vibrateStrength.coerceIn(1, 255)
             val t = when (kind) { 0 -> if (a.type == AlertType.VENDA) longArrayOf(0, 90, 70, 90, 70, 90) else longArrayOf(0, 90, 70, 90); 1 -> if (a.type == AlertType.SAIDA) longArrayOf(0, 250, 100, 250, 100, 250) else longArrayOf(0, 60, 60, 60); 2 -> longArrayOf(0, 400); else -> longArrayOf(0, 40) }
             val amp = IntArray(t.size) { if (it % 2 == 1) on else 0 }
             runCatching { getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createWaveform(t, amp, -1)) }
         }
-        if (prefs.sound && go) {
+        if (prefs.sound) {
             val tones = when (prefs.soundStyle) {
                 1 -> intArrayOf(ToneGenerator.TONE_CDMA_PIP, ToneGenerator.TONE_CDMA_ABBR_ALERT, ToneGenerator.TONE_SUP_ERROR, ToneGenerator.TONE_PROP_PROMPT)
                 2 -> intArrayOf(ToneGenerator.TONE_PROP_ACK, ToneGenerator.TONE_PROP_PROMPT, ToneGenerator.TONE_PROP_NACK, ToneGenerator.TONE_PROP_ACK)
                 else -> intArrayOf(ToneGenerator.TONE_PROP_BEEP, ToneGenerator.TONE_PROP_BEEP2, ToneGenerator.TONE_PROP_NACK, ToneGenerator.TONE_PROP_ACK)
             }
             runCatching { tone?.startTone(if (a.type == AlertType.VENDA) ToneGenerator.TONE_PROP_BEEP2 else tones[kind], if (a.type == AlertType.SAIDA) 320 else 180) }
-        }
+        } }
         render()
     }
 
@@ -332,18 +350,19 @@ class OverlayService : Service() {
             m.text.replace(',', ' ') + " | evento=${m.eventMs} recebido=${m.receivedMs} calculado=${m.computedMs} exibido=${m.emittedMs} total_ms=${m.totalLatency}")
         if (m.command != OracleCommand.NENHUM && audible) {
             lastAlert = m.text; lastAlertAt = m.emittedMs
-            val target = m.state == OracleState.ALVO; val go = mayBuzz(if (m.command == OracleCommand.SAIA) 3 else if (m.command == OracleCommand.COMPRA || m.command == OracleCommand.VENDA) 2 else 1)
-            if (prefs.vibrate && go) {
+            val target = m.state == OracleState.ALVO
+            buzz(if (m.command == OracleCommand.SAIA) 3 else if (m.command == OracleCommand.COMPRA || m.command == OracleCommand.VENDA) 2 else 1, if (m.command == OracleCommand.SAIA) 950 else 500) {
+            if (prefs.vibrate) {
                 val on = prefs.vibrateStrength.coerceIn(1, 255)
                 val t = when { target -> longArrayOf(0, 500); m.command == OracleCommand.COMPRA -> longArrayOf(0, 90, 70, 90); m.command == OracleCommand.VENDA -> longArrayOf(0, 90, 70, 90, 70, 90)
                     m.command == OracleCommand.SAIA -> longArrayOf(0, 250, 100, 250, 100, 250); else -> longArrayOf(0, 60, 60, 60) }
                 runCatching { getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createWaveform(t, IntArray(t.size) { if (it % 2 == 1) on else 0 }, -1)) }
             }
-            if (prefs.sound && go) {
+            if (prefs.sound) {
                 val tn = when { target -> ToneGenerator.TONE_PROP_ACK; m.command == OracleCommand.COMPRA -> ToneGenerator.TONE_PROP_BEEP; m.command == OracleCommand.VENDA -> ToneGenerator.TONE_PROP_BEEP2
                     m.command == OracleCommand.SAIA -> ToneGenerator.TONE_PROP_NACK; else -> ToneGenerator.TONE_PROP_PROMPT }
                 runCatching { tone?.startTone(tn, if (m.command == OracleCommand.SAIA) 320 else 180) }
-            }
+            } }
         }
         render()
     }

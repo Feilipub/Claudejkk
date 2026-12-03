@@ -220,7 +220,7 @@ class RoomsDesk(private val holdMs: Long = 3000, /** The opposite side must stan
                 private val targetAtr: Double = RoomStats.targetAtr, private val stopAtr: Double = RoomStats.stopAtr, private val strongAtr: Double = RoomStats.strongAtr,
                 /** Close early when the rooms turn to the other side; and allow a new entry on the same side after a close. Both chosen by the lab. */
                 private val flipExit: Boolean = RoomStats.flipExit, private val rearm: Boolean = RoomStats.rearm) {
-    var op: RoomOp? = null; private set
+    @Volatile var op: RoomOp? = null; private set
     private var lastDir = 0; private var seenDir = 0; private var seenSince = 0L
     val trades = ArrayList<RoomTrade>()
 
@@ -231,7 +231,9 @@ class RoomsDesk(private val holdMs: Long = 3000, /** The opposite side must stan
     /** Puts back an operation written by [save]. One whose time already ran out is still restored, so the next update announces the FECHE. Bad text is ignored. */
     fun restore(s: String): Boolean = runCatching { val p = s.split(';'); if (p.size != 12) return false
         op = RoomOp(p[0].toInt(), p[1].toDouble(), p[2].toLong(), p[3].toInt(), RoomPlan(p[4].toInt(), p[5].toInt(), p[6].toDouble(), p[7].toDouble()), p[8].toDouble(), p[9].toDouble(), p[10].toDouble(), p[11].toBoolean())
-        lastDir = op!!.dir; true }.getOrDefault(false)
+        lastDir = op!!.dir; restored = true; true }.getOrDefault(false)
+    /** True from [restore] until the first update with a reading: the caller must pass the extremes since the operation started, not just the price. */
+    var restored = false; private set
 
     /** [high] and [low] are the extremes since the last call (the lab passes the candle's; live they are the price itself). */
     fun update(v: RoomsView?, price: Double, now: Long, high: Double = price, low: Double = price): List<RoomAlert> {
@@ -244,12 +246,16 @@ class RoomsDesk(private val holdMs: Long = 3000, /** The opposite side must stan
         val steady = now - seenSince >= holdMs
         val out = ArrayList<RoomAlert>(2)
         val cur = op
-        if (cur != null) {
+        if (cur != null && restored && now >= cur.end) {          // the time ran out while the app was closed: what happened in between is not known, so no target or stop is claimed
+            restored = false; out += RoomAlert(now, RoomAlertKind.FECHE, cur.dir, cur.minutes, "FECHE A OPERAÇÃO", "tempo encerrado com o aplicativo fechado · resultado desconhecido: confira na corretora")
+            trades += RoomTrade(cur.dir, cur.entry, price, cur.start, now, cur.minutes, "TEMPO", cur.atr); op = null
+        } else if (cur != null) {
+            restored = false
             val flipped = flipExit && v.dir == -cur.dir && now - seenSince >= flipMs
             val hitStop = !cur.stop.isNaN() && (if (cur.dir > 0) low <= cur.stop else high >= cur.stop)          // the stop is checked first: when both are inside one candle the loss counts
             val hitTarget = !hitStop && !cur.target.isNaN() && (if (cur.dir > 0) high >= cur.target else low <= cur.target)
             if (hitStop || hitTarget || now >= cur.end || flipped) {
-                val why = if (hitStop) "stop técnico atingido" else if (hitTarget) "ALVO ATINGIDO" else if (flipped) "as salas viraram para ${if (v.dir > 0) "COMPRA" else "VENDA"}" else "tempo do scalp de ${cur.minutes} min encerrado"
+                val why = if (hitStop) "stop técnico atingido" + (if (!cur.atr.isNaN() && (cur.stop - price) * cur.dir > 0.5 * cur.atr) " · o preço já passou do stop" else "") else if (hitTarget) "ALVO ATINGIDO" else if (flipped) "as salas viraram para ${if (v.dir > 0) "COMPRA" else "VENDA"}" else "tempo do scalp de ${cur.minutes} min encerrado"
                 out += RoomAlert(now, RoomAlertKind.FECHE, cur.dir, cur.minutes, "FECHE A OPERAÇÃO", why)
                 trades += RoomTrade(cur.dir, cur.entry, if (hitStop) cur.stop else if (hitTarget) cur.target else price, cur.start, now, cur.minutes,
                     if (hitStop) "STOP" else if (hitTarget) "ALVO" else if (flipped) "VIRADA" else "TEMPO", cur.atr); op = null
