@@ -86,6 +86,11 @@ fun roomsLab(args: Array<String>) {
     out("| Faixa de ATR | Escolha: expectativa | Teste: operações | Teste: acerto líquido | Teste: expectativa | Teste: antes do custo |"); out("|---|---|---|---|---|---|")
     for (b in 0..3) { val t = desk.trades.filter { bucket(it.atr) == b }
         out("| ${listOf("baixa", "média-baixa", "média-alta", "alta")[b]} | ${f(selBy[b])} | ${t.size} | ${if (t.isEmpty()) "–" else f(t.count { (it.exit - it.entry) * it.dir - cost > 0 } * 100.0 / t.size, 1) + "%"} | ${f(expOf(t))} | ${f(expOf(t) + cost)} |") }
+    out(""); out("Volatilidade extrema: só as entradas acima do percentil indicado do período de escolha. Serve para responder se existe alguma faixa em que o movimento paga o custo.")
+    out(""); out("| ATR mínimo (percentil da escolha) | Escolha: expectativa | Teste: operações | Teste: por dia | Teste: acerto líquido | Teste: expectativa | Teste: antes do custo |"); out("|---|---|---|---|---|---|---|")
+    for (pc in listOf(90, 95, 98, 99)) { val cut = q[(q.size.toLong() * pc / 100).toInt().coerceAtMost(q.size - 1)]; val st = selTrades.filter { it.atr >= cut }; val t = desk.trades.filter { it.atr >= cut }
+        out("| ${f(cut, 1)} (p$pc) | ${f(expOf(st))} | ${t.size} | ${f(t.size / ((n - split) / 1440.0), 1)} | ${if (t.isEmpty()) "–" else f(t.count { (it.exit - it.entry) * it.dir - cost > 0 } * 100.0 / t.size, 1) + "%"} | ${f(expOf(t))} | ${f(expOf(t) + cost)} |") }
+    out(""); out("Leitura: nenhuma faixa de volatilidade paga o custo de forma consistente. Onde o teste saiu positivo a escolha foi negativa, com poucas operações: é ruído.")
 
     // ---- 3. each trader, test period ----
     out(); out("## 3. Cada trader no período de teste"); out()

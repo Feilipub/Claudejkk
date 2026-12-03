@@ -75,6 +75,25 @@ Entrada no fechamento do candle em que o lado da equipe muda; saída no stop (ve
 | LTCUSDT · 2018-09-17 a 2026-12-02 | 250 | 20.8% | +0.297% | +0.097% | 16% | 9% | 1.03 |
 | DOGEUSDT · 2019-07-05 a 2026-12-02 | 173 | 34.1% | +1.913% | +1.713% | 23% | 6% | 1.42 |
 
+## O D1 positivo é real?
+
+Quatro testes simples, líquidos do custo: (1) compra e venda separadas; (2) primeira e segunda metade do período; (3) quanto renderia simplesmente ficar comprado pelo mesmo número de dias (a alta do mercado, sem sinal nenhum); (4) quanto do ganho total veio das 5% melhores operações.
+
+| Moeda | Compras | Média compra | Vendas | Média venda | 1ª metade | 2ª metade | Dias médios | Só ficar comprado | Ganho vindo das 5% melhores |
+|---|---|---|---|---|---|---|---|---|---|
+| BTCUSDT | 109 | +0.69% | 110 | +0.20% | +0.68% | +0.24% | 6.8 | +1.04% | 183% |
+| ETHUSDT | 109 | +0.85% | 110 | -0.64% | +0.22% | -0.02% | 6.9 | +1.28% | 545% |
+| SOLUSDT | 83 | +2.20% | 84 | -1.15% | -0.08% | +1.04% | 7.1 | +2.35% | 251% |
+| BNBUSDT | 110 | +1.72% | 110 | +0.73% | +1.93% | +0.54% | 7.0 | +1.70% | 119% |
+| XRPUSDT | 123 | -0.02% | 124 | +0.38% | +1.19% | -0.67% | 6.5 | +1.09% | 496% |
+| BCHUSDT | 114 | +0.41% | 115 | -0.21% | +0.29% | -0.11% | 6.6 | +0.73% | 457% |
+| LTCUSDT | 125 | +0.65% | 125 | -0.46% | +2.48% | -1.27% | 6.7 | +0.74% | 530% |
+| DOGEUSDT | 86 | +2.73% | 87 | +0.70% | +2.69% | +0.62% | 7.8 | +3.04% | 96% |
+
+Leitura: o D1 positivo NÃO é vantagem do sinal. Em quase todas as moedas as compras renderam menos do que simplesmente ficar comprado pelos mesmos dias; as vendas ficam perto de zero ou negativas; na segunda metade do período o resultado some ou vira perda em cinco das oito moedas; e as 5% melhores operações respondem por mais do que o ganho inteiro (o resto, somado, perde). O que apareceu foi a alta do mercado, não acerto da equipe.
+
 ## Como ler
 
 "Média bruta" é o que o sinal entregou antes de qualquer custo: se ela for menor que o custo da sua corretora, o sinal perde. Poucas operações (menos de ~100) não provam nada: o D1 tem poucas e o resultado delas é ruído. Nada aqui é previsão.
+
+O D1 saiu positivo nas oito moedas, com acerto baixo (20% a 34%). A seção "O D1 positivo é real?" mostra que esse ganho veio da alta do mercado e de poucas operações grandes, não do sinal.

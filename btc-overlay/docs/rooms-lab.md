@@ -72,6 +72,17 @@ Faixas pelos quartis do período de escolha: 26.9 / 43.9 / 70.3. A faixa mais al
 | média-alta | -2.56 | 12713 | 41.2% | -4.35 | 2.05 |
 | alta | -2.06 | 6872 | 43.3% | -2.61 | 3.79 |
 
+Volatilidade extrema: só as entradas acima do percentil indicado do período de escolha. Serve para responder se existe alguma faixa em que o movimento paga o custo.
+
+| ATR mínimo (percentil da escolha) | Escolha: expectativa | Teste: operações | Teste: por dia | Teste: acerto líquido | Teste: expectativa | Teste: antes do custo |
+|---|---|---|---|---|---|---|
+| 110.0 (p90) | -2.78 | 1656 | 5.9 | 45.0% | -0.90 | 5.50 |
+| 142.4 (p95) | -6.29 | 608 | 2.2 | 47.4% | 2.11 | 8.51 |
+| 187.5 (p98) | -17.35 | 149 | 0.5 | 43.6% | -3.11 | 3.29 |
+| 227.7 (p99) | -20.29 | 54 | 0.2 | 42.6% | -15.04 | -8.64 |
+
+Leitura: nenhuma faixa de volatilidade paga o custo de forma consistente. Onde o teste saiu positivo a escolha foi negativa, com poucas operações: é ruído.
+
 ## 3. Cada trader no período de teste
 
 Chamada = candle em que o trader toma um lado que não tinha no candle anterior. Resultado segurando 2 candles, depois do custo.
