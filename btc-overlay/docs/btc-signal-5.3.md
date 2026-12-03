@@ -75,3 +75,33 @@ Janela do Oráculo: faixa de comando, grade da operação (entrada, agora, alvo,
 
 Configurações › Oráculo: nível de agressividade com a estatística medida daquele nível.
 
+## 6. Resultados medidos (BTCUSDT real, custo de US$ 6,40 por operação)
+
+### Candles fechados, teste fora da amostra (2026-S2, 155 dias)
+
+| Nível | Operações/dia | Terminaram com ganho | Profit factor | Resultado médio por operação (1 BTC) | No lote 0,01 | Antes do custo |
+|---|---|---|---|---|---|---|
+| Referência 5.2 | 210 | 48,8% | 0,74 | −US$ 6,57 | −US$ 0,066 | −US$ 0,17 |
+| Agressivo | 258 | 46,3% | 0,74 | −US$ 6,43 | −US$ 0,064 | −US$ 0,03 |
+| Muito agressivo | 274 | 45,0% | 0,73 | −US$ 6,36 | −US$ 0,064 | +US$ 0,04 |
+| Ultra agressivo | 287 | 43,4% | 0,72 | −US$ 6,54 | −US$ 0,065 | −US$ 0,14 |
+
+### Dentro da vela, dados de 1 segundo (5 dias do período de teste, leituras a cada 10 s)
+
+| Nível | Operações/dia | Terminaram com ganho | Profit factor | Resultado médio | Segundo médio da entrada | Entradas antes do fechamento | Antecipação sobre a Referência | Preço melhor que a Referência | Entradas que a Referência nunca confirmou (acerto) |
+|---|---|---|---|---|---|---|---|---|---|
+| Referência 5.2 | 269 | 46,9% | 0,77 | −US$ 7,82 | 60 | 0% | — | — | — |
+| Agressivo | 440 | 45,4% | 0,76 | −US$ 7,91 | 46 | 57% | 45 s | US$ 23,56 | 841 (23,4%) |
+| Muito agressivo | 557 | 42,6% | 0,76 | −US$ 6,97 | 38 | 73% | 64 s | US$ 37,04 | 1.400 (21,4%) |
+| Ultra agressivo | 605 | 40,0% | 0,74 | −US$ 7,23 | 39 | 73% | 71 s | US$ 42,32 | 1.677 (19,2%) |
+
+### O que isso prova e o que não prova
+
+- **A demora foi resolvida.** O comando sai, em média, 45 a 71 segundos antes do que sairia esperando o fechamento, e quando a Referência também confirma a entrada o preço é US$ 24 a 42 melhor.
+- **Isso não virou lucro.** A antecipação é paga pelas entradas que nunca se confirmam: só 19% a 23% delas terminam com ganho. No fim, todos os níveis perdem em média o valor do custo por operação: antes do custo o resultado é praticamente zero, ou seja, o lado escolhido não acerta mais do que o acaso.
+- **Mais agressivo = mais operações, não mais acerto.** Do Agressivo ao Ultra o número de operações sobe e a parcela com ganho cai.
+- **Conta prática.** No lote 0,01, cerca de US$ 0,065 de perda média por comando seguido. Seguir todos os comandos do nível Agressivo (258 a 440 por dia) custou, no histórico, de US$ 17 a US$ 35 por dia.
+- **XAUUSD não foi medido.** Não há histórico de ouro no laboratório; para ele o Oráculo usa alvo técnico de 1 ATR e avisa que não há projeção.
+- **Paper trading.** Cada operação do Oráculo ao vivo fica gravada no registro do aplicativo (`ORACLE_TRADE`, com nível, motivo de saída, segundo da entrada e resultado), e cada comando com a trilha de latência. Não há ainda resultado de paper trading ao vivo desta versão: ele começa a existir quando o aplicativo rodar.
+
+Não verificado nesta versão: o aplicativo não foi executado em emulador nem em aparelho depois das mudanças (só compilação e 153 testes automáticos do motor); latência real no seu celular; consumo de bateria.
