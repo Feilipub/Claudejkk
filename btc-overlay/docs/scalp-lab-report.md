@@ -219,7 +219,7 @@ Conferência no teste (182849 sinais): 60.1% das durações reais caíram na fai
 
 ## 7. Velocidade
 
-Neste computador de teste: recalcular os indicadores sobre a janela de 500 candles leva 7.6 ms e a decisão completa do motor, por perfil: Conservador 29 µs, Agressivo 19 µs, Ultra agressivo 12 µs. No celular os tempos são maiores; o painel mostra a latência medida em cada análise.
+Neste computador de teste: recalcular os indicadores sobre a janela de 500 candles leva 7.8 ms e a decisão completa do motor, por perfil: Conservador 32 µs, Agressivo 28 µs, Ultra agressivo 20 µs. No celular os tempos são maiores; o painel mostra a latência medida em cada análise.
 
 ## 8. Oráculo: consenso ponderado e projeção de preço
 
@@ -351,7 +351,7 @@ Impulso = candle com corpo de pelo menos 0,8 ATR depois de três candles de corp
 
 ### Pesos por contexto (especialização dinâmica)
 
-Peso de cada especialista medido no treino separadamente em tendência fraca, moderada e forte (mesmo limite 0,6–1,4). Só é ligado no aplicativo se melhorar a expectativa na validação; o teste mostra o que aconteceu fora da amostra.
+Peso de cada especialista medido no treino separadamente em tendência fraca, moderada e forte (mesmo limite 0,6–1,4). Só é ligado no aplicativo se melhorar a expectativa na validação em pelo menos US$ 0,10 por operação (diferenças menores são ruído); o teste mostra o que aconteceu fora da amostra.
 
 | Nível · pesos | Operações | Por dia | Acerto líquido | Profit factor | Expectativa | Lucro líquido | Drawdown máx. | Maior sequência de perdas | Saiu no alvo | Saiu no stop | Saiu por reversão | Saiu por tempo | Candles médios |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -360,4 +360,4 @@ Peso de cada especialista medido no treino separadamente em tendência fraca, mo
 | Teste · fixos | 39916 | 257.5 | 46.3% | 0.74 | -6.43 | -256548 | 256917 | 17 | 46% | 37% | 17% | 0% | 2.5 |
 | Teste · por contexto | 39948 | 257.7 | 46.3% | 0.74 | -6.43 | -256841 | 257210 | 17 | 46% | 37% | 17% | 0% | 2.5 |
 
-Na validação os pesos por contexto foram melhores: ficam LIGADOS no aplicativo.
+Na validação os pesos por contexto não foram melhores que os fixos por margem real: ficam DESLIGADOS no aplicativo (a tabela é mantida só para consulta).

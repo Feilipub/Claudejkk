@@ -120,7 +120,7 @@ object ScalpStats {
         22 to doubleArrayOf(10916.0, 0.000, 0.882, 2.401, 0.500, 1.0, 3.0),
         23 to doubleArrayOf(6715.0, 0.000, 0.734, 2.598, 0.500, 1.0, 2.0)))
     /** Per-context weights were better than static ones on validation. */
-    const val ctxWeights = true
+    const val ctxWeights = false
     /** Oráculo level -> [operations per day, share with net profit, profit factor, net result per operation in USD per 1 BTC]. TEST period (out of sample), closed candles. */
     val oracleLevels: Map<String, DoubleArray> = mapOf("REFERENCIA" to doubleArrayOf(210.3, 0.488, 0.74, -6.57), "AGRESSIVO" to doubleArrayOf(257.5, 0.463, 0.74, -6.43), "MUITO" to doubleArrayOf(273.5, 0.449, 0.73, -6.36), "ULTRA" to doubleArrayOf(287.3, 0.435, 0.72, -6.53))
     /** specialist id -> share right after cost by trend context (weak, moderate, strong; 0 = too few calls). Training period. */
