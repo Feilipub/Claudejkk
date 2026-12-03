@@ -56,6 +56,11 @@ class BinanceFeed(
     @Volatile private var lastMsgAt = 0L
     @Volatile private var clockOffset = 0L
     @Volatile private var latency: Long? = null
+    /** Exchange event time of the latest kline, converted to this device's clock (0 = none yet), and when it arrived. */
+    @Volatile var lastEventAt = 0L; private set
+    val lastReceivedAt get() = lastMsgAt
+    /** Exchange event -> app delay of the latest kline in ms (-1 = unknown). */
+    val feedLatency get() = latency ?: -1L
     @Volatile private var state = ConnStatus.State.CONECTANDO
     @Volatile var reconnects = 0; private set
     private var wsIndex = 0
@@ -175,7 +180,7 @@ class BinanceFeed(
         }
         val k = BinanceParse.kline(text) ?: return
         lastMsgAt = clock(); backoff.reset()
-        if (k.eventTime > 0) latency = (clock() + clockOffset - k.eventTime).coerceAtLeast(0)
+        if (k.eventTime > 0) { latency = (clock() + clockOffset - k.eventTime).coerceAtLeast(0); lastEventAt = k.eventTime - clockOffset }
         if (state != ConnStatus.State.AO_VIVO) status(ConnStatus.State.AO_VIVO)
         when (book.onKline(k.candle, k.final)) {
             CandleBook.Event.IGNORED -> return

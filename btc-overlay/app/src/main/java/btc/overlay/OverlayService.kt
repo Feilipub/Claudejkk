@@ -31,7 +31,11 @@ import btc.engine.AlertType
 import btc.engine.BinanceFeed
 import btc.engine.Advice
 import btc.engine.Box
+import btc.engine.OracleCommand
 import btc.engine.OracleDesk
+import btc.engine.OracleInput
+import btc.engine.OracleMessage
+import btc.engine.OracleState
 import btc.engine.OracleView
 import btc.engine.Specialists
 import btc.engine.Candle
@@ -85,7 +89,7 @@ class OverlayService : Service() {
     private lateinit var log: TradeLog
     private val alerts = AlertEngine()
     // Oráculo: one desk per instrument, never mixed
-    private val btcOracle = OracleDesk(Instrument.BTCUSDT) { engine.config }; private val goldOracle = OracleDesk(Instrument.XAUUSD) { engine.config }
+    private val btcOracle = OracleDesk(Instrument.BTCUSDT, clock = System::currentTimeMillis) { engine.config }; private val goldOracle = OracleDesk(Instrument.XAUUSD, clock = System::currentTimeMillis) { engine.config }
     private val oracleViews = java.util.concurrent.ConcurrentHashMap<String, OracleView>()
     private var oracleWin: OracleWindow? = null; private var oracleParams: WindowManager.LayoutParams? = null; private var goldBars = 0
     private var feed: BinanceFeed? = null
@@ -132,7 +136,8 @@ class OverlayService : Service() {
     private fun buildEngines() {
         val c = prefs.engineConfig(); val sc = prefs.scalpConfig()
         engine = LiveEngine(c); btcDesk = ScalpDesk(Instrument.BTCUSDT, c, sc); goldDesk = ScalpDesk(Instrument.XAUUSD, c, sc)
-        alerts.prefs = prefs.alertPrefs(); btcOracle.reset(); goldOracle.reset(); oracleViews.clear()
+        alerts.prefs = prefs.alertPrefs(); oracleViews.clear()
+        for (o in listOf(btcOracle, goldOracle)) { o.reset(); o.level = prefs.oracleLevel; o.memory.restore(prefs.oracleMemory(o.inst.symbol)) }
     }
 
     /** Settings changed while running: new engine parameters, alert preferences and windows. */
@@ -169,7 +174,8 @@ class OverlayService : Service() {
         val q = RobotHub.screen?.takeIf { now - RobotHub.screenAt < 3000 && it.confident && it.instrument == Instrument.BTCUSDT }?.quote
         var up = btcDesk.update(candles, closed, q?.spread ?: Double.NaN, stale, problems, f, nowMs = now); btcRecent = candles.takeLast(30)
         up = ScalpDesk.Update(up.signal.copy(latencyMicros = (System.nanoTime() - t0) / 1000), up.panel, up.trades, up.opened, up.change, up.features)
-        publish(up, now, conn?.state != ConnStatus.State.RECONECTANDO, stale, q?.let { it.spread > Instrument.BTCUSDT.maxSpread } ?: false, closed)
+        val fd = feed
+        publish(up, now, conn?.state != ConnStatus.State.RECONECTANDO, stale, q?.let { it.spread > Instrument.BTCUSDT.maxSpread } ?: false, closed, fd?.lastEventAt ?: 0L, fd?.lastReceivedAt ?: 0L, fd?.feedLatency ?: -1L)
         btc = up; main.post(::render)
     }
 
@@ -187,14 +193,14 @@ class OverlayService : Service() {
         if (!reading) up = ScalpDesk.Update(up.signal.copy(blocked = "XAUUSD usa o preço da sua corretora: ligue a leitura da tela do MetaTrader em Configurações › Execução e leitura de tela"), null, emptyList(), false, null, null)
         else if (q == null && cs.size < ScalpDesk.MIN_CANDLES) up = ScalpDesk.Update(up.signal.copy(blocked = "Abra o XAUUSD no MetaTrader para o aplicativo ler o preço · " + up.signal.blocked), null, emptyList(), false, null, null)
         val newBar = cs.size != goldBars; goldBars = cs.size
-        publish(up, now, reading, stale, q?.let { it.spread > Instrument.XAUUSD.maxSpread } ?: false, newBar)
+        publish(up, now, reading, stale, q?.let { it.spread > Instrument.XAUUSD.maxSpread } ?: false, newBar, 0L, if (q != null) now else 0L, -1L)     // the broker's screen carries no event time: never estimated
         gold = up; main.post(::render)
     }
 
     /** Opinion and scalper message as of the last CLOSED candle, per symbol: alerts about them never follow the flicker of the open candle. */
     private val settled = HashMap<String, Triple<Int, String, String>>()
 
-    private fun publish(up: ScalpDesk.Update, now: Long, connected: Boolean, stale: Boolean, spreadHigh: Boolean, closedCandle: Boolean = false) {
+    private fun publish(up: ScalpDesk.Update, now: Long, connected: Boolean, stale: Boolean, spreadHigh: Boolean, closedCandle: Boolean, eventMs: Long, receivedMs: Long, feedLatency: Long) {
         val g = up.signal; val sym = g.symbol
         LiveState.signals[sym] = g; up.panel?.let { LiveState.panels[sym] = it } ?: LiveState.panels.remove(sym)
         for (t in up.trades) log.trade(toTrade(t))
@@ -210,8 +216,12 @@ class OverlayService : Service() {
             if (g.exit) g.exitWhy else if (g.state != ScalpState.AGUARDAR) "força ${g.strength}" else "",
             set.second, set.third))
         if (fired.isNotEmpty()) main.post { fired.forEach(::deliver) }
-        val (ov, said) = (if (sym == "XAUUSD") goldOracle else btcOracle).update(g, up.panel, up.features, closedCandle, now); oracleViews[sym] = ov
-        if (said.isNotEmpty() && prefs.alertOn(AlertType.ORACULO) && (if (sym == "XAUUSD") prefs.alertGold else prefs.alertBtc)) main.post { deliver(Alert(AlertType.ORACULO, sym, now, said.last().text)) }
+        val od = if (sym == "XAUUSD") goldOracle else btcOracle
+        val (ov, said) = od.update(g, up.panel, up.features, OracleInput(closedCandle, now, eventMs, receivedMs, spreadHigh, feedLatency)); oracleViews[sym] = ov
+        for (t in od.drainTrades()) log.event("ORACLE_TRADE", t.exitTime, "$sym ${t.level.name} ${t.dir} ${t.why} ${t.kind} entry=${t.entry} exit=${t.exit} net=${"%.2f".format(java.util.Locale.US, t.net)} bars=${t.bars} sec=${t.second}")
+        if (closedCandle && up.panel != null) prefs.saveOracleMemory(sym, od.memory.serialize())
+        val audible = prefs.alertOn(AlertType.ORACULO) && (if (sym == "XAUUSD") prefs.alertGold else prefs.alertBtc)
+        if (said.isNotEmpty()) main.post { said.forEach { deliverOracle(it, audible) } }
     }
 
     private fun toTrade(t: ScalpTrade) = Trade(t.dir, t.entryTime, t.exitTime, t.entry, t.exit, t.pnlNet, t.bars, Grade.entries[minOf(t.quality.ordinal, 3)], t.regime, t.reason.replace(',', ' '), 0.0, 0.0)
@@ -235,6 +245,32 @@ class OverlayService : Service() {
                 else -> intArrayOf(ToneGenerator.TONE_PROP_BEEP, ToneGenerator.TONE_PROP_BEEP2, ToneGenerator.TONE_PROP_NACK, ToneGenerator.TONE_PROP_ACK)
             }
             runCatching { tone?.startTone(tones[kind], if (a.type == AlertType.SAIDA) 320 else 180) }
+        }
+        render()
+    }
+
+    /**
+     * A message of the Oráculo reaches the screen: stamps the emission time (the last step of the latency trail),
+     * logs the whole trail and gives each command its own vibration, so it can be told apart with the phone muted.
+     */
+    private fun deliverOracle(m: OracleMessage, audible: Boolean) {
+        m.emittedMs = System.currentTimeMillis()
+        log.event("ORACLE_" + (if (m.command == OracleCommand.NENHUM) m.state.name else m.command.name), m.time,
+            m.text.replace(',', ' ') + " | evento=${m.eventMs} recebido=${m.receivedMs} calculado=${m.computedMs} exibido=${m.emittedMs} total_ms=${m.totalLatency}")
+        if (m.command != OracleCommand.NENHUM && audible) {
+            lastAlert = m.text; lastAlertAt = m.emittedMs
+            val target = m.state == OracleState.ALVO
+            if (prefs.vibrate) {
+                val on = prefs.vibrateStrength.coerceIn(1, 255)
+                val t = when { target -> longArrayOf(0, 500); m.command == OracleCommand.COMPRA -> longArrayOf(0, 90, 70, 90); m.command == OracleCommand.VENDA -> longArrayOf(0, 90, 70, 90, 70, 90)
+                    m.command == OracleCommand.SAIA -> longArrayOf(0, 250, 100, 250, 100, 250); else -> longArrayOf(0, 60, 60, 60) }
+                runCatching { getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createWaveform(t, IntArray(t.size) { if (it % 2 == 1) on else 0 }, -1)) }
+            }
+            if (prefs.sound) {
+                val tn = when { target -> ToneGenerator.TONE_PROP_ACK; m.command == OracleCommand.COMPRA -> ToneGenerator.TONE_PROP_BEEP; m.command == OracleCommand.VENDA -> ToneGenerator.TONE_PROP_BEEP2
+                    m.command == OracleCommand.SAIA -> ToneGenerator.TONE_PROP_NACK; else -> ToneGenerator.TONE_PROP_PROMPT }
+                runCatching { tone?.startTone(tn, if (m.command == OracleCommand.SAIA) 320 else 180) }
+            }
         }
         render()
     }

@@ -32,7 +32,7 @@ fun scalpLab(args: Array<String>) {
     fun d(i: Int) = Instant.ofEpochMilli(times[minOf(i, n - 1)]).toString().take(10)
     val sb = StringBuilder(); fun out(s: String = "") { sb.appendLine(s); println(s) }
 
-    out("# BTC Signal 5.1 — Laboratório de scalping: três perfis")
+    out("# BTC Signal 5.3 — Laboratório de scalping: três perfis")
     out(); out("Dados reais Binance BTCUSDT M1, ${d(trainA)} a ${d(n - 1)} (${n - trainA} candles). Custo por operação: US$ $cost por 1 BTC (spread da corretora).")
     out("Tudo aqui é simulação sobre preços históricos: nenhuma ordem real foi enviada. Entrada e saída no fechamento do candle M1; nenhum dado futuro entra no sinal.")
     out("Livro de ofertas, open interest e liquidações não têm histórico público de 1 minuto, então não participam deste teste. XAUUSD não foi testado: não há histórico da corretora.")
@@ -181,6 +181,12 @@ fun scalpLab(args: Array<String>) {
         for (i in testA until n) { val dd = spec[id - 1][i].toInt(); if (dd == 0 || dd == 2) continue; mine++; for (o in 1..Specialists.COUNT) if (o != id && o != Specialists.RISK && spec[o - 1][i].toInt() == dd) same[o]++ }
         val best = (1..Specialists.COUNT).maxByOrNull { same[it] }!!
         out(String.format(Locale.US, "| %d | %s | %d | %s | %.0f%% |", id, Specialists.titles[id - 1], mine, Specialists.titles[best - 1], if (mine == 0) 0.0 else same[best] * 100.0 / mine)) }
+    // per-context hit rate of each specialist, TRAINING period only
+    val ctxTable = HashMap<Int, DoubleArray>()
+    for (id in (1..Specialists.COUNT).filter { it != Specialists.RISK }) { val row = DoubleArray(3)
+        for (cx in 0..2) { val v = calls(trainA, valA, chosen) { if (bucket[it].toInt() / 4 == cx) spec[id - 1][it].toInt() else 0 }; row[cx] = if (v.first >= 200) v.second else 0.0 }
+        ctxTable[id] = row }
+    val (useCtx, levelStats) = oracleSupreme(f, times, spec, trigP[0], bucket, cfg, inst, valA, testA, n, cost, ctxTable) { out(it) }
     File(args[2]).writeText(sb.toString())
 
     // ---- generated calibration tables ----
@@ -194,5 +200,9 @@ fun scalpLab(args: Array<String>) {
     g.append("    val specialistDuration: Map<Int, IntArray> = mapOf(\n" + specDur.keys.sorted().joinToString(",\n") { "        $it to ${ia(specDur[it]!!)}" } + ")\n")
     g.append("    /** Oráculo: symbol -> cell -> [samples, MFE q25, q50, q75 (ATR), P(target before invalidation), bars to target q25, q75]. Training period only. */\n    val oracle: Map<String, Map<Int, DoubleArray>> = mapOf(\"BTCUSDT\" to mapOf(\n" +
         oTable.keys.sorted().joinToString(",\n") { String.format(Locale.US, "        %d to doubleArrayOf(%.1f, %.3f, %.3f, %.3f, %.3f, %.1f, %.1f)", it, oTable[it]!![0], oTable[it]!![1], oTable[it]!![2], oTable[it]!![3], oTable[it]!![4], oTable[it]!![5], oTable[it]!![6]) } + "))\n}\n")
+    g.setLength(g.length - 2)
+    g.append("    /** Per-context weights were better than static ones on validation. */\n    const val ctxWeights = $useCtx\n")
+    g.append("    /** Oráculo level -> [operations per day, share with net profit, profit factor, net result per operation in USD per 1 BTC]. TEST period (out of sample), closed candles. */\n    val oracleLevels: Map<String, DoubleArray> = mapOf(" + levelStats.keys.sorted().joinToString(", ") { String.format(Locale.US, "\"%s\" to doubleArrayOf(%.1f, %.3f, %.2f, %.2f)", it.name, levelStats[it]!![0], levelStats[it]!![1], levelStats[it]!![2], levelStats[it]!![3]) } + ")\n")
+    g.append("    /** specialist id -> share right after cost by trend context (weak, moderate, strong; 0 = too few calls). Training period. */\n    val specialistCtx: Map<Int, DoubleArray> = mapOf(" + ctxTable.keys.sorted().joinToString(", ") { String.format(Locale.US, "%d to doubleArrayOf(%.3f, %.3f, %.3f)", it, ctxTable[it]!![0], ctxTable[it]!![1], ctxTable[it]!![2]) } + ")\n}\n")
     File(args[3]).writeText(g.toString())
 }

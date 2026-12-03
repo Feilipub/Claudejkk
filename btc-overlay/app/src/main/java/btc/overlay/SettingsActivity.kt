@@ -9,8 +9,10 @@ import android.widget.ScrollView
 import android.widget.Toast
 import btc.engine.AlertType
 import btc.engine.Group
+import btc.engine.OracleLevel
 import btc.engine.ScalpProfile
 import btc.engine.ScalpProfiles
+import btc.engine.ScalpStats
 import btc.overlay.ui.Form.slider
 import btc.overlay.ui.Form.toggle
 import btc.overlay.ui.Theme
@@ -98,8 +100,10 @@ class SettingsActivity : Activity() {
                 sl("Opacidade do ícone", 30, 100, prefs.iconAlpha, 2, { "$it%" }) { prefs.iconAlpha = it }
                 sw("Mostrar a duração de cada especialista", prefs.specDurations) { prefs.specDurations = it }
             }, lp(top = 14))
-            addView(section("Oráculo", "Terceira janela: porta-voz dos especialistas. Mensagens curtas, projeção de preço com base em movimentos passados parecidos e histórico. Não envia ordens.") {
+            addView(section("Oráculo", "Porta-voz operacional dos especialistas: ENTRE NO SCALP (compra ou venda), SAIA DO SCALP e ATENÇÃO, com alvo, stop técnico e acompanhamento da operação. São avisos para você decidir no MetaTrader: o Oráculo nunca envia ordens.") {
                 sw("Mostrar a janela do Oráculo", prefs.oracleVisible) { prefs.oracleVisible = it }
+                label("Agressividade das entradas do Oráculo"); pick(OracleLevel.entries.filter { it != OracleLevel.REFERENCIA }, prefs.oracleLevel, { it.label }) { prefs.oracleLevel = it; build() }
+                addView(text(prefs.oracleLevel.let { "Consenso mínimo ${it.dirScore} · leitura rápida ${it.fastScore} · a leitura precisa durar ${it.holdSeconds} s dentro da vela. O nível muda só a sensibilidade para achar entradas: nunca o tamanho da posição. Mais sinais não significa mais acerto." + (ScalpStats.oracleLevels[it.name]?.let { s -> String.format(java.util.Locale.US, " Medido fora da amostra em BTCUSDT (candles fechados, custo incluído): %.0f operações por dia, %.0f%% terminaram com ganho, profit factor %.2f, resultado médio de US$ %.2f por operação por 1 BTC (US$ %.3f no lote 0,01).%s", s[0], s[1] * 100, s[2], s[3], s[3] / 100, if (s[3] < 0) " Resultado médio negativo: seguir todos os comandos perdeu dinheiro nesse período." else "") } ?: " Sem estatística medida para este nível.") }, 12f, Theme.MUTED, Theme.REGULAR), lp(top = 6))
                 sl("Opacidade do Oráculo", 30, 100, prefs.oracleAlpha, 2, { "$it%" }) { prefs.oracleAlpha = it }
             }, lp(top = 14))
             addView(section("Aparência") {

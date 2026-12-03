@@ -84,6 +84,7 @@ private fun corr(f: Features, a: Int, b: Int, sample: IntArray): Double {
 fun main(args: Array<String>) {
     if (args[0] == "council") { councilBacktest(args); return }
     if (args[0] == "scalp") { scalpLab(args); return }
+    if (args[0] == "rapid") { rapidLab(args); return }
     val t0 = System.currentTimeMillis()
     val candles = loadCsv(args[1])
     val times = LongArray(candles.size) { candles[it].openTime }

@@ -6,6 +6,7 @@ import btc.engine.AlertPrefs
 import btc.engine.AlertType
 import btc.engine.EngineConfig
 import btc.engine.Group
+import btc.engine.OracleLevel
 import btc.engine.ScalpConfig
 import btc.engine.ScalpKnobs
 import btc.engine.ScalpProfile
@@ -112,6 +113,10 @@ class Prefs(ctx: Context) {
     var specY: Int get() = i("sy", 280); set(v) = set("sy", v)
     /** Show each specialist's duration history in the expanded row. */
     // ---- Oráculo window ----
+    /** Aggressiveness of the Oráculo's entries (detection only, never position size). */
+    var oracleLevel: OracleLevel get() = en("olevel", OracleLevel.AGRESSIVO).let { if (it == OracleLevel.REFERENCIA) OracleLevel.AGRESSIVO else it }; set(v) = set("olevel", v.name)
+    fun oracleMemory(sym: String) = p.getString("omem_" + sym, "") ?: ""
+    fun saveOracleMemory(sym: String, s: String) = set("omem_" + sym, s)
     var oracleVisible: Boolean get() = b("ovis", true); set(v) = set("ovis", v)
     var oracleX: Int get() = i("ox", 24); set(v) = set("ox", v)
     var oracleY: Int get() = i("oy", 1100); set(v) = set("oy", v)

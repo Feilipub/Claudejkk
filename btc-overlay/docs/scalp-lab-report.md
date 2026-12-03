@@ -1,4 +1,4 @@
-# BTC Signal 5.1 — Laboratório de scalping: três perfis
+# BTC Signal 5.3 — Laboratório de scalping: três perfis
 
 Dados reais Binance BTCUSDT M1, 2025-01-01 a 2026-12-02 (1009440 candles). Custo por operação: US$ 6.4 por 1 BTC (spread da corretora).
 Tudo aqui é simulação sobre preços históricos: nenhuma ordem real foi enviada. Entrada e saída no fechamento do candle M1; nenhum dado futuro entra no sinal.
@@ -219,7 +219,7 @@ Conferência no teste (182849 sinais): 60.1% das durações reais caíram na fai
 
 ## 7. Velocidade
 
-Neste computador de teste: recalcular os indicadores sobre a janela de 500 candles leva 5.9 ms e a decisão completa do motor, por perfil: Conservador 18 µs, Agressivo 16 µs, Ultra agressivo 25 µs. No celular os tempos são maiores; o painel mostra a latência medida em cada análise.
+Neste computador de teste: recalcular os indicadores sobre a janela de 500 candles leva 7.6 ms e a decisão completa do motor, por perfil: Conservador 29 µs, Agressivo 19 µs, Ultra agressivo 12 µs. No celular os tempos são maiores; o painel mostra a latência medida em cada análise.
 
 ## 8. Oráculo: consenso ponderado e projeção de preço
 
@@ -227,42 +227,42 @@ Consenso = média por famílias de especialistas (cada família vale uma voz, pe
 
 | Sinal | Validação: chamadas | Acerto líquido | Expectativa | Teste: chamadas | Acerto líquido | Expectativa |
 |---|---|---|---|---|---|---|
-| Consenso do Oráculo (qualquer) | 125707 | 35.1% | -10.41 | 113562 | 34.4% | -7.54 |
-| Consenso do Oráculo (forte) | 22736 | 34.3% | -11.24 | 20276 | 34.2% | -6.97 |
+| Consenso do Oráculo (qualquer) | 125418 | 35.1% | -10.41 | 113347 | 34.4% | -7.51 |
+| Consenso do Oráculo (forte) | 22695 | 34.3% | -11.27 | 20246 | 34.2% | -7.04 |
 
 Projeção: para cada candle em que o consenso toma um lado, mede-se até onde o preço foi a favor nos 10 candles seguintes (máximas e mínimas), antes de andar 1.0 ATR contra. O alvo é a mediana desses movimentos na mesma condição de mercado; a zona é a metade central. Tabela feita só com o treino.
 
 | Condição (treino) | Casos | Alvo (ATR) | Zona (ATR) | Chegou ao alvo antes de invalidar | Candles até o alvo |
 |---|---|---|---|---|---|
-| tendência fraca, volatilidade baixa, volume abaixo da média, consenso moderado | 33238 | 1.10 | 0.01 a 2.92 | 50.0% | 1 a 4 |
-| tendência fraca, volatilidade baixa, volume abaixo da média, consenso forte | 1709 | 1.24 | 0.08 a 3.13 | 50.0% | 1 a 3 |
-| tendência fraca, volatilidade baixa, volume acima da média, consenso moderado | 17655 | 0.99 | 0.00 a 2.86 | 50.0% | 1 a 3 |
-| tendência fraca, volatilidade baixa, volume acima da média, consenso forte | 7699 | 1.10 | 0.00 a 3.09 | 50.0% | 1 a 3 |
-| tendência fraca, volatilidade alta, volume abaixo da média, consenso moderado | 17510 | 1.00 | 0.14 a 2.40 | 50.0% | 1 a 4 |
-| tendência fraca, volatilidade alta, volume abaixo da média, consenso forte | 1069 | 1.11 | 0.19 a 2.74 | 50.0% | 1 a 4 |
-| tendência fraca, volatilidade alta, volume acima da média, consenso moderado | 9174 | 0.94 | 0.05 a 2.40 | 50.0% | 1 a 3 |
-| tendência fraca, volatilidade alta, volume acima da média, consenso forte | 4969 | 0.95 | 0.00 a 2.60 | 50.0% | 1 a 3 |
-| tendência moderada, volatilidade baixa, volume abaixo da média, consenso moderado | 33157 | 1.02 | 0.00 a 2.85 | 50.0% | 1 a 3 |
-| tendência moderada, volatilidade baixa, volume abaixo da média, consenso forte | 2421 | 1.17 | 0.01 a 3.07 | 50.0% | 1 a 3 |
-| tendência moderada, volatilidade baixa, volume acima da média, consenso moderado | 17121 | 0.95 | 0.00 a 2.78 | 50.0% | 1 a 3 |
-| tendência moderada, volatilidade baixa, volume acima da média, consenso forte | 9465 | 1.02 | 0.00 a 2.99 | 50.0% | 1 a 3 |
-| tendência moderada, volatilidade alta, volume abaixo da média, consenso moderado | 24346 | 0.94 | 0.11 a 2.33 | 50.0% | 1 a 4 |
-| tendência moderada, volatilidade alta, volume abaixo da média, consenso forte | 1614 | 1.08 | 0.09 a 2.59 | 50.1% | 1 a 3 |
-| tendência moderada, volatilidade alta, volume acima da média, consenso moderado | 13168 | 0.94 | 0.00 a 2.44 | 50.0% | 1 a 3 |
-| tendência moderada, volatilidade alta, volume acima da média, consenso forte | 8104 | 0.88 | 0.00 a 2.59 | 50.0% | 1 a 2 |
-| tendência forte, volatilidade baixa, volume abaixo da média, consenso moderado | 15061 | 1.02 | 0.00 a 3.08 | 50.0% | 1 a 3 |
-| tendência forte, volatilidade baixa, volume abaixo da média, consenso forte | 1123 | 1.36 | 0.00 a 3.69 | 50.0% | 1 a 3 |
-| tendência forte, volatilidade baixa, volume acima da média, consenso moderado | 7977 | 0.94 | 0.00 a 2.97 | 50.0% | 1 a 3 |
-| tendência forte, volatilidade baixa, volume acima da média, consenso forte | 4773 | 0.88 | 0.00 a 3.14 | 50.0% | 1 a 2 |
-| tendência forte, volatilidade alta, volume abaixo da média, consenso moderado | 19290 | 0.93 | 0.09 a 2.30 | 50.0% | 1 a 3 |
-| tendência forte, volatilidade alta, volume abaixo da média, consenso forte | 1155 | 1.13 | 0.13 a 2.67 | 50.0% | 1 a 3 |
-| tendência forte, volatilidade alta, volume acima da média, consenso moderado | 10934 | 0.88 | 0.00 a 2.40 | 50.0% | 1 a 3 |
-| tendência forte, volatilidade alta, volume acima da média, consenso forte | 6725 | 0.73 | 0.00 a 2.60 | 50.0% | 1 a 2 |
+| tendência fraca, volatilidade baixa, volume abaixo da média, consenso moderado | 33159 | 1.10 | 0.01 a 2.92 | 50.0% | 1 a 4 |
+| tendência fraca, volatilidade baixa, volume abaixo da média, consenso forte | 1706 | 1.24 | 0.08 a 3.13 | 50.1% | 1 a 3 |
+| tendência fraca, volatilidade baixa, volume acima da média, consenso moderado | 17634 | 1.00 | 0.00 a 2.86 | 50.0% | 1 a 3 |
+| tendência fraca, volatilidade baixa, volume acima da média, consenso forte | 7689 | 1.10 | 0.00 a 3.09 | 50.0% | 1 a 3 |
+| tendência fraca, volatilidade alta, volume abaixo da média, consenso moderado | 17469 | 1.00 | 0.14 a 2.40 | 50.0% | 1 a 4 |
+| tendência fraca, volatilidade alta, volume abaixo da média, consenso forte | 1067 | 1.10 | 0.19 a 2.72 | 50.0% | 1 a 4 |
+| tendência fraca, volatilidade alta, volume acima da média, consenso moderado | 9165 | 0.94 | 0.05 a 2.40 | 50.0% | 1 a 3 |
+| tendência fraca, volatilidade alta, volume acima da média, consenso forte | 4960 | 0.95 | 0.00 a 2.60 | 50.0% | 1 a 3 |
+| tendência moderada, volatilidade baixa, volume abaixo da média, consenso moderado | 33078 | 1.02 | 0.00 a 2.85 | 50.0% | 1 a 3 |
+| tendência moderada, volatilidade baixa, volume abaixo da média, consenso forte | 2411 | 1.17 | 0.00 a 3.07 | 50.0% | 1 a 3 |
+| tendência moderada, volatilidade baixa, volume acima da média, consenso moderado | 17118 | 0.95 | 0.00 a 2.78 | 50.0% | 1 a 3 |
+| tendência moderada, volatilidade baixa, volume acima da média, consenso forte | 9448 | 1.02 | 0.00 a 2.99 | 50.0% | 1 a 3 |
+| tendência moderada, volatilidade alta, volume abaixo da média, consenso moderado | 24275 | 0.94 | 0.11 a 2.33 | 50.0% | 1 a 4 |
+| tendência moderada, volatilidade alta, volume abaixo da média, consenso forte | 1611 | 1.08 | 0.11 a 2.59 | 50.0% | 1 a 3 |
+| tendência moderada, volatilidade alta, volume acima da média, consenso moderado | 13167 | 0.94 | 0.00 a 2.43 | 50.0% | 1 a 3 |
+| tendência moderada, volatilidade alta, volume acima da média, consenso forte | 8085 | 0.88 | 0.00 a 2.59 | 50.0% | 1 a 2 |
+| tendência forte, volatilidade baixa, volume abaixo da média, consenso moderado | 15036 | 1.02 | 0.00 a 3.08 | 50.0% | 1 a 3 |
+| tendência forte, volatilidade baixa, volume abaixo da média, consenso forte | 1117 | 1.35 | 0.00 a 3.69 | 50.0% | 1 a 3 |
+| tendência forte, volatilidade baixa, volume acima da média, consenso moderado | 7964 | 0.94 | 0.00 a 2.97 | 50.0% | 1 a 3 |
+| tendência forte, volatilidade baixa, volume acima da média, consenso forte | 4763 | 0.88 | 0.00 a 3.14 | 50.0% | 1 a 2 |
+| tendência forte, volatilidade alta, volume abaixo da média, consenso moderado | 19245 | 0.93 | 0.09 a 2.30 | 50.0% | 1 a 3 |
+| tendência forte, volatilidade alta, volume abaixo da média, consenso forte | 1149 | 1.13 | 0.14 a 2.67 | 50.0% | 1 a 3 |
+| tendência forte, volatilidade alta, volume acima da média, consenso moderado | 10916 | 0.88 | 0.00 a 2.40 | 50.0% | 1 a 3 |
+| tendência forte, volatilidade alta, volume acima da média, consenso forte | 6715 | 0.73 | 0.00 a 2.60 | 50.0% | 1 a 2 |
 
 | Período | Projeções | Alvo alcançado | Invalidada antes | Chance prevista (média) | Movimento dentro da zona | Erro médio (ATR) | Erro médio (US$) | Distância média ao alvo (US$) | Candles até o alvo (média) |
 |---|---|---|---|---|---|---|---|---|---|
-| Validação | 125717 | 48.5% | 49.9% | 50.0% | 54.7% | 1.65 | 65.9 | 45.3 | 2.5 |
-| Teste | 113568 | 50.0% | 48.3% | 50.0% | 51.9% | 1.87 | 52.7 | 33.9 | 2.5 |
+| Validação | 125428 | 48.5% | 49.9% | 50.0% | 54.7% | 1.65 | 65.9 | 45.3 | 2.5 |
+| Teste | 113353 | 50.0% | 48.3% | 50.0% | 51.9% | 1.88 | 52.7 | 33.9 | 2.5 |
 
 Leitura: "alvo alcançado" perto da chance prevista significa que a probabilidade mostrada é honesta fora da amostra. O alvo é um movimento curto (fração de ATR): alcançá-lo não significa lucro depois do custo de US$ 6.4.
 
@@ -287,3 +287,77 @@ Para cada um: o especialista com quem mais concorda no período de teste (parcel
 | 38 | Mean Reversion Scalper | 15589 | Precision Exit Specialist | 83% |
 | 39 | Liquidity Sweep Detector | 16190 | Liquidez | 90% |
 | 40 | Precision Exit Specialist | 99678 | Scalper Estocástico(3) | 77% |
+
+## 9. Oráculo Supreme (5.3): motor de decisão rápida, por nível de agressividade
+
+Cada operação começa no comando ENTRE NO SCALP e termina no SAIA DO SCALP: alvo projetado (mediana histórica da condição), stop técnico de 1.0 ATR, leitura virando para o lado oposto ou 10 candles sem chegar ao alvo. Custo de US$ 6.4 por operação. Nesta seção cada candle fechado é uma leitura (máxima e mínima reais, stop conferido antes do alvo), então a espera intravela não aparece aqui: ela é medida na seção 10 com dados de 1 segundo.
+
+### Validação 2026-S1
+
+| Nível | Operações | Por dia | Acerto líquido | Profit factor | Expectativa | Lucro líquido | Drawdown máx. | Maior sequência de perdas | Saiu no alvo | Saiu no stop | Saiu por reversão | Saiu por tempo | Candles médios |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Referência 5.2 | 44547 | 246.1 | 47.8% | 0.74 | -7.66 | -341136 | 341258 | 16 | 47% | 45% | 7% | 1% | 2.6 |
+| Agressivo | 54677 | 302.1 | 45.0% | 0.73 | -7.68 | -420034 | 420067 | 28 | 45% | 38% | 17% | 0% | 2.5 |
+| Muito agressivo | 58547 | 323.5 | 43.6% | 0.73 | -7.57 | -443478 | 443510 | 20 | 43% | 33% | 24% | 0% | 2.3 |
+| Ultra agressivo | 61669 | 340.7 | 42.1% | 0.72 | -7.55 | -465901 | 465915 | 20 | 41% | 29% | 29% | 0% | 2.2 |
+
+### Teste 2026-S2 (fora da amostra)
+
+| Nível | Operações | Por dia | Acerto líquido | Profit factor | Expectativa | Lucro líquido | Drawdown máx. | Maior sequência de perdas | Saiu no alvo | Saiu no stop | Saiu por reversão | Saiu por tempo | Candles médios |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Referência 5.2 | 32595 | 210.3 | 48.8% | 0.74 | -6.57 | -214137 | 214232 | 13 | 48% | 43% | 8% | 1% | 2.6 |
+| Referência 5.2 · custo +US$ 2 | 32595 | 210.3 | 48.8% | 0.67 | -8.57 | -279327 | 279392 | 13 | 48% | 43% | 8% | 1% | 2.6 |
+| Referência 5.2 · antes do custo | 32595 | 210.3 | 49.0% | 0.99 | -0.17 | -5529 | 18125 | 13 | 48% | 43% | 8% | 1% | 2.6 |
+| ↳ carga de mensagens | 657.8 comandos por dia, 1.13 ATENÇÃO por operação | | | | | | | | | | | | |
+| Agressivo | 39916 | 257.5 | 46.3% | 0.74 | -6.43 | -256548 | 256917 | 17 | 46% | 37% | 17% | 0% | 2.5 |
+| Agressivo · custo +US$ 2 | 39916 | 257.5 | 46.2% | 0.67 | -8.43 | -336380 | 336697 | 17 | 46% | 37% | 17% | 0% | 2.5 |
+| Agressivo · antes do custo | 39916 | 257.5 | 46.8% | 1.00 | -0.03 | -1085 | 13023 | 17 | 46% | 37% | 17% | 0% | 2.5 |
+| ↳ carga de mensagens | 800.0 comandos por dia, 1.11 ATENÇÃO por operação | | | | | | | | | | | | |
+| Muito agressivo | 42399 | 273.5 | 44.9% | 0.73 | -6.36 | -269689 | 270068 | 19 | 44% | 32% | 23% | 0% | 2.3 |
+| Muito agressivo · custo +US$ 2 | 42399 | 273.5 | 44.8% | 0.66 | -8.36 | -354487 | 354773 | 19 | 44% | 32% | 23% | 0% | 2.3 |
+| Muito agressivo · antes do custo | 42399 | 273.5 | 45.7% | 1.00 | 0.04 | 1664 | 9365 | 19 | 44% | 32% | 23% | 0% | 2.3 |
+| ↳ carga de mensagens | 830.9 comandos por dia, 1.04 ATENÇÃO por operação | | | | | | | | | | | | |
+| Ultra agressivo | 44538 | 287.3 | 43.5% | 0.72 | -6.53 | -290931 | 291023 | 22 | 43% | 29% | 29% | 0% | 2.2 |
+| Ultra agressivo · custo +US$ 2 | 44538 | 287.3 | 43.2% | 0.65 | -8.53 | -380007 | 380075 | 22 | 43% | 29% | 29% | 0% | 2.2 |
+| Ultra agressivo · antes do custo | 44538 | 287.3 | 44.4% | 0.99 | -0.13 | -5888 | 8752 | 22 | 43% | 29% | 29% | 0% | 2.2 |
+| ↳ carga de mensagens | 849.5 comandos por dia, 0.96 ATENÇÃO por operação | | | | | | | | | | | | |
+
+### Por tipo de detecção (teste)
+
+Consenso = a média ponderada passou do limiar do nível; leitura rápida = só as famílias rápidas (momentum, rompimento, fluxo, continuação, price action); motor principal = gatilho do motor de sinais.
+
+| Nível · detecção | Operações | Por dia | Acerto líquido | Profit factor | Expectativa | Lucro líquido | Drawdown máx. | Maior sequência de perdas | Saiu no alvo | Saiu no stop | Saiu por reversão | Saiu por tempo | Candles médios |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Referência 5.2 · consenso | 32588 | 210.2 | 48.8% | 0.74 | -6.57 | -214168 | 214262 | 13 | 48% | 43% | 8% | 1% | 2.6 |
+| Referência 5.2 · motor principal | 7 | 0.0 | 71.4% | 1.21 | 4.36 | 31 | 111 | 1 | 71% | 29% | 0% | 0% | 2.6 |
+| Agressivo · consenso | 39092 | 252.2 | 46.3% | 0.74 | -6.46 | -252459 | 252829 | 17 | 46% | 37% | 17% | 0% | 2.5 |
+| Agressivo · leitura rápida | 822 | 5.3 | 45.5% | 0.77 | -5.06 | -4163 | 5258 | 9 | 45% | 27% | 28% | 0% | 2.3 |
+| Agressivo · motor principal | 2 | 0.0 | 100.0% | 0.00 | 37.19 | 74 | 0 | 0 | 100% | 0% | 0% | 0% | 3.5 |
+| Muito agressivo · consenso | 40824 | 263.4 | 45.1% | 0.73 | -6.35 | -259142 | 259542 | 18 | 44% | 33% | 23% | 0% | 2.3 |
+| Muito agressivo · leitura rápida | 1575 | 10.2 | 41.8% | 0.71 | -6.70 | -10547 | 10904 | 12 | 41% | 25% | 33% | 0% | 2.0 |
+| Ultra agressivo · consenso | 43051 | 277.7 | 43.6% | 0.72 | -6.53 | -280999 | 281091 | 22 | 43% | 29% | 28% | 0% | 2.2 |
+| Ultra agressivo · leitura rápida | 1487 | 9.6 | 40.6% | 0.69 | -6.68 | -9932 | 10169 | 10 | 39% | 22% | 39% | 0% | 1.9 |
+
+### Atraso depois de um candle de impulso (teste)
+
+Impulso = candle com corpo de pelo menos 0,8 ATR depois de três candles de corpo menor que 0,5 ATR. Conta-se em quantos candles o nível deu a entrada para o lado do impulso (0 = no fechamento do próprio candle) e quantos impulsos ficaram sem entrada em 5 candles.
+
+| Nível | Impulsos | Entrada no próprio candle | Em até 2 candles | Sem entrada em 5 candles | Atraso médio (candles) |
+|---|---|---|---|---|---|
+| Referência 5.2 | 8735 | 40.0% | 47.3% | 46.5% | 0.63 |
+| Agressivo | 8735 | 42.3% | 47.9% | 44.6% | 0.66 |
+| Muito agressivo | 8735 | 39.8% | 44.2% | 47.0% | 0.76 |
+| Ultra agressivo | 8735 | 37.2% | 40.5% | 49.5% | 0.87 |
+
+### Pesos por contexto (especialização dinâmica)
+
+Peso de cada especialista medido no treino separadamente em tendência fraca, moderada e forte (mesmo limite 0,6–1,4). Só é ligado no aplicativo se melhorar a expectativa na validação; o teste mostra o que aconteceu fora da amostra.
+
+| Nível · pesos | Operações | Por dia | Acerto líquido | Profit factor | Expectativa | Lucro líquido | Drawdown máx. | Maior sequência de perdas | Saiu no alvo | Saiu no stop | Saiu por reversão | Saiu por tempo | Candles médios |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Validação · fixos | 54677 | 302.1 | 45.0% | 0.73 | -7.68 | -420034 | 420067 | 28 | 45% | 38% | 17% | 0% | 2.5 |
+| Validação · por contexto | 54733 | 302.4 | 45.0% | 0.73 | -7.68 | -420398 | 420430 | 28 | 45% | 38% | 17% | 0% | 2.5 |
+| Teste · fixos | 39916 | 257.5 | 46.3% | 0.74 | -6.43 | -256548 | 256917 | 17 | 46% | 37% | 17% | 0% | 2.5 |
+| Teste · por contexto | 39948 | 257.7 | 46.3% | 0.74 | -6.43 | -256841 | 257210 | 17 | 46% | 37% | 17% | 0% | 2.5 |
+
+Na validação os pesos por contexto foram melhores: ficam LIGADOS no aplicativo.

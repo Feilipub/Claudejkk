@@ -13,9 +13,26 @@ import kotlin.math.sqrt
  * instrument or the market condition, the projection is reported as unavailable instead of being guessed.
  */
 enum class OracleState(val label: String) {
-    ANALISANDO("ANALISANDO"), COMPRA_DEV("COMPRA EM DESENVOLVIMENTO"), VENDA_DEV("VENDA EM DESENVOLVIMENTO"), ATIVA("OPERAÇÃO ATIVA"),
+    ANALISANDO("ANALISANDO"), COMPRA_DEV("COMPRA EM FORMAÇÃO"), VENDA_DEV("VENDA EM FORMAÇÃO"), ATIVA("OPERAÇÃO ATIVA"),
     BUSCANDO("BUSCANDO ALVO"), PROXIMO("ALVO PRÓXIMO"), ENFRAQUECENDO("MOMENTUM ENFRAQUECENDO"), ATUALIZADA("PROJEÇÃO ATUALIZADA"),
-    INVALIDADA("PROJEÇÃO INVALIDADA"), REVERSAO("POSSÍVEL REVERSÃO"),
+    INVALIDADA("ENTRADA INVALIDADA"), REVERSAO("POSSÍVEL REVERSÃO"), ALVO("ALVO ALCANÇADO"), ENCERRADA("OPERAÇÃO ENCERRADA"), BLOQUEADA("ENTRADA BLOQUEADA"),
+}
+
+/** The four operational commands of the Oráculo. They are states of the decision engine, never orders sent to a broker. */
+enum class OracleCommand(val label: String) {
+    NENHUM(""), COMPRA("ENTRE NO SCALP — COMPRA"), VENDA("ENTRE NO SCALP — VENDA"), SAIA("SAIA DO SCALP"), ATENCAO("ATENÇÃO"),
+}
+
+/**
+ * How eager the Oráculo is to call an entry. A level changes detection only (consensus needed, fast-reading
+ * threshold, how long a forming setup must hold inside the open candle); it never changes position size.
+ * REFERENCIA reproduces the 5.2 behaviour (closed candles only) and exists for the lab comparison.
+ */
+enum class OracleLevel(val label: String, val dirScore: Double, val fastScore: Double, val holdSeconds: Int, val intrabar: Boolean, val activeOnly: Boolean, val blockBars: Int) {
+    REFERENCIA("Referência 5.2", 0.25, 9.0, 0, false, false, 2),
+    AGRESSIVO("Agressivo", 0.25, 0.50, 20, true, true, 1),
+    MUITO("Muito agressivo", 0.18, 0.40, 10, true, true, 1),
+    ULTRA("Ultra agressivo", 0.12, 0.30, 3, true, true, 0),
 }
 
 /** Weighted consensus of the specialists. [score] is -1 (all sell) .. +1 (all buy); [agree] the share of the weight on the winning side. */
@@ -26,6 +43,8 @@ data class OracleConsensus(
     /** Families pointing against [dir] with conviction: an important divergence. */
     val divergence: List<String>,
     val voters: Int, val missing: Int,
+    /** Score of the fast-reacting families only (momentum, breakout, flow, continuation, price action) and how many of them take that side. */
+    val fast: Double = 0.0, val fastN: Int = 0,
 ) {
     val strong get() = abs(score) >= Oracle.STRONG
 }
@@ -47,8 +66,51 @@ data class Projection(
 )
 
 data class OracleMessage(val time: Long, val symbol: String, val state: OracleState, val text: String, val dir: Int,
-                         /** Entry time of the engine's scalp this message refers to (0 = none). */
-                         val opId: Long)
+                         /** Entry time of the Oráculo operation this message refers to (0 = none). */
+                         val opId: Long, val command: OracleCommand = OracleCommand.NENHUM,
+                         /** Latency trail in epoch ms (0 = not measured): exchange event, received by the app, decision computed. */
+                         val eventMs: Long = 0, val receivedMs: Long = 0, val computedMs: Long = 0) {
+    /** Set by the app when the message is actually shown / sounded. */
+    @Volatile var emittedMs: Long = 0
+    /** Event -> shown, in ms; -1 when a stamp is missing (never estimated). */
+    val totalLatency get() = if (eventMs > 0 && emittedMs > 0) emittedMs - eventMs else -1L
+}
+
+/** The scalp the Oráculo is following (virtual: derived from prices, never a real fill). */
+data class OracleOp(
+    val dir: Int, val entry: Double, val time: Long, val bar: Long, val atr: Double, val stop: Double, val target: Double,
+    /** False = no measured history for this instrument/condition: [target] is a plain 1 ATR technical target, not a projection. */
+    val projected: Boolean, val projection: Projection?, val reason: String, val strength: Int, val score0: Double, val second: Int, val level: OracleLevel,
+    /** What detected it: CONSENSO, RAPIDA (fast families) or MOTOR (main engine). */
+    val kind: String = "CONSENSO",
+)
+
+/** A finished Oráculo operation. [net] is per 1 unit of the instrument after the round-trip cost. */
+data class OracleTrade(val dir: Int, val entryTime: Long, val exitTime: Long, val entry: Double, val exit: Double, val net: Double, val bars: Int,
+                       /** ALVO, STOP, REVERSAO or TEMPO. */
+                       val why: String, val second: Int, val level: OracleLevel, val kind: String = "CONSENSO")
+
+/** Session record of the Oráculo's own operations at the current level (virtual results, after cost). */
+data class OracleRecord(val ops: Int = 0, val wins: Int = 0, val targets: Int = 0, val stops: Int = 0, val net: Double = 0.0)
+
+/** What the decision engine needs from one market update. The lab builds it from history, the app from the live desk. */
+class OracleTick(
+    val time: Long, val bar: Long, val price: Double,
+    /** Extremes traded since the previous tick (live: the price itself). The stop is checked before the target. */
+    val high: Double, val low: Double,
+    val closed: Boolean, val atr: Double, val cons: OracleConsensus,
+    /** Direction of the main scalping engine (its followed scalp, else its forming signal). */
+    val coreDir: Int,
+    /** Non-empty = an entry must not be called now, and why (risk veto, spread, late data). */
+    val block: String = "", val reversal: Boolean = false,
+    /** Seconds elapsed inside the M1 candle (60 = at the close). */
+    val second: Int = 60, val eventMs: Long = 0, val receivedMs: Long = 0,
+)
+
+/** Live facts the app adds to an update. */
+data class OracleInput(val closed: Boolean, val now: Long, val eventMs: Long = 0, val receivedMs: Long = 0, val spreadHigh: Boolean = false,
+                       /** Exchange event -> app, ms (-1 = unknown). */
+                       val feedLatencyMs: Long = -1)
 
 data class OracleView(
     val symbol: String, val time: Long, val state: OracleState, val headline: OracleMessage?, val consensus: OracleConsensus?,
@@ -62,6 +124,22 @@ data class OracleView(
     /** Targets of the current projection since it was created, oldest first. */
     val targetTrail: List<Double>,
     val price: Double,
+    /** The command in force right now and the message that gave it. */
+    val command: OracleCommand = OracleCommand.NENHUM, val commandMessage: OracleMessage? = null,
+    val op: OracleOp? = null,
+    /** Candles since the entry and gross result in price units from the PRICE (it is not the broker's position). */
+    val opBars: Int = 0, val opPnl: Double = 0.0,
+    val level: OracleLevel = OracleLevel.AGRESSIVO,
+    /** A setup being held inside the open candle: direction, seconds held, seconds needed. */
+    val forming: Int = 0, val heldSeconds: Int = 0, val needSeconds: Int = 0,
+    /** 0..100 strength of the current reading. Not a probability. */
+    val strength: Int = 0,
+    val momentum: String = "", val reversalRisk: Level? = null,
+    val record: OracleRecord = OracleRecord(),
+    /** Findings of the decision auditor about the specialists right now. */
+    val audit: List<String> = emptyList(),
+    /** Why entries are blocked right now (empty = not blocked). */
+    val blocked: String = "",
 )
 
 object Oracle {
@@ -71,6 +149,10 @@ object Oracle {
     /** The projection is cancelled when the price moves this many ATR against it. */
     const val INVALID_ATR = 1.0
     const val MIN_SAMPLES = 300
+    /** An entry is only called within this many candles of the reading appearing. */
+    const val FRESH_BARS = 1
+    /** The target must be at least this many times the round-trip cost away. */
+    const val MIN_REWARD = 3.0
 
     /**
      * Families of specialists that read the same kind of information. A family counts as one voice, so
@@ -95,30 +177,45 @@ object Oracle {
      * Weight of one specialist from its measured hit rate (validation period), limited to 0.6..1.4 so that
      * none can dominate. Specialists without history weigh 1.
      */
-    fun weight(id: Int): Double { val st = ScalpStats.specialist[id] ?: return 1.0; return (st.second / 0.35).coerceIn(0.6, 1.4) }
+    fun weight(id: Int, ctx: Int = -1): Double {
+        if (ctx >= 0 && ScalpStats.ctxWeights) ScalpStats.specialistCtx[id]?.getOrNull(ctx)?.takeIf { it > 0 }?.let { return (it / 0.35).coerceIn(0.6, 1.4) }
+        val st = ScalpStats.specialist[id] ?: return 1.0; return (st.second / 0.35).coerceIn(0.6, 1.4)
+    }
+
+    /** Families that react first to a short move; their own score is the "fast reading" of the rapid decision engine. */
+    val fastFamilies = setOf("Momentum", "Rompimento", "Fluxo", "Continuação", "Price action")
 
     /**
      * Consensus from each specialist's direction ([dirOf]: 1, -1, 0 neutral, 2 no data). Only directions and
      * fixed weights are used, so the lab can reproduce exactly what the app computes.
+     * @param activeOnly most scalping specialists are event detectors that stay neutral nearly always; when at least two
+     *        members of a family take a side, the silent ones no longer dilute that family (5.3 rapid decision).
+     * @param ctx trend context (0 weak, 1 moderate, 2 strong) for the per-context weights, -1 = static weights.
      */
-    fun consensus(dirOf: (Int) -> Int): OracleConsensus {
+    fun consensus(activeOnly: Boolean = false, ctx: Int = -1, weightOf: ((Int) -> Double)? = null, dirOf: (Int) -> Int): OracleConsensus {
         val fam = LinkedHashMap<String, Double>(); var num = 0.0; var den = 0.0; var buy = 0.0; var sell = 0.0; var voters = 0; var missing = 0
+        var fnum = 0.0; var fden = 0.0
         for ((name, ids) in families) {
-            var s = 0.0; var w = 0.0; var n = 0
-            for (id in ids) { val d = dirOf(id); if (d == 2) { missing++; continue }; val wi = weight(id); s += d * wi; w += wi; n++ }
+            var s = 0.0; var w = 0.0; var n = 0; var wa = 0.0; var na = 0
+            for (id in ids) { val d = dirOf(id); if (d == 2) { missing++; continue }; val wi = weightOf?.invoke(id) ?: weight(id, ctx); s += d * wi; w += wi; n++; if (d != 0) { wa += wi; na++ } }
             if (n == 0) continue
-            voters += n; val fs = s / w; fam[name] = fs
+            voters += n; val fs = if (activeOnly && na >= 2) s / wa else s / w; fam[name] = fs
             val fw = minOf(2.0, sqrt(n.toDouble()))                // more members = a little more weight, capped at two voices
             num += fs * fw; den += fw; if (fs > 0) buy += fs * fw else sell -= fs * fw
+            if (name in fastFamilies) { fnum += fs * fw; fden += fw }
         }
         val score = if (den == 0.0) 0.0 else num / den
         val dir = if (score >= DIR) 1 else if (score <= -DIR) -1 else 0
         val agree = if (buy + sell == 0.0) 0 else (100 * (if (score >= 0) buy else sell) / (buy + sell)).roundToInt()
         val div = if (dir == 0) emptyList() else fam.filter { it.value * dir <= -0.4 }.keys.toList()
-        return OracleConsensus(score, dir, agree, fam, div, voters, missing)
+        val fast = if (fden == 0.0) 0.0 else fnum / fden
+        val fastN = fam.count { it.key in fastFamilies && it.value * fast > 0 && abs(it.value) >= 0.2 }
+        return OracleConsensus(score, dir, agree, fam, div, voters, missing, fast, fastN)
     }
 
-    fun consensus(p: SpecialistPanel) = consensus { id -> p.opinions.getOrNull(id - 1)?.let { if (!it.available) 2 else it.dir } ?: 2 }
+    fun consensus(dirOf: (Int) -> Int) = consensus(false, -1, null, dirOf)
+
+    fun consensus(p: SpecialistPanel, activeOnly: Boolean = false, ctx: Int = -1) = consensus(activeOnly, ctx, null) { id -> p.opinions.getOrNull(id - 1)?.let { if (!it.available) 2 else it.dir } ?: 2 }
 
     /** Table cell of a situation: market-condition bucket of the duration model x consensus strength. */
     fun cell(bucket: Int, strong: Boolean) = bucket * 2 + (if (strong) 1 else 0)
@@ -155,99 +252,216 @@ object Oracle {
     }
 }
 
-/** Live Oráculo of ONE instrument: keeps the current projection and speaks only when something relevant changes. */
-class OracleDesk(val inst: Instrument, private val config: () -> EngineConfig) {
-    private val history = ArrayDeque<OracleMessage>()
-    private var anchor: Projection? = null; private var anchorScore = 0.0; private var anchorOp = 0L
-    private val trail = ArrayList<Double>()
-    private var saidNear = false; private var saidWeak = false; private var saidReversal = false; private var saidUnavailable = ""
-    private var blockDir = 0; private var blockUntilBar = Long.MIN_VALUE
-    private var state = OracleState.ANALISANDO; private var lastDev = 0
+/**
+ * Strategic memory of the specialists: every directional call made at a closed candle is checked [LOOK] candles
+ * later against the real price (right = moved more than the cost in the called direction). Kept per specialist
+ * and per trend context. It is shown and audited; it does not change weights (those come from the lab, out of sample).
+ */
+class SpecialistMemory(private val cost: Double) {
+    private class Call(val id: Int, val dir: Int, val price: Double, val bar: Long, val ctx: Int)
+    private val pending = ArrayDeque<Call>(); private val last = HashMap<Int, Int>()
+    /** id -> [calls, hits] x 3 contexts. */
+    private val stat = HashMap<Int, IntArray>()
 
-    fun reset() { history.clear(); drop(); state = OracleState.ANALISANDO; saidUnavailable = ""; lastDev = 0 }
-    private fun drop() { anchor = null; trail.clear(); saidNear = false; saidWeak = false; saidReversal = false }
+    fun onClosed(p: SpecialistPanel, price: Double, bar: Long, ctx: Int) {
+        while (pending.isNotEmpty() && bar - pending.first().bar >= LOOK) { val c = pending.removeFirst()
+            if (bar - c.bar > LOOK + 2) continue                           // a gap in the data: the call cannot be judged
+            val s = stat.getOrPut(c.id) { IntArray(6) }; s[c.ctx * 2]++; if ((price - c.price) * c.dir > cost) s[c.ctx * 2 + 1]++ }
+        for (o in p.opinions) { if (o.id == Specialists.RISK) continue; val d = if (o.available) o.dir else 0
+            if (d != 0 && last[o.id] != d) pending += Call(o.id, d, price, bar, ctx.coerceIn(0, 2)); last[o.id] = d }
+    }
+
+    fun calls(id: Int, ctx: Int = -1) = stat[id]?.let { if (ctx < 0) it[0] + it[2] + it[4] else it[ctx * 2] } ?: 0
+    fun hits(id: Int, ctx: Int = -1) = stat[id]?.let { if (ctx < 0) it[1] + it[3] + it[5] else it[ctx * 2 + 1] } ?: 0
+    /** Specialists with at least [min] judged calls whose live hit rate is below [below]. */
+    fun fading(min: Int = 20, below: Double = 0.25) = stat.keys.filter { calls(it) >= min && hits(it).toDouble() / calls(it) < below }.sorted()
+
+    fun serialize() = stat.entries.joinToString(";") { "${it.key}:" + it.value.joinToString(",") }
+    fun restore(s: String) { stat.clear(); for (e in s.split(';')) { val p = e.split(':'); if (p.size != 2) continue
+        val v = p[1].split(',').mapNotNull { it.toIntOrNull() }; val id = p[0].toIntOrNull() ?: continue; if (v.size == 6) stat[id] = v.toIntArray() } }
+
+    companion object { const val LOOK = 5 }
+}
+
+/**
+ * Live Oráculo of ONE instrument: the rapid decision engine. Stage 1 (fast detection) looks for a side on every
+ * update, inside the open candle too; stage 2 (validation) checks risk, spread, data and the stop before the
+ * command is given. It follows its own virtual operation to the target, the stop, a reversal or the time limit.
+ */
+class OracleDesk(val inst: Instrument, var level: OracleLevel = OracleLevel.AGRESSIVO, private val clock: () -> Long = { 0L }, private val config: () -> EngineConfig) {
+    private val history = ArrayDeque<OracleMessage>()
+    var op: OracleOp? = null; private set
+    val memory = SpecialistMemory(inst.defaultCost)
+    /** Finished operations not yet collected by [drainTrades]. */
+    private val done = ArrayList<OracleTrade>()
+    private var record = OracleRecord()
+    private var formDir = 0; private var formSince = 0L; private var formSeen = 0L; private var formBar = 0L; private var fresh = false
+    private var blockDir = 0; private var blockUntilBar = Long.MIN_VALUE
+    private val saidOnce = HashSet<String>(); private var saidBlock = ""
+    private var state = OracleState.ANALISANDO; private var command = OracleCommand.NENHUM; private var commandMsg: OracleMessage? = null
+    private var tick: OracleTick? = null; private var memBar = Long.MIN_VALUE
+
+    fun reset() { history.clear(); op = null; done.clear(); record = OracleRecord(); formDir = 0; fresh = false; blockDir = 0; blockUntilBar = Long.MIN_VALUE; saidOnce.clear(); saidBlock = ""
+        state = OracleState.ANALISANDO; command = OracleCommand.NENHUM; commandMsg = null; tick = null }
+    fun drainTrades(): List<OracleTrade> { val l = done.toList(); done.clear(); return l }
 
     private fun fmt(x: Double) = String.format(java.util.Locale.US, if (inst == Instrument.BTCUSDT) "%,.0f" else "%,.2f", x).replace(',', '.')
-    private fun pct(x: Double) = String.format(java.util.Locale.US, "%.2f", x).replace('.', ',') + "%"
     private val name get() = if (inst == Instrument.BTCUSDT) "BTC" else inst.symbol
+    private fun side(d: Int) = if (d > 0) "compra" else "venda"
 
-    private fun say(st: OracleState, text: String, dir: Int, time: Long, op: Long): OracleMessage {
-        val m = OracleMessage(time, inst.symbol, st, text, dir, op); history.addFirst(m); while (history.size > 40) history.removeLast(); state = st; return m
+    private fun say(st: OracleState, cmd: OracleCommand, text: String, dir: Int, opId: Long): OracleMessage {
+        val t = tick!!; val m = OracleMessage(t.time, inst.symbol, st, text, dir, opId, cmd, t.eventMs, t.receivedMs, clock())
+        history.addFirst(m); while (history.size > 40) history.removeLast(); state = st
+        if (cmd != OracleCommand.NENHUM) { command = cmd; commandMsg = m }
+        return m
+    }
+
+    private fun close(o: OracleOp, px: Double, why: String, kind: String, out: MutableList<OracleMessage>) {
+        val t = tick!!; val net = (px - o.entry) * o.dir - inst.defaultCost; val bars = (t.bar - o.bar).toInt()
+        done += OracleTrade(o.dir, o.time, t.time, o.entry, px, net, bars, kind, o.second, o.level, o.kind)
+        record = OracleRecord(record.ops + 1, record.wins + (if (net > 0) 1 else 0), record.targets + (if (kind == "ALVO") 1 else 0), record.stops + (if (kind == "STOP") 1 else 0), record.net + net)
+        op = null; saidOnce.clear()
+        if (kind == "STOP" || kind == "TEMPO") { blockDir = o.dir; blockUntilBar = t.bar + o.level.blockBars }
+        out += say(if (kind == "ALVO") OracleState.ALVO else if (kind == "STOP") OracleState.INVALIDADA else OracleState.ENCERRADA, OracleCommand.SAIA, "$name: SAIA DO SCALP. $why", o.dir, o.time)
+    }
+
+    /** Stage 1: which side, if any, the current reading points to, and what found it. */
+    private fun detect(t: OracleTick): Triple<Int, String, String> {
+        val c = t.cons; val lv = level
+        if (abs(c.score) >= lv.dirScore) return Triple(if (c.score > 0) 1 else -1, "consenso ponderado ${c.agree}%", "CONSENSO")
+        if (abs(c.fast) >= lv.fastScore && c.fast * c.score >= 0 && c.fastN >= 2) return Triple(if (c.fast > 0) 1 else -1, "leitura rápida: ${c.families.filter { it.key in Oracle.fastFamilies && it.value * c.fast > 0 }.entries.sortedByDescending { abs(it.value) }.take(2).joinToString(" e ") { it.key.lowercase() }}", "RAPIDA")
+        if (t.coreDir != 0 && c.score * t.coreDir >= 0) return Triple(t.coreDir, "sinal do motor principal", "MOTOR")
+        return Triple(0, "", "")
     }
 
     /**
-     * @param closed the latest candle is final. Consensus-based messages are only produced on closed candles, so the
-     *        Oráculo does not flicker with the open candle; price-based ones (target, invalidation) are checked on every update.
-     * @return the view and the messages created by this update (empty most of the time).
+     * One step of the decision engine. Pure with respect to market data: the lab replays history through it.
+     * @param project projection for (direction, strong consensus) at this moment, or null when there is no measured history.
      */
-    fun update(sig: ScalpSignal, panel: SpecialistPanel?, f: Features?, closed: Boolean, now: Long): Pair<OracleView, List<OracleMessage>> {
-        val out = ArrayList<OracleMessage>(); val px = sig.price
+    fun step(t: OracleTick, project: (Int, Boolean) -> Projection?): List<OracleMessage> {
+        tick = t; val out = ArrayList<OracleMessage>(); val lv = level; val c = t.cons
+        // ---- exits by price: the stop is checked first (pessimistic when one update spans both) ----
+        op?.let { o ->
+            val adverse = if (o.dir > 0) t.low else t.high; val fav = if (o.dir > 0) t.high else t.low
+            if ((adverse - o.stop) * o.dir <= 0) close(o, o.stop, "Stop técnico ${fmt(o.stop)} atingido. Estrutura de entrada invalidada.", "STOP", out)
+            else if ((fav - o.target) * o.dir >= 0) close(o, o.target, "Alvo ${fmt(o.target)} alcançado.", "ALVO", out)
+        }
+        // ---- stage 1: fast detection, held for the level's time inside an open candle ----
+        val (det, how, kind) = detect(t)
+        if (det != 0) { if (det != formDir) { formDir = det; formSince = t.time; formBar = t.bar; fresh = true; saidBlock = "" }; formSeen = t.time }
+        else if (formDir != 0 && (t.closed || t.time - formSeen > 3000)) formDir = 0          // a one-tick flicker does not restart the clock
+        val ready = det != 0 && det == formDir && (t.closed || (lv.intrabar && t.time - formSince >= lv.holdSeconds * 1000L))
+        // ---- exits by reading ----
+        op?.let { o ->
+            if (ready && det == -o.dir) close(o, t.price, "Leitura virou para ${side(det)} ($how).", "REVERSAO", out)
+            else if (t.closed && t.bar - o.bar >= Oracle.HORIZON) close(o, t.price, "Movimento não chegou ao alvo em ${Oracle.HORIZON} candles.", "TEMPO", out)
+        }
+        // ---- stage 2: validation, then the entry command ----
+        val cur = op
+        // an entry is called when a reading APPEARS, never because an old one is still standing: at most [FRESH_BARS] candles after it showed up
+        if (cur == null && ready && fresh && t.bar - formBar <= Oracle.FRESH_BARS && !(det == blockDir && t.bar <= blockUntilBar)) {
+            val stopDist = Oracle.INVALID_ATR * t.atr; val p = project(det, c.strong)
+            val target = p?.target?.let { t.price + det * abs(it - p.price) } ?: (t.price + det * stopDist)
+            val why = when {
+                t.block.isNotEmpty() -> t.block
+                t.atr.isNaN() || t.atr <= 0 -> "volatilidade não medida"
+                stopDist < 2 * inst.defaultCost -> "stop de ${fmt(stopDist)} ficaria dentro do custo"
+                abs(target - t.price) < Oracle.MIN_REWARD * inst.defaultCost -> "alvo a ${fmt(abs(target - t.price))} não paga o custo da operação"
+                else -> ""
+            }
+            if (why.isNotEmpty()) {
+                if (saidBlock != why) { saidBlock = why; out += say(OracleState.BLOQUEADA, OracleCommand.ATENCAO, "$name: ATENÇÃO. Entrada de ${side(det)} bloqueada: $why.", det, 0) }
+            } else {
+                val strength = (100 * minOf(1.0, maxOf(abs(c.score), abs(c.fast)) / 0.8)).roundToInt()
+                val o = OracleOp(det, t.price, t.time, t.bar, t.atr, t.price - det * stopDist, target, p != null, p, how, strength, maxOf(abs(c.score), 0.05), t.second, lv, kind)
+                op = o; saidOnce.clear(); fresh = false
+                val tgt = if (p != null) "Alvo projetado ${fmt(target)} em ${p.barsLow} a ${p.barsHigh} candles (chance histórica ${(p.probability * 100).roundToInt()}%)" else "Alvo técnico ${fmt(target)} (1 ATR, sem histórico para projetar)"
+                out += say(OracleState.ATIVA, if (det > 0) OracleCommand.COMPRA else OracleCommand.VENDA,
+                    "$name: ${side(det).uppercase()} VALIDADA a ${fmt(t.price)}. Entre no scalp. Motivo: $how. $tgt. Stop técnico ${fmt(o.stop)}. Força $strength.", det, o.time)
+            }
+        }
+        // ---- following the operation: warnings once per cause, never an order ----
+        op?.let { o ->
+            if (out.isNotEmpty()) return@let
+            fun once(key: String, st: OracleState, cmd: OracleCommand, text: String) { if (saidOnce.add(key)) out += say(st, cmd, text, o.dir, o.time) }
+            val total = abs(o.target - o.entry); val left = abs(o.target - t.price)
+            when {
+                t.block.isNotEmpty() -> once("block", OracleState.ENFRAQUECENDO, OracleCommand.ATENCAO, "$name: ATENÇÃO. Risco operacional: ${t.block}.")
+                t.reversal -> once("rev", OracleState.REVERSAO, OracleCommand.ATENCAO, "$name: ATENÇÃO. Risco de reversão aumentando contra a ${side(o.dir)}.")
+                t.closed && c.dir == o.dir && c.divergence.isNotEmpty() -> once("div", OracleState.ENFRAQUECENDO, OracleCommand.ATENCAO, "$name: ATENÇÃO. Especialistas divergindo: ${c.divergence.take(3).joinToString(", ")} contra a ${side(o.dir)}.")
+                t.closed && c.score * o.dir < o.score0 * 0.5 -> once("weak", OracleState.ENFRAQUECENDO, OracleCommand.ATENCAO, "$name: ATENÇÃO. ${if (o.dir > 0) "Compradores" else "Vendedores"} perdendo força. Projeção em revisão.")
+                total > 0 && left <= 0.25 * total -> once("near", OracleState.PROXIMO, OracleCommand.NENHUM, "$name: alvo próximo, faltam ${fmt(left)}.")
+            }
+            if (out.isEmpty() && state == OracleState.ATIVA && t.bar > o.bar) state = OracleState.BUSCANDO
+        }
+        if (op == null && out.isEmpty()) {
+            state = if (formDir > 0) OracleState.COMPRA_DEV else if (formDir < 0) OracleState.VENDA_DEV else if (state == OracleState.BLOQUEADA && saidBlock.isNotEmpty() && det != 0) OracleState.BLOQUEADA else OracleState.ANALISANDO
+            // a SAIA or ATENÇÃO stays on screen for a while, then the Oráculo is simply analysing again
+            val cm = commandMsg; if (cm != null && t.time - cm.time > 90_000) { command = OracleCommand.NENHUM; commandMsg = null }
+        } else if (op != null && command == OracleCommand.ATENCAO && commandMsg?.let { t.time - it.time > 60_000 } == true) {
+            command = if (op!!.dir > 0) OracleCommand.COMPRA else OracleCommand.VENDA
+        }
+        return out
+    }
+
+    /** Live update: builds the tick from the desk's signal and panel, runs [step] and describes everything for the window. */
+    fun update(sig: ScalpSignal, panel: SpecialistPanel?, f: Features?, inp: OracleInput): Pair<OracleView, List<OracleMessage>> {
+        val px = sig.price; val now = inp.now
         val path = if (f == null) emptyList() else (maxOf(0, f.n - 30) until f.n).map { f.close[it] }
         if (panel == null || f == null) {
-            val why = sig.blocked.ifEmpty { "dados insuficientes" }
-            if (anchor != null) { out += say(OracleState.INVALIDADA, "$name: projeção suspensa, $why.", 0, now, anchorOp); drop() }
-            if (why != saidUnavailable) { saidUnavailable = why; state = OracleState.ANALISANDO }
-            return OracleView(inst.symbol, now, OracleState.ANALISANDO, history.firstOrNull(), null, null, "Projeção indisponível: $why", history.toList(), path, emptyList(), px) to out
+            val why = sig.blocked.ifEmpty { "dados insuficientes" }; val out = ArrayList<OracleMessage>(); val o = op
+            if (o != null && saidOnce.add("nodata")) { tick = OracleTick(now, sig.time / 60_000, px, px, px, false, o.atr, OracleConsensus(0.0, 0, 0, emptyMap(), emptyList(), 0, 0), 0, why, eventMs = inp.eventMs, receivedMs = inp.receivedMs)
+                out += say(OracleState.ENFRAQUECENDO, OracleCommand.ATENCAO, "$name: ATENÇÃO. Sem dados válidos ($why): operação sem acompanhamento. Decida no MetaTrader.", o.dir, o.time) }
+            return view(sig, null, null, path, "Projeção indisponível: $why", emptyList(), why, now) to out
         }
-        saidUnavailable = ""
-        val i = f.n - 1; val bar = sig.time / 60_000; val cons = Oracle.consensus(panel); val pos = sig.pos; val op = pos?.entryTime ?: 0L
-        val want = pos?.dir ?: cons.dir
-        val dir = if (want != 0 && want == blockDir && bar <= blockUntilBar) 0 else want      // after an invalidation the same side waits two candles
+        saidOnce.remove("nodata")
+        val i = f.n - 1; val cfg = config(); val bucket = DurationModel.bucket(f, i, cfg); val ctx = bucket / 4
+        val cons = Oracle.consensus(panel, level.activeOnly, ctx)
+        if (inp.closed && sig.time / 60_000 != memBar) { memBar = sig.time / 60_000; memory.onClosed(panel, px, memBar, ctx) }
+        val risk = panel.opinions.getOrNull(Specialists.RISK - 1)
+        val block = when {
+            risk?.veto == true -> "Risk Manager vetou" + risk.reading.removePrefix("NÃO OPERAR").take(90).let { if (it.isBlank()) "" else it }
+            inp.spreadHigh -> "spread elevado"
+            inp.feedLatencyMs > MAX_FEED_LATENCY -> "dados com atraso de ${inp.feedLatencyMs} ms"
+            panel.dataQuality < 40 -> "poucos indicadores com dados válidos (${panel.dataQuality}%)"
+            else -> ""
+        }
+        val second = ((now - sig.time) / 1000).toInt().coerceIn(0, 60)
         var why = ""
-        val a = anchor
-        // 1. price-based checks, on every update
-        if (a != null && (px - a.invalidation) * a.dir <= 0) {
-            out += say(OracleState.INVALIDADA, "$name: projeção invalidada, preço passou de ${fmt(a.invalidation)}. Estrutura do movimento mudou. Reavaliar.", a.dir, now, anchorOp)
-            blockDir = a.dir; blockUntilBar = bar + 2; drop()
-        } else if (a != null && (px - a.target) * a.dir >= 0) {
-            out += say(OracleState.ATUALIZADA, "$name: alvo ${fmt(a.target)} alcançado. Recalculando a projeção.", a.dir, now, anchorOp); drop()
-        }
-        // 2. direction gone or flipped
-        val cur = anchor
-        if (cur != null && dir != cur.dir) {
-            out += say(if (dir == 0) OracleState.INVALIDADA else OracleState.REVERSAO,
-                if (dir == 0) "$name: consenso voltou a neutro (${cons.agree}% do peso). Projeção encerrada." else "$name: possível reversão, especialistas viraram para ${if (dir > 0) "compra" else "venda"}.", dir, now, anchorOp); drop()
-        }
-        // 3. new projection (never in the same update as an event above: one message at a time)
-        if (anchor == null && out.isEmpty() && dir != 0 && (closed || pos != null)) {
-            val p = Oracle.project(inst.symbol, f, i, dir, cons.strong, config()) { why = it }
-            val side = if (dir > 0) "compradora" else "vendedora"
-            if (p != null) {
-                anchor = p; anchorScore = abs(cons.score); anchorOp = op; trail += p.target
-                val tgt = if (p.wide) "Zona provável ${fmt(minOf(p.zoneLow, p.zoneHigh))} a ${fmt(maxOf(p.zoneLow, p.zoneHigh))}" else "Alvo projetado ${fmt(p.target)}"
-                out += say(if (pos != null) OracleState.ATIVA else if (dir > 0) OracleState.COMPRA_DEV else OracleState.VENDA_DEV,
-                    "$name: pressão $side, ${cons.agree}% do peso dos especialistas. $tgt em ${p.barsLow} a ${p.barsHigh} candles. Chance histórica ${(p.probability * 100).roundToInt()}%. Invalida em ${fmt(p.invalidation)}.", dir, now, op)
-            } else if (lastDev != dir) {
-                out += say(if (pos != null) OracleState.ATIVA else if (dir > 0) OracleState.COMPRA_DEV else OracleState.VENDA_DEV,
-                    "$name: pressão $side, ${cons.agree}% do peso dos especialistas. Projeção indisponível: $why.", dir, now, op)
-            }
-            lastDev = dir
-        } else if (dir == 0) lastDev = 0
-        // 4. follow the projection
-        val p0 = anchor
-        if (p0 != null && out.isEmpty()) {
-            if (pos != null && anchorOp == 0L) { anchorOp = op; out += say(OracleState.ATIVA, "$name: operação ativa de ${if (pos.dir > 0) "compra" else "venda"}. Buscando ${fmt(p0.target)}.", pos.dir, now, op) }
-            val total = abs(p0.target - p0.price); val left = abs(p0.target - px)
-            if (out.isEmpty() && (sig.reversal || (closed && cons.dir == -p0.dir)) && !saidReversal) {
-                saidReversal = true; out += say(OracleState.REVERSAO, "$name: possível reversão detectada. " + (if (cons.divergence.isNotEmpty()) "Divergem: ${cons.divergence.take(3).joinToString(", ")}. " else "") + "Risco para a continuação elevado.", p0.dir, now, anchorOp)
-            } else if (out.isEmpty() && closed && !saidWeak && (sig.attention || abs(cons.score) < anchorScore * 0.5)) {
-                saidWeak = true; out += say(OracleState.ENFRAQUECENDO, "$name: ${if (p0.dir > 0) "compradores" else "vendedores"} perdendo força, consenso caiu para ${cons.agree}%. Alvo ${fmt(p0.target)} sob revisão.", p0.dir, now, anchorOp)
-            } else if (out.isEmpty() && !saidNear && total > 0 && left <= 0.25 * total) {
-                saidNear = true; out += say(OracleState.PROXIMO, "$name: preço a ${pct(100 * left / px)} do alvo ${fmt(p0.target)}. Movimento ainda favorável.", p0.dir, now, anchorOp)
-            } else if (out.isEmpty() && closed) {
-                // the target follows the market: recomputed on every closed candle, announced when it moved enough to matter
-                val fresh = Oracle.project(inst.symbol, f, i, p0.dir, cons.strong, config())
-                if (fresh != null && abs(fresh.target - p0.target) >= 0.3 * f.atr[i]) {
-                    val keepInv = if ((fresh.invalidation - p0.invalidation) * p0.dir > 0) fresh.invalidation else p0.invalidation     // the invalidation only tightens
-                    anchor = fresh.copy(invalidation = keepInv); trail += fresh.target; if (trail.size > 20) trail.removeAt(0); saidNear = false
-                    out += say(OracleState.ATUALIZADA, "$name: projeção atualizada para ${fmt(fresh.target)} (antes ${fmt(p0.target)}). Invalida em ${fmt(keepInv)}.", p0.dir, now, anchorOp)
-                }
-            }
-            if (out.isEmpty() && state != OracleState.ENFRAQUECENDO && state != OracleState.PROXIMO && state != OracleState.REVERSAO) state = if (pos != null) OracleState.BUSCANDO else if (p0.dir > 0) OracleState.COMPRA_DEV else OracleState.VENDA_DEV
-        }
-        if (anchor == null && out.isEmpty() && dir == 0) state = OracleState.ANALISANDO
-        val shown = anchor?.let { it.copy(price = px, distancePct = 100 * abs(it.target - px) / px) }
-        val un = if (shown != null) "" else if (dir == 0) "Sem direção predominante: consenso em ${String.format(java.util.Locale.US, "%+.2f", cons.score)}" else "Projeção indisponível" + (if (why.isNotEmpty()) ": $why" else "")
-        return OracleView(inst.symbol, now, state, history.firstOrNull(), cons, shown, un, history.toList(), path, trail.toList(), px) to out
+        val t = OracleTick(now, sig.time / 60_000, px, px, px, inp.closed, f.atr[i], cons, sig.pos?.dir ?: sig.early, block, sig.reversal && sig.pos?.dir == op?.dir, if (inp.closed) 60 else second, inp.eventMs, inp.receivedMs)
+        val said = step(t) { d, strong -> Oracle.project(inst.symbol, f, i, d, strong, cfg) { why = it } }
+        // what the window shows as projection: the operation's own, else the indicative one of the side being read
+        val o = op; val look = if (o != null) 0 else if (formDir != 0) formDir else cons.dir
+        val shown = o?.projection?.copy(price = px, target = o.target, invalidation = o.stop, distancePct = 100 * abs(o.target - px) / px)
+            ?: if (look != 0) Oracle.project(inst.symbol, f, i, look, cons.strong, cfg) { why = it } else null
+        val un = if (shown != null) "" else if (o != null) "Alvo técnico de 1 ATR: sem histórico para projetar" + (if (why.isNotEmpty()) " ($why)" else "")
+            else if (look == 0) "Sem direção predominante: consenso em ${String.format(java.util.Locale.US, "%+.2f", cons.score)}" else "Projeção indisponível" + (if (why.isNotEmpty()) ": $why" else "")
+        return view(sig, cons, shown, path, un, audit(panel, cons, shown), block, now) to said
     }
+
+    /** Decision auditor: what is questionable about the specialists' reading right now. */
+    private fun audit(p: SpecialistPanel, c: OracleConsensus, proj: Projection?): List<String> {
+        val a = ArrayList<String>()
+        if (proj != null && c.agree >= 85 && proj.probability <= 0.55) a += "Excesso de confiança: ${c.agree}% de concordância, mas o histórico desta condição chegou ao alvo em ${(proj.probability * 100).roundToInt()}% dos casos"
+        for ((name, ids) in Oracle.families) { val ds = ids.mapNotNull { id -> p.opinions.getOrNull(id - 1)?.takeIf { it.available && it.dir != 0 }?.dir }
+            if (ds.size >= 4 && ds.all { it == ds[0] }) a += "Análise repetida: ${ds.size} leituras de ${name.lowercase()} apontam o mesmo lado e contam como uma voz" }
+        for (name in c.divergence) { val o = Oracle.families.getValue(name).mapNotNull { p.opinions.getOrNull(it - 1) }.filter { it.available && it.dir == -c.dir }.maxByOrNull { it.intensity } ?: continue
+            a += "Divergência: ${o.title} aponta ${o.stance.lowercase()}: ${o.reading.take(110)}" }
+        if (c.missing >= 8) a += "Dados: ${c.missing} especialistas sem dados nesta leitura"
+        for (id in memory.fading()) a += "Perdeu eficiência ao vivo: ${Specialists.titles[id - 1]} acertou ${memory.hits(id)} de ${memory.calls(id)} chamadas nesta sessão"
+        return a.take(6)
+    }
+
+    private fun view(sig: ScalpSignal, cons: OracleConsensus?, proj: Projection?, path: List<Double>, un: String, audit: List<String>, blocked: String, now: Long): OracleView {
+        val o = op; val px = sig.price
+        val mom = if (cons == null) "" else if (o == null) (if (abs(cons.fast) >= 0.5) "forte" else if (abs(cons.fast) >= 0.25) "moderado" else "fraco")
+            else (cons.fast * o.dir).let { if (it >= 0.25) "favorável" else if (it > -0.25) "perdendo força" else "contra a operação" }
+        val strength = o?.strength ?: cons?.let { (100 * minOf(1.0, maxOf(abs(it.score), abs(it.fast)) / 0.8)).roundToInt() } ?: 0
+        val held = if (formDir != 0 && o == null) ((now - formSince) / 1000).toInt().coerceAtLeast(0) else 0
+        return OracleView(inst.symbol, now, state, history.firstOrNull(), cons, proj, un, history.toList(), path, if (o != null) listOf(o.target) else emptyList(), px,
+            command, commandMsg, o, if (o != null) (sig.time / 60_000 - o.bar).toInt().coerceAtLeast(0) else 0, if (o != null) (px - o.entry) * o.dir else 0.0, level,
+            if (o == null) formDir else 0, held, level.holdSeconds, strength, mom, proj?.reversalRisk, record, audit, blocked)
+    }
+
+    companion object { /** Exchange event -> app delay above which no entry is called. */ const val MAX_FEED_LATENCY = 1500L }
 }
