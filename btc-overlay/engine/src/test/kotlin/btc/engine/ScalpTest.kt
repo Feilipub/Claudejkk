@@ -184,7 +184,7 @@ class ProfileTest {
 
 class ScalperSpecialistsTest {
     private val up = Fixtures.withFlow(Fixtures.trend(300, 8.0))
-    private fun pos(c: AgentContext, dir: Int, entry: Double) = ScalpPos(dir, entry, c.time, c.bar, c.atr, entry, Quality.A, 0)
+    private fun pos(c: AgentContext, dir: Int, entry: Double, age: Int = 10) = ScalpPos(dir, entry, c.time, c.bar - age, c.atr, entry, Quality.A, 0)
 
     @Test fun tenScalpersUseShortMathAndFollowAFastMove() {
         val p = Specialists.panel(RF.ctx(up), null); val sc = p.opinions.filter { it.id in Specialists.SCALPERS }
@@ -203,9 +203,9 @@ class ScalperSpecialistsTest {
         assertTrue(losing.none { it.advice == Advice.ADICIONAR }, "never add to a losing scalp")
         val against = Specialists.panel(c, null, pos(c, -1, c.px)).opinions.filter { it.id in Specialists.SCALPERS && it.available }
         assertTrue(against.any { it.advice == Advice.SAIR }); assertTrue(against.none { it.advice == Advice.ADICIONAR })
-        // the stop quoted for a long sits below the last three lows
-        val stop = ws.first { "stop" in it.message }.message.substringAfterLast(' ').toDouble(); val low3 = (0..2).minOf { up[up.size - 1 - it].low }
-        assertTrue(stop < low3)
+        // the stop quoted for a long sits below the last three lows and comes with its distance and cost
+        val msg = ws.first { "stop" in it.message }.message; val stop = Regex("em ([0-9.]+) \\(").find(msg)!!.groupValues[1].toDouble()
+        assertTrue(stop < (0..2).minOf { up[up.size - 1 - it].low }); assertTrue("por 0.01 lote" in msg)
     }
 
     @Test fun aChangeOfTheScalpersMessageFiresOneAlert() {
@@ -213,5 +213,18 @@ class ScalperSpecialistsTest {
         e.update(snap("", "", 0))
         assertEquals(listOf(AlertType.MENSAGEM), e.update(snap("SAIR", "7 de 10 scalpers: SAIA DA OPERAÇÃO", 1000)).map { it.type })
         assertTrue(e.update(snap("SAIR", "8 de 10 scalpers: SAIA DA OPERAÇÃO", 2000)).isEmpty())
+    }
+
+    @Test fun theStopOnlyTightensAndRiskVetoSilencesEntries() {
+        // price rose and then fell back: the stop of a long must stay where the rise left it
+        val cs = Fixtures.withFlow(Fixtures.fromCloses(List(260) { 50_000.0 + it * 8 } + List(6) { 52_072.0 - (it + 1) * 6 }))
+        fun stopAt(n: Int): Double { val c = RF.ctx(cs, at = n); val p = ScalpPos(1, cs[250].close, cs[250].openTime, cs[250].openTime / 60_000, c.atr, cs[250].close, Quality.A, 0)
+            val m = Specialists.panel(c, null, p).opinions.first { it.id in Specialists.SCALPERS && "stop" in it.message }.message
+            return Regex("em ([0-9.]+) \\(").find(m)!!.groupValues[1].toDouble() }
+        val peak = stopAt(259); for (n in 260..265) assertTrue(stopAt(n) >= peak, "stop loosened at $n")
+        val vetoed = Specialists.panel(RF.ctx(up, spread = 500.0), null)
+        assertTrue(vetoed.opinions[Specialists.RISK - 1].veto); assertTrue(vetoed.opinions.none { it.advice == Advice.ENTRAR }); assertTrue(vetoed.headlineAdvice != Advice.ENTRAR)
+        val free = Specialists.panel(RF.ctx(up), null)
+        if (free.headlineAdvice == Advice.ENTRAR) { assertEquals(1, free.headlineDir); assertTrue("COMPRE" in free.headline) }
     }
 }

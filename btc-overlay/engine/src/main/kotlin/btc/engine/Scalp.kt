@@ -176,7 +176,7 @@ object ScalpEngine {
      * @param commit false = the candle is still open: nothing is opened or closed, the step only previews.
      */
     fun step(st: ScalpStateData, f: Features, i: Int, times: LongArray, c: EngineConfig, sc: ScalpConfig, inst: Instrument,
-             detail: Boolean = true, commit: Boolean = true): Step {
+             detail: Boolean = true, commit: Boolean = true, closeOnly: Boolean = false): Step {
         val t0 = System.nanoTime()
         val bar = times[i] / 60_000; val px = f.close[i]; val atr = f.atr[i]
         val sideways = SidewaysDetector.score(f, i, c)
@@ -191,13 +191,16 @@ object ScalpEngine {
             val p0 = pos
             val p = if ((px - p0.best) * p0.dir > 0) p0.copy(best = px) else p0
             val age = (bar - p.entryBar).toInt()
+            // the trail also guards the entry candle itself (an intrabar entry lives through the rest of that candle)
+            val trail = (p.best - px) * p.dir >= sc.trailAtr * p.atr0
+            if (age == 0 && trail) closeWhy = "o preço devolveu ${fmt1(sc.trailAtr)} ATR desde o melhor ponto"
             if (age > 0) {
                 rev = ReversalIntelligence.score(f, i, p.dir).first
                 val pi = PositionInfo(p.dir, p.entry, p.entryTime, p.entryBar, Grade.entries[minOf(p.quality.ordinal, 3)], regime, p.best, p.entry)
                 val e = ExitIntelligence.risk(f, i, pi, v, th, regime, rev, bar, c); risk = e.first; riskWhy = e.second
                 closeWhy = when {
                     trigger == -p.dir -> "sinal contrário confirmado"
-                    (p.best - px) * p.dir >= sc.trailAtr * p.atr0 -> "o preço devolveu ${fmt1(sc.trailAtr)} ATR desde o melhor ponto"
+                    trail -> "o preço devolveu ${fmt1(sc.trailAtr)} ATR desde o melhor ponto"
                     sc.riskExit && risk >= c.exitRiskOn -> "a operação perdeu a justificativa: " + riskWhy.take(3).joinToString(", ")
                     age >= sc.maxBars -> "tempo máximo de ${sc.maxBars} candles"
                     else -> null
@@ -209,7 +212,7 @@ object ScalpEngine {
                 pos = null; lastExit = bar; exitWhy = closeWhy; cooldown = bar + sc.cooldownBars
             }
         }
-        val canOpen = pos == null && trigger != 0 && atr > 0 && (bar > cooldown || closed?.dir == -trigger)
+        val canOpen = pos == null && trigger != 0 && atr > 0 && (bar > cooldown || closed?.dir == -trigger) && !(closeOnly && closed != null)
         if (canOpen && commit) {
             pos = ScalpPos(trigger, px, times[i], bar, atr, px, Quality.of(tg.grade), DurationModel.bucket(f, i, c), regime, tg.setup); opened = true
         }
@@ -268,9 +271,11 @@ object ScalpEngine {
         }
         if (Setup.ROMPIMENTO in sc.setups && i > sc.breakoutBars) {
             var hi = -Double.MAX_VALUE; var lo = Double.MAX_VALUE
-            for (k in i - sc.breakoutBars until i) { if (f.s.h[k] > hi) hi = f.s.h[k]; if (f.s.l[k] < lo) lo = f.s.l[k] }
-            // fresh: the previous close was still inside the range, and this candle closes near its own extreme
-            val d = if (px > hi && f.close[i - 1] <= hi && px - l >= 0.7 * range) 1 else if (px < lo && f.close[i - 1] >= lo && h - px >= 0.7 * range) -1 else 0
+            var hiP = -Double.MAX_VALUE; var loP = Double.MAX_VALUE       // the same range without the previous candle
+            for (k in i - sc.breakoutBars until i) { if (f.s.h[k] > hi) hi = f.s.h[k]; if (f.s.l[k] < lo) lo = f.s.l[k]
+                if (k < i - 1) { if (f.s.h[k] > hiP) hiP = f.s.h[k]; if (f.s.l[k] < loP) loP = f.s.l[k] } }
+            // fresh: the previous candle had not closed outside the range yet, and this candle closes near its own extreme
+            val d = if (px > hi && f.close[i - 1] <= hiP && px - l >= 0.7 * range) 1 else if (px < lo && f.close[i - 1] >= loP && h - px >= 0.7 * range) -1 else 0
             if (!take(d, Setup.ROMPIMENTO)) return NONE
         }
         if (Setup.IMPULSO in sc.setups) {
@@ -280,12 +285,13 @@ object ScalpEngine {
         }
         if (Setup.RETRACAO in sc.setups) {
             val up = f.ema20[i] > f.ema20[i - 3] && px > f.ema50[i]; val down = f.ema20[i] < f.ema20[i - 3] && px < f.ema50[i]
-            val d = if (up && l <= f.ema20[i] + sc.pullbackTol * atr && px > o && px > f.ema20[i]) 1
-                else if (down && h >= f.ema20[i] - sc.pullbackTol * atr && px < o && px < f.ema20[i]) -1 else 0
+            // a retracement needs a candle against the drift first
+            val d = if (up && f.close[i - 1] < f.s.o[i - 1] && l <= f.ema20[i] + sc.pullbackTol * atr && px > o && px > f.ema20[i]) 1
+                else if (down && f.close[i - 1] > f.s.o[i - 1] && h >= f.ema20[i] - sc.pullbackTol * atr && px < o && px < f.ema20[i]) -1 else 0
             if (!take(d, Setup.RETRACAO)) return NONE
         }
         if (Setup.REVERSAO in sc.setups) {
-            val m = f.move5[i]; val sig = if (f.rejection[i] != 0) f.rejection[i] else f.fakeout[i]
+            val m = f.move5[i]; val sig = if (f.rejection[i] != 0) f.rejection[i] else if (f.fakeout[i - 1] == 0) f.fakeout[i] else 0   // only the candle that closes back inside
             val d = if (sig > 0 && m <= -sc.reversalStretch) 1 else if (sig < 0 && m >= sc.reversalStretch) -1 else 0
             if (!take(d, Setup.REVERSAO)) return NONE
         }

@@ -27,7 +27,7 @@ class ScalpDesk(val inst: Instrument, var config: EngineConfig = EngineConfig(),
                pre: Features? = null, blocks: List<String> = emptyList(), nowMs: Long = 0): Update {
         val last = candles.size - 1
         if (candles.size < MIN_CANDLES) return Update(blocked(candles, "coletando dados: ${candles.size} de $MIN_CANDLES candles M1", problems), null, emptyList(), false, null, null)
-        if (stale) return Update(blocked(candles, "dados atrasados: sinais bloqueados", problems), null, emptyList(), false, null, null)
+        if (stale) return Update(blocked(candles, "dados atrasados: sinais bloqueados" + (if (state.pos != null) "; havia uma operação aberta, agora sem acompanhamento" else ""), problems), null, emptyList(), false, null, null)
         val f = pre ?: features(candles)
         val times = LongArray(candles.size) { candles[it].openTime }
         val lastClosedIdx = if (lastClosed) last else last - 1
@@ -49,7 +49,8 @@ class ScalpDesk(val inst: Instrument, var config: EngineConfig = EngineConfig(),
             val enter = g.early != 0 && nowMs - earlySince >= scalp.confirmSeconds * 1000L
             val leave = state.pos != null && g.exit
             if (enter || leave) {
-                val c = ScalpEngine.step(state, f, last, times, config, scalp, inst, detail = true, commit = true)
+                // an intrabar exit only closes: the reverse entry still has to hold for the confirmation time
+                val c = ScalpEngine.step(state, f, last, times, config, scalp, inst, detail = true, commit = true, closeOnly = leave && !enter)
                 state = c.state; c.closed?.let { trades += it }; if (c.opened) opened = true; s = c; earlyDir = 0
             }
         }

@@ -28,7 +28,7 @@ class StatsActivity : Activity() {
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dpi(20), dpi(28), dpi(20), dpi(28))
             addView(text("Estatísticas", 24f, Theme.TEXT, Theme.BOLD))
-            addView(text("Resultados simulados dos sinais deste aparelho, a partir dos preços da Binance e custo de US$ 6,40 por operação. Não são resultados realizados.", 13f, Theme.MUTED, Theme.REGULAR), lp(top = 6))
+            addView(text("Resultados simulados dos sinais deste aparelho (BTCUSDT pelos preços da Binance com custo de US$ 6,40; XAUUSD, quando lido da corretora, entra na mesma soma em US$ por unidade). Não são resultados realizados.", 13f, Theme.MUTED, Theme.REGULAR), lp(top = 6))
             addView(segmented(periods.map { it.first }, 0) { show(periods[it].second) }, lp(top = 18))
             addView(body, lp(top = 6))
         }
@@ -53,8 +53,8 @@ class StatsActivity : Activity() {
                 "Resultado líquido" to "${fmt(m.net)} US$/BTC",
                 "Profit factor" to if (m.profitFactor.isNaN()) "–" else "%.2f".format(m.profitFactor),
                 "Drawdown máximo" to "${fmt(m.maxDrawdown)} US$/BTC",
-                "Alertas de saída" to "${events.count { it.type == "EXIT_ALERT" }}",
-                "Possíveis reversões" to "${events.count { it.type == "REVERSAL" }}",
+                "Alertas de saída" to "${events.count { it.type == "ALERT_SAIDA" }}",
+                "Possíveis reversões" to "${events.count { it.type == "ALERT_REVERSAO" }}",
                 "Falsos sinais" to "${m.falseSignals}", "Duração média" to if (m.trades == 0) "–" else "${"%.0f".format(m.avgBars)} min",
             ))
         }, lp(top = 12))

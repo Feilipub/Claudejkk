@@ -22,12 +22,12 @@ A confirmação intravela do perfil ultra agressivo não pode ser medida aqui: o
 | Conservador · Treino 2025 | 610 | 1.7 | 33.0% | 0.79 | -21.66 | -13210 | 17111 | 15.1 |
 | Conservador · Validação 2026-S1 | 318 | 1.8 | 33.6% | 0.82 | -15.35 | -4881 | 6690 | 14.7 |
 | Conservador · Teste 2026-S2 | 200 | 1.3 | 32.5% | 0.86 | -9.93 | -1986 | 4315 | 15.4 |
-| Agressivo · Treino 2025 | 50952 | 139.6 | 33.7% | 0.87 | -7.38 | -375872 | 377365 | 7.1 |
-| Agressivo · Validação 2026-S1 | 25366 | 140.1 | 31.2% | 0.81 | -8.68 | -220087 | 220340 | 7.1 |
-| Agressivo · Teste 2026-S2 | 22031 | 142.1 | 32.0% | 0.84 | -5.80 | -127852 | 128832 | 6.9 |
-| Ultra agressivo · Treino 2025 | 107307 | 294.0 | 31.9% | 0.88 | -4.76 | -510465 | 511296 | 4.4 |
-| Ultra agressivo · Validação 2026-S1 | 55033 | 304.0 | 28.7% | 0.79 | -7.32 | -402940 | 403304 | 4.3 |
-| Ultra agressivo · Teste 2026-S2 | 46011 | 296.8 | 29.6% | 0.82 | -5.09 | -234226 | 234497 | 4.3 |
+| Agressivo · Treino 2025 | 50519 | 138.4 | 33.8% | 0.87 | -7.25 | -366148 | 367545 | 7.2 |
+| Agressivo · Validação 2026-S1 | 25167 | 139.0 | 31.3% | 0.81 | -8.68 | -218374 | 218665 | 7.1 |
+| Agressivo · Teste 2026-S2 | 21853 | 141.0 | 32.0% | 0.84 | -5.75 | -125647 | 126587 | 6.9 |
+| Ultra agressivo · Treino 2025 | 106022 | 290.5 | 32.1% | 0.88 | -4.79 | -507637 | 508469 | 4.4 |
+| Ultra agressivo · Validação 2026-S1 | 54283 | 299.9 | 28.9% | 0.79 | -7.31 | -396639 | 396981 | 4.3 |
+| Ultra agressivo · Teste 2026-S2 | 45457 | 293.3 | 29.8% | 0.82 | -5.03 | -228521 | 228793 | 4.4 |
 
 ### Por tipo de gatilho (validação e teste)
 
@@ -35,22 +35,22 @@ A confirmação intravela do perfil ultra agressivo não pode ser medida aqui: o
 |---|---|---|---|---|---|---|---|---|---|
 | Conservador · consenso dos indicadores · Validação 2026-S1 | 318 | 1.8 | 33.6% | 0.82 | -15.35 | -4881 | 6690 | 14.7 |
 | Conservador · consenso dos indicadores · Teste 2026-S2 | 200 | 1.3 | 32.5% | 0.86 | -9.93 | -1986 | 4315 | 15.4 |
-| Agressivo · consenso dos indicadores · Validação 2026-S1 | 24009 | 132.6 | 31.3% | 0.81 | -8.74 | -209897 | 210198 | 7.1 |
-| Agressivo · consenso dos indicadores · Teste 2026-S2 | 20877 | 134.7 | 32.0% | 0.84 | -5.85 | -122200 | 122793 | 6.9 |
-| Agressivo · rompimento antecipado · Validação 2026-S1 | 101 | 0.6 | 35.6% | 0.80 | -12.05 | -1217 | 2988 | 7.9 |
-| Agressivo · rompimento antecipado · Teste 2026-S2 | 83 | 0.5 | 33.7% | 1.35 | 13.66 | 1134 | 1443 | 7.9 |
-| Agressivo · retração em microtendência · Validação 2026-S1 | 1256 | 6.9 | 29.9% | 0.85 | -7.14 | -8973 | 9259 | 6.9 |
-| Agressivo · retração em microtendência · Teste 2026-S2 | 1071 | 6.9 | 32.7% | 0.83 | -6.34 | -6786 | 7750 | 6.9 |
-| Ultra agressivo · consenso dos indicadores · Validação 2026-S1 | 48590 | 268.5 | 29.2% | 0.79 | -7.13 | -346576 | 346960 | 4.3 |
-| Ultra agressivo · consenso dos indicadores · Teste 2026-S2 | 40895 | 263.8 | 30.0% | 0.82 | -5.02 | -205262 | 205589 | 4.4 |
-| Ultra agressivo · rompimento antecipado · Validação 2026-S1 | 295 | 1.6 | 29.5% | 0.75 | -12.57 | -3708 | 4634 | 4.5 |
-| Ultra agressivo · rompimento antecipado · Teste 2026-S2 | 227 | 1.5 | 30.0% | 0.91 | -3.23 | -733 | 1473 | 4.9 |
-| Ultra agressivo · impulso de momentum · Validação 2026-S1 | 628 | 3.5 | 28.5% | 0.77 | -7.47 | -4689 | 5931 | 4.1 |
-| Ultra agressivo · impulso de momentum · Teste 2026-S2 | 705 | 4.5 | 25.4% | 0.64 | -10.43 | -7356 | 7550 | 4.0 |
-| Ultra agressivo · retração em microtendência · Validação 2026-S1 | 5313 | 29.4 | 23.6% | 0.73 | -8.95 | -47547 | 47919 | 3.6 |
-| Ultra agressivo · retração em microtendência · Teste 2026-S2 | 3938 | 25.4 | 26.2% | 0.80 | -5.35 | -21083 | 22672 | 3.7 |
-| Ultra agressivo · reversão rápida · Validação 2026-S1 | 207 | 1.1 | 26.1% | 0.91 | -2.03 | -420 | 1582 | 3.5 |
-| Ultra agressivo · reversão rápida · Teste 2026-S2 | 246 | 1.6 | 32.1% | 1.05 | 0.85 | 208 | 996 | 3.9 |
+| Agressivo · consenso dos indicadores · Validação 2026-S1 | 24292 | 134.2 | 31.4% | 0.81 | -8.64 | -209848 | 210149 | 7.1 |
+| Agressivo · consenso dos indicadores · Teste 2026-S2 | 21123 | 136.3 | 32.0% | 0.83 | -5.97 | -126117 | 126710 | 6.9 |
+| Agressivo · rompimento antecipado · Validação 2026-S1 | 89 | 0.5 | 33.7% | 0.77 | -14.72 | -1310 | 2797 | 7.6 |
+| Agressivo · rompimento antecipado · Teste 2026-S2 | 71 | 0.5 | 31.0% | 1.41 | 16.30 | 1157 | 1308 | 8.0 |
+| Agressivo · retração em microtendência · Validação 2026-S1 | 786 | 4.3 | 29.0% | 0.81 | -9.18 | -7216 | 7665 | 6.8 |
+| Agressivo · retração em microtendência · Teste 2026-S2 | 659 | 4.3 | 33.7% | 0.97 | -1.04 | -687 | 3463 | 6.9 |
+| Ultra agressivo · consenso dos indicadores · Validação 2026-S1 | 49033 | 270.9 | 29.3% | 0.79 | -7.21 | -353400 | 353761 | 4.4 |
+| Ultra agressivo · consenso dos indicadores · Teste 2026-S2 | 41265 | 266.2 | 30.1% | 0.82 | -4.99 | -205852 | 206178 | 4.5 |
+| Ultra agressivo · rompimento antecipado · Validação 2026-S1 | 285 | 1.6 | 29.5% | 0.81 | -9.56 | -2726 | 4435 | 4.6 |
+| Ultra agressivo · rompimento antecipado · Teste 2026-S2 | 224 | 1.4 | 28.6% | 0.97 | -1.05 | -236 | 2142 | 4.9 |
+| Ultra agressivo · impulso de momentum · Validação 2026-S1 | 635 | 3.5 | 28.7% | 0.78 | -6.97 | -4425 | 5668 | 4.1 |
+| Ultra agressivo · impulso de momentum · Teste 2026-S2 | 710 | 4.6 | 25.2% | 0.62 | -11.18 | -7937 | 8130 | 4.0 |
+| Ultra agressivo · retração em microtendência · Validação 2026-S1 | 4193 | 23.2 | 23.7% | 0.73 | -8.76 | -36719 | 36950 | 3.6 |
+| Ultra agressivo · retração em microtendência · Teste 2026-S2 | 3098 | 20.0 | 26.2% | 0.82 | -4.82 | -14928 | 15568 | 3.7 |
+| Ultra agressivo · reversão rápida · Validação 2026-S1 | 137 | 0.8 | 28.5% | 1.22 | 4.60 | 630 | 738 | 3.8 |
+| Ultra agressivo · reversão rápida · Teste 2026-S2 | 160 | 1.0 | 32.5% | 1.15 | 2.69 | 431 | 911 | 3.9 |
 
 ### Teste fora da amostra com custo maior (slippage e latência)
 
@@ -61,12 +61,12 @@ A latência é aproximada por custo extra: cada dólar a mais representa entrar 
 | Conservador · US$ 6.4 | 200 | 1.3 | 32.5% | 0.86 | -9.93 | -1986 | 4315 | 15.4 |
 | Conservador · US$ 8.4 | 200 | 1.3 | 31.5% | 0.84 | -11.93 | -2386 | 4555 | 15.4 |
 | Conservador · US$ 10.4 | 200 | 1.3 | 30.5% | 0.81 | -13.93 | -2786 | 4795 | 15.4 |
-| Agressivo · US$ 6.4 | 22031 | 142.1 | 32.0% | 0.84 | -5.80 | -127852 | 128832 | 6.9 |
-| Agressivo · US$ 8.4 | 22031 | 142.1 | 31.1% | 0.79 | -7.80 | -171914 | 172552 | 6.9 |
-| Agressivo · US$ 10.4 | 22031 | 142.1 | 30.1% | 0.75 | -9.80 | -215976 | 216545 | 6.9 |
-| Ultra agressivo · US$ 6.4 | 46011 | 296.8 | 29.6% | 0.82 | -5.09 | -234226 | 234497 | 4.3 |
-| Ultra agressivo · US$ 8.4 | 46011 | 296.8 | 28.5% | 0.76 | -7.09 | -326248 | 326492 | 4.3 |
-| Ultra agressivo · US$ 10.4 | 46011 | 296.8 | 27.4% | 0.70 | -9.09 | -418270 | 418488 | 4.3 |
+| Agressivo · US$ 6.4 | 21853 | 141.0 | 32.0% | 0.84 | -5.75 | -125647 | 126587 | 6.9 |
+| Agressivo · US$ 8.4 | 21853 | 141.0 | 31.1% | 0.79 | -7.75 | -169353 | 169983 | 6.9 |
+| Agressivo · US$ 10.4 | 21853 | 141.0 | 30.1% | 0.75 | -9.75 | -213059 | 213627 | 6.9 |
+| Ultra agressivo · US$ 6.4 | 45457 | 293.3 | 29.8% | 0.82 | -5.03 | -228521 | 228793 | 4.4 |
+| Ultra agressivo · US$ 8.4 | 45457 | 293.3 | 28.7% | 0.76 | -7.03 | -319435 | 319680 | 4.4 |
+| Ultra agressivo · US$ 10.4 | 45457 | 293.3 | 27.6% | 0.70 | -9.03 | -410349 | 410568 | 4.4 |
 
 ### Resultado antes do custo (teste)
 
@@ -75,8 +75,8 @@ Mostra se o gatilho tem alguma vantagem bruta; o custo de US$ 6.4 foi somado de 
 | Perfil | Trades | Por dia | Acerto | Profit factor | Expectativa | Lucro líquido | Drawdown máx. | Candles médios |
 |---|---|---|---|---|---|---|---|---|---|
 | Conservador | 200 | 1.3 | 34.5% | 0.95 | -3.53 | -706 | 3547 | 15.4 |
-| Agressivo | 22031 | 142.1 | 35.2% | 1.02 | 0.60 | 13146 | 9374 | 6.9 |
-| Ultra agressivo | 46011 | 296.8 | 33.6% | 1.06 | 1.31 | 60245 | 9466 | 4.3 |
+| Agressivo | 21853 | 141.0 | 35.2% | 1.02 | 0.65 | 14212 | 9472 | 6.9 |
+| Ultra agressivo | 45457 | 293.3 | 33.8% | 1.06 | 1.37 | 62404 | 9672 | 4.4 |
 
 ## 3. Cada família de indicadores sozinha
 
@@ -102,13 +102,13 @@ Cada gatilho do perfil, por nota, seguido com a regra de saída do próprio perf
 | Perfil · qualidade | Validação: chamadas | Acerto líquido | Expectativa | Teste: chamadas | Acerto líquido | Expectativa |
 |---|---|---|---|---|---|---|
 | Conservador · A+ | 352 | 34.4% | -16.39 | 228 | 32.9% | -10.47 |
-| Agressivo · A+ | 480 | 30.0% | -17.88 | 328 | 35.4% | -1.67 |
-| Agressivo · A | 12248 | 31.7% | -11.42 | 10821 | 33.0% | -6.38 |
-| Agressivo · B | 78670 | 33.2% | -9.77 | 68468 | 33.4% | -7.04 |
+| Agressivo · A+ | 479 | 30.1% | -17.86 | 325 | 34.8% | -2.19 |
+| Agressivo · A | 12234 | 31.7% | -11.47 | 10815 | 33.0% | -6.37 |
+| Agressivo · B | 77946 | 33.2% | -9.71 | 67853 | 33.4% | -7.03 |
 | Ultra agressivo · A+ | 485 | 31.5% | -13.36 | 334 | 33.5% | 2.12 |
-| Ultra agressivo · A | 12581 | 31.1% | -9.42 | 11074 | 31.8% | -6.69 |
-| Ultra agressivo · B | 94026 | 32.5% | -8.56 | 81679 | 32.6% | -6.51 |
-| Ultra agressivo · C | 104577 | 32.9% | -7.78 | 89779 | 32.6% | -5.94 |
+| Ultra agressivo · A | 12581 | 31.1% | -9.43 | 11074 | 31.8% | -6.69 |
+| Ultra agressivo · B | 93837 | 32.5% | -8.57 | 81553 | 32.5% | -6.53 |
+| Ultra agressivo · C | 104784 | 32.9% | -7.71 | 89888 | 32.6% | -5.99 |
 
 ## 5. Especialistas
 
@@ -168,40 +168,40 @@ Conferência no teste (228 sinais): 52.2% das durações reais caíram na faixa 
 
 | Condição | Sinais | Mais provável (25–75%) | Intervalo esperado (10–90%) | Terminaram no prejuízo |
 |---|---|---|---|---|
-| tendência fraca, volatilidade baixa, volume abaixo da média | 24634 | 4–11 | 2–17 | 64.9% |
-| tendência fraca, volatilidade baixa, volume acima da média | 23894 | 3–11 | 2–16 | 65.2% |
-| tendência fraca, volatilidade alta, volume abaixo da média | 18715 | 4–13 | 2–17 | 64.1% |
-| tendência fraca, volatilidade alta, volume acima da média | 17604 | 4–12 | 2–17 | 65.5% |
-| tendência moderada, volatilidade baixa, volume abaixo da média | 32231 | 3–11 | 2–17 | 66.3% |
-| tendência moderada, volatilidade baixa, volume acima da média | 29692 | 3–10 | 2–16 | 67.2% |
-| tendência moderada, volatilidade alta, volume abaixo da média | 29316 | 4–12 | 2–17 | 65.4% |
-| tendência moderada, volatilidade alta, volume acima da média | 29169 | 3–11 | 2–17 | 66.5% |
-| tendência forte, volatilidade baixa, volume abaixo da média | 15721 | 3–10 | 2–16 | 67.3% |
-| tendência forte, volatilidade baixa, volume acima da média | 14836 | 3–9 | 2–14 | 68.8% |
-| tendência forte, volatilidade alta, volume abaixo da média | 22714 | 4–12 | 2–17 | 66.8% |
-| tendência forte, volatilidade alta, volume acima da média | 24996 | 3–10 | 2–16 | 68.1% |
+| tendência fraca, volatilidade baixa, volume abaixo da média | 24263 | 4–11 | 2–17 | 65.0% |
+| tendência fraca, volatilidade baixa, volume acima da média | 23747 | 3–11 | 2–16 | 65.2% |
+| tendência fraca, volatilidade alta, volume abaixo da média | 18373 | 4–13 | 2–17 | 64.1% |
+| tendência fraca, volatilidade alta, volume acima da média | 17397 | 4–12 | 2–17 | 65.5% |
+| tendência moderada, volatilidade baixa, volume abaixo da média | 32035 | 3–11 | 2–17 | 66.3% |
+| tendência moderada, volatilidade baixa, volume acima da média | 29584 | 3–10 | 2–16 | 67.2% |
+| tendência moderada, volatilidade alta, volume abaixo da média | 29074 | 4–13 | 2–17 | 65.4% |
+| tendência moderada, volatilidade alta, volume acima da média | 28951 | 3–11 | 2–17 | 66.5% |
+| tendência forte, volatilidade baixa, volume abaixo da média | 15653 | 3–10 | 2–16 | 67.3% |
+| tendência forte, volatilidade baixa, volume acima da média | 14798 | 3–9 | 2–14 | 68.8% |
+| tendência forte, volatilidade alta, volume abaixo da média | 22571 | 4–12 | 2–17 | 66.8% |
+| tendência forte, volatilidade alta, volume acima da média | 24898 | 3–10 | 2–16 | 68.1% |
 
-Conferência no teste (79617 sinais): 56.8% das durações reais caíram na faixa "mais provável" e 90.0% no "intervalo esperado".
+Conferência no teste (78993 sinais): 57.1% das durações reais caíram na faixa "mais provável" e 90.0% no "intervalo esperado".
 
 ### Ultra agressivo (recuo 0.97 ATR, máximo 11 candles)
 
 | Condição | Sinais | Mais provável (25–75%) | Intervalo esperado (10–90%) | Terminaram no prejuízo |
 |---|---|---|---|---|
-| tendência fraca, volatilidade baixa, volume abaixo da média | 97146 | 2–7 | 1–11 | 65.1% |
-| tendência fraca, volatilidade baixa, volume acima da média | 51069 | 2–7 | 1–11 | 65.8% |
-| tendência fraca, volatilidade alta, volume abaixo da média | 49135 | 3–8 | 2–11 | 64.6% |
-| tendência fraca, volatilidade alta, volume acima da média | 26452 | 2–8 | 1–11 | 65.7% |
-| tendência moderada, volatilidade baixa, volume abaixo da média | 95782 | 2–7 | 1–11 | 66.5% |
-| tendência moderada, volatilidade baixa, volume acima da média | 50967 | 2–7 | 1–10 | 67.4% |
-| tendência moderada, volatilidade alta, volume abaixo da média | 71243 | 3–8 | 2–11 | 65.4% |
-| tendência moderada, volatilidade alta, volume acima da média | 39787 | 2–7 | 1–11 | 66.5% |
-| tendência forte, volatilidade baixa, volume abaixo da média | 43324 | 2–7 | 1–11 | 67.5% |
-| tendência forte, volatilidade baixa, volume acima da média | 23405 | 2–6 | 1–10 | 68.9% |
-| tendência forte, volatilidade alta, volume abaixo da média | 60915 | 3–8 | 1–11 | 66.7% |
-| tendência forte, volatilidade alta, volume acima da média | 34643 | 2–7 | 1–11 | 68.0% |
+| tendência fraca, volatilidade baixa, volume abaixo da média | 96788 | 2–7 | 1–11 | 65.0% |
+| tendência fraca, volatilidade baixa, volume acima da média | 51083 | 2–7 | 1–11 | 65.8% |
+| tendência fraca, volatilidade alta, volume abaixo da média | 48813 | 3–8 | 2–11 | 64.6% |
+| tendência fraca, volatilidade alta, volume acima da média | 26416 | 2–8 | 1–11 | 65.8% |
+| tendência moderada, volatilidade baixa, volume abaixo da média | 96004 | 2–7 | 1–11 | 66.5% |
+| tendência moderada, volatilidade baixa, volume acima da média | 50993 | 2–7 | 1–10 | 67.4% |
+| tendência moderada, volatilidade alta, volume abaixo da média | 71229 | 3–8 | 2–11 | 65.4% |
+| tendência moderada, volatilidade alta, volume acima da média | 39860 | 2–7 | 1–11 | 66.5% |
+| tendência forte, volatilidade baixa, volume abaixo da média | 43420 | 2–7 | 1–11 | 67.5% |
+| tendência forte, volatilidade baixa, volume acima da média | 23411 | 2–6 | 1–10 | 69.0% |
+| tendência forte, volatilidade alta, volume abaixo da média | 60981 | 3–8 | 1–11 | 66.7% |
+| tendência forte, volatilidade alta, volume acima da média | 34662 | 2–7 | 1–11 | 68.0% |
 
-Conferência no teste (182866 sinais): 60.1% das durações reais caíram na faixa "mais provável" e 97.0% no "intervalo esperado".
+Conferência no teste (182849 sinais): 60.1% das durações reais caíram na faixa "mais provável" e 97.0% no "intervalo esperado".
 
 ## 7. Velocidade
 
-Neste computador de teste: recalcular os indicadores sobre a janela de 500 candles leva 3.5 ms e a decisão completa do motor, por perfil: Conservador 13 µs, Agressivo 8 µs, Ultra agressivo 9 µs. No celular os tempos são maiores; o painel mostra a latência medida em cada análise.
+Neste computador de teste: recalcular os indicadores sobre a janela de 500 candles leva 4.2 ms e a decisão completa do motor, por perfil: Conservador 16 µs, Agressivo 13 µs, Ultra agressivo 12 µs. No celular os tempos são maiores; o painel mostra a latência medida em cada análise.

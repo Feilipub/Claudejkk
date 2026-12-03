@@ -1,6 +1,6 @@
 package btc.engine
 
-/** The 14 distinct warnings of the 5.0 alert system. */
+/** The warnings of the alert system. */
 enum class AlertType(val label: String) {
     COMPRA("Novo sinal de compra"), VENDA("Novo sinal de venda"), PERDEU_FORCA("Sinal perdeu força"), INVALIDADO("Sinal invalidado"),
     REVERSAO("Possível reversão"), SAIDA("Oportunidade de saída"), POSICAO_ABERTA("Posição aberta"), POSICAO_ENCERRADA("Posição encerrada"),
@@ -41,9 +41,9 @@ class AlertEngine(var prefs: AlertPrefs = AlertPrefs()) {
     fun update(s: AlertSnapshot): List<Alert> {
         val p = prev.put(s.symbol, s) ?: return emptyList()      // the first reading only sets the baseline
         val out = ArrayList<Alert>()
-        fun fire(t: AlertType, text: String) {
+        fun fire(t: AlertType, text: String, sub: String = "") {
             if (t !in prefs.enabled || s.symbol !in prefs.symbols) return
-            val key = s.symbol + t.name; val last = lastFired[key]
+            val key = s.symbol + t.name + sub; val last = lastFired[key]
             if (last != null && s.time - last < prefs.repeatMs) return
             lastFired[key] = s.time; out += Alert(t, s.symbol, s.time, text)
         }
@@ -63,7 +63,7 @@ class AlertEngine(var prefs: AlertPrefs = AlertPrefs()) {
         if (s.overall != p.overall) fire(AlertType.OPINIAO_MUDOU, "${s.symbol}: especialistas passaram de ${name(p.overall)} para ${name(s.overall)}")
         if (s.state != ScalpState.AGUARDAR && s.state == p.state && s.duration.isNotEmpty() && p.duration.isNotEmpty() && s.duration != p.duration)
             fire(AlertType.DURACAO_MUDOU, "${s.symbol}: duração estimada agora ${s.duration}")
-        if (s.adviceKey.isNotEmpty() && s.adviceKey != p.adviceKey) fire(AlertType.MENSAGEM, "${s.symbol}: ${s.advice}")
+        if (s.adviceKey.isNotEmpty() && s.adviceKey != p.adviceKey) fire(AlertType.MENSAGEM, "${s.symbol}: ${s.advice}", s.adviceKey)   // a SAIA right after an ENTRE is never swallowed by the repeat limit
         return out
     }
 

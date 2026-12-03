@@ -66,7 +66,7 @@ class Prefs(ctx: Context) {
     fun scalpConfig() = ScalpProfiles.config(profile, knobs(profile))
     fun engineConfig(): EngineConfig { val d = EngineConfig()
         return ScalpProfiles.engine(d.copy(useLiveOnly = liveOnly, groupWeights = d.groupWeights.mapValues { it.value * familyWeight(it.key) / 100.0 }), knobs(profile)) }
-    fun resetSizes() { val e = p.edit(); for (k in listOf("pw", "ph", "sw", "sh", "pmin", "smin")) e.remove(k); e.apply() }
+    fun resetSizes() { val e = p.edit(); for (k in listOf("pw", "ph", "sw", "sh", "pmin", "smin", "px", "py", "sx", "sy", "ix", "iy")) e.remove(k); e.apply() }
 
     // ---- main panel ----
     var mode: PanelMode get() = en("mode", PanelMode.DETALHADO); set(v) = set("mode", v.name)
@@ -131,7 +131,7 @@ class Prefs(ctx: Context) {
         setOfNotNull("BTCUSDT".takeIf { alertBtc }, "XAUUSD".takeIf { alertGold }), alertRepeatSec * 1000L)
 
     // ---- saved layouts ----
-    private val layoutKeys = listOf("mode", "theme", "colors", "px", "py", "pw", "ph", "sw", "sh", "anim", "charts", "pa", "ts", "horiz", "pvis", "ptap", "sPrice", "sStr", "sInd", "sCnt", "sConn", "sDur",
+    private val layoutKeys = listOf("pmin", "smin", "sdur", "mode", "theme", "colors", "px", "py", "pw", "ph", "sw", "sh", "anim", "charts", "pa", "ts", "horiz", "pvis", "ptap", "sPrice", "sStr", "sInd", "sCnt", "sConn", "sDur",
         "ivis", "ix", "iy", "isz", "ia", "itap", "sx", "sy")
     fun hasLayout(slot: Int) = p.contains("layout$slot")
     fun saveLayout(slot: Int) { val o = JSONObject(); val all = p.all; for (k in layoutKeys) all[k]?.let { o.put(k, it) }; set("layout$slot", o.toString()) }

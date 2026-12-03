@@ -31,6 +31,7 @@ import btc.engine.AlertType
 import btc.engine.BinanceFeed
 import btc.engine.Advice
 import btc.engine.Box
+import btc.engine.Specialists
 import btc.engine.Candle
 import btc.engine.ConnStatus
 import btc.engine.Grade
@@ -53,7 +54,7 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 
 /**
- * Foreground service of the 5.0 FLOATING CONTROL CENTER. It owns three independent overlay windows
+ * Foreground service of the FLOATING CONTROL CENTER. It owns three independent overlay windows
  * (main panel, specialists icon, specialists window), one analysis desk per instrument and the alert
  * system. Market data arrives on the feed thread, is analysed on one worker thread (latest update
  * wins, closed candles are never dropped) and drawn on the main thread.
@@ -97,8 +98,8 @@ class OverlayService : Service() {
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this); log = TradeLog(this); wm = getSystemService(WindowManager::class.java)
+        if (!android.provider.Settings.canDrawOverlays(this) || runCatching { startInForeground() }.isFailure) { dead = true; stopSelf(); return }
         buildEngines()
-        startInForeground()
         runner = RobotRunner(this, workerH, main) { render() }.also { it.active = prefs.execEnabled }
         buildWindows()
         tone = runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, prefs.soundVolume) }.getOrNull()
@@ -106,12 +107,16 @@ class OverlayService : Service() {
         workerH.postDelayed(tick, 1000); main.post(clock); LiveState.running = true
     }
 
+    private var dead = false
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (dead) return START_NOT_STICKY
+        if (intent?.action == ACTION_STOP) { stopSelf(); return START_NOT_STICKY }
         if (intent?.action == ACTION_RELOAD) reload()
-        return START_STICKY
+        return START_NOT_STICKY          // a background restart could not show the overlay or go foreground on Android 15
     }
 
     override fun onDestroy() {
+        if (dead) { super.onDestroy(); return }
         feed?.stop(); LiveState.clear(); workerH.removeCallbacksAndMessages(null); runner?.stop(); RobotHub.clear(); worker.quitSafely(); main.removeCallbacksAndMessages(null)
         removeWindows(); tone?.release()
         super.onDestroy()
@@ -127,18 +132,26 @@ class OverlayService : Service() {
     private fun reload() {
         workerH.post { buildEngines(); btc = null; gold = null; goldRun = 0; runner?.active = prefs.execEnabled; runner?.reload() }
         tone?.release(); tone = runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, prefs.soundVolume) }.getOrNull()
-        removeWindows(); buildWindows()
+        val specOpen = spec != null
+        removeWindows(); buildWindows(); if (specOpen) toggleSpecialists()
     }
 
     // ---- data: feed thread -> worker thread -> main thread ----
 
     private fun onCandles(candles: List<Candle>, lastClosed: Boolean) {
-        val prev = pending.getAndSet(candles to (lastClosed || pending.get()?.second == true))
+        if (lastClosed) pendingClosed.set(candles)       // a final candle is never merged into the next open one
+        val prev = pending.getAndSet(candles to lastClosed)
         if (prev == null) workerH.post(::compute)
     }
 
+    private val pendingClosed = java.util.concurrent.atomic.AtomicReference<List<Candle>?>(null)
     private fun compute() {
-        val (candles, closed) = pending.getAndSet(null) ?: return
+        val fin = pendingClosed.getAndSet(null); val (candles, closed) = pending.getAndSet(null) ?: return
+        if (fin != null && fin !== candles) process(fin, true)
+        process(candles, closed)
+    }
+
+    private fun process(candles: List<Candle>, closed: Boolean) {
         val t0 = System.nanoTime(); val now = System.currentTimeMillis()
         val stale = feed?.isStale() == true
         runCatching { runner?.onBtcCandles(candles, closed, stale) }
@@ -149,7 +162,7 @@ class OverlayService : Service() {
         val q = RobotHub.screen?.takeIf { now - RobotHub.screenAt < 3000 && it.confident && it.instrument == Instrument.BTCUSDT }?.quote
         var up = btcDesk.update(candles, closed, q?.spread ?: Double.NaN, stale, problems, f, nowMs = now); btcRecent = candles.takeLast(30)
         up = ScalpDesk.Update(up.signal.copy(latencyMicros = (System.nanoTime() - t0) / 1000), up.panel, up.trades, up.opened, up.change, up.features)
-        publish(up, now, conn?.state != ConnStatus.State.RECONECTANDO, stale, q?.let { it.spread > Instrument.BTCUSDT.maxSpread } ?: false)
+        publish(up, now, conn?.state != ConnStatus.State.RECONECTANDO, stale, q?.let { it.spread > Instrument.BTCUSDT.maxSpread } ?: false, closed)
         btc = up; main.post(::render)
     }
 
@@ -170,16 +183,24 @@ class OverlayService : Service() {
         gold = up; main.post(::render)
     }
 
-    private fun publish(up: ScalpDesk.Update, now: Long, connected: Boolean, stale: Boolean, spreadHigh: Boolean) {
+    /** Opinion and scalper message as of the last CLOSED candle, per symbol: alerts about them never follow the flicker of the open candle. */
+    private val settled = HashMap<String, Triple<Int, String, String>>()
+
+    private fun publish(up: ScalpDesk.Update, now: Long, connected: Boolean, stale: Boolean, spreadHigh: Boolean, closedCandle: Boolean = false) {
         val g = up.signal; val sym = g.symbol
         LiveState.signals[sym] = g; up.panel?.let { LiveState.panels[sym] = it } ?: LiveState.panels.remove(sym)
         for (t in up.trades) log.trade(toTrade(t))
         if (up.opened) log.event("ENTRY", g.time, "$sym ${g.pos?.dir} ${g.quality.label}")
         val pos = RobotHub.screen?.takeIf { now - RobotHub.screenAt < 3000 && it.confident && it.instrument?.symbol == sym && it.positionVisible }?.let { it.position != null }
+        val pn = up.panel
+        // SAIA and CUIDADO are urgent and pass at once; everything else waits for the candle to close
+        if (pn != null && (closedCandle || sym !in settled || pn.headlineAdvice == Advice.SAIR || pn.headlineAdvice == Advice.CUIDADO))
+            settled[sym] = Triple(pn.overall, pn.headline, pn.headlineAdvice?.takeIf { it != Advice.AGUARDAR && it != Advice.MANTER }?.let { it.name + pn.headlineDir } ?: "")
+        val set = settled[sym] ?: Triple(0, "", "")
         val fired = alerts.update(AlertSnapshot(sym, now, g.state, g.quality, g.early, g.exit, g.attention, g.reversal, connected, stale, spreadHigh,
-            up.panel?.opinions?.lastOrNull()?.veto == true, up.panel?.overall ?: 0, g.duration?.takeIf { g.state != ScalpState.AGUARDAR }?.likely ?: "", pos,
+            pn?.opinions?.firstOrNull { it.id == Specialists.RISK }?.veto == true, set.first, g.duration?.takeIf { g.state != ScalpState.AGUARDAR }?.likely ?: "", pos,
             if (g.exit) g.exitWhy else if (g.state != ScalpState.AGUARDAR) "força ${g.strength}" else "",
-            up.panel?.headline ?: "", up.panel?.headlineAdvice?.takeIf { it != Advice.AGUARDAR && it != Advice.MANTER }?.name ?: ""))
+            set.second, set.third))
         if (fired.isNotEmpty()) main.post { fired.forEach(::deliver) }
     }
 
@@ -214,12 +235,21 @@ class OverlayService : Service() {
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START; this.x = x; this.y = y }
 
     private val density get() = resources.displayMetrics.density
+    /** Keeps a window reachable: at least 48 dp of it stays inside the screen. */
+    private fun clamp(p: WindowManager.LayoutParams, v: View?) { val dm = resources.displayMetrics; val w = v?.width?.takeIf { it > 0 } ?: dpi(60); val keep = dpi(48)
+        p.x = p.x.coerceIn(minOf(0, keep - w), maxOf(0, dm.widthPixels - keep)); p.y = p.y.coerceIn(0, maxOf(0, dm.heightPixels - keep - dpi(24))) }
+    private fun clampAll() {
+        if (::root.isInitialized && root.isAttachedToWindow) { clamp(panelParams, root); runCatching { wm.updateViewLayout(root, panelParams) }; prefs.panelX = panelParams.x; prefs.panelY = panelParams.y }
+        val iv = icon; val ip = iconParams; if (iv != null && ip != null) { clamp(ip, iv); runCatching { wm.updateViewLayout(iv, ip) }; prefs.iconX = ip.x; prefs.iconY = ip.y }
+        val sv = spec; val sp = specParams; if (sv != null && sp != null) { clamp(sp, sv); sizeSpec(); prefs.specX = sp.x; prefs.specY = sp.y }
+    }
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) { super.onConfigurationChanged(newConfig); main.postDelayed({ clampAll() }, 300) }
     private fun wrap() = WindowManager.LayoutParams.WRAP_CONTENT
 
     /** Size of the main panel's content: explicit when open, wrapping the pill when minimised. The window itself wraps it. */
     private fun sizePanel() {
         panel.minimized = prefs.panelMin
-        panel.layoutParams = LinearLayout.LayoutParams(if (prefs.panelMin) wrap() else dpi(prefs.panelWidth), if (prefs.panelMin) wrap() else dpi(prefs.panelHeight))
+        panel.layoutParams = LinearLayout.LayoutParams(if (prefs.panelMin) wrap() else dpi(prefs.panelWidth), if (prefs.panelMin) wrap() else dpi(if (prefs.mode == PanelMode.COMPACTO) minOf(prefs.panelHeight, 96) else prefs.panelHeight))
     }
 
     private fun sizeSpec() {
@@ -250,15 +280,15 @@ class OverlayService : Service() {
             root.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dpi(4) }) } else null
         panelParams = overlayParams(wrap(), wrap(), prefs.panelX, prefs.panelY)
         root.visibility = if (prefs.panelVisible) View.VISIBLE else View.GONE
-        panel.handle.setOnTouchListener(Dragger(root, panelParams, pinch = true, onTap = { act(prefs.panelTap, true) }, onLong = { stopSelf() }) { prefs.panelX = panelParams.x; prefs.panelY = panelParams.y; separate() })
+        panel.handle.setOnTouchListener(Dragger(root, panelParams, pinch = true, onTap = { act(prefs.panelTap, true) }, onLong = { prefs.panelMin = !prefs.panelMin; sizePanel(); root.post { separate() } }) { clamp(panelParams, root); runCatching { wm.updateViewLayout(root, panelParams) }; prefs.panelX = panelParams.x; prefs.panelY = panelParams.y; separate() })
         panel.grip.setOnTouchListener(Resizer(150, 60, 420, 460, { prefs.panelWidth to prefs.panelHeight }) { w, h, done -> prefs.panelWidth = w; prefs.panelHeight = h; sizePanel(); if (done) root.post { separate() } })
         panel.onMinimize = { prefs.panelMin = !prefs.panelMin; sizePanel(); root.post { separate() } }
         panel.onCycleSize = { cyclePanel() }
-        wm.addView(root, panelParams)
+        clamp(panelParams, null); if (runCatching { wm.addView(root, panelParams) }.isFailure) { stopSelf(); return }
         if (prefs.iconVisible) {
             val v = SpecialistsIcon(this, prefs); val p = overlayParams(dpi(prefs.iconSize), dpi(prefs.iconSize), prefs.iconX, prefs.iconY)
-            v.setOnTouchListener(Dragger(v, p, pinch = false, onTap = { act(prefs.iconTap, false) }, onLong = {}) { prefs.iconX = p.x; prefs.iconY = p.y; separate() })
-            wm.addView(v, p); icon = v; iconParams = p
+            v.setOnTouchListener(Dragger(v, p, pinch = false, onTap = { act(prefs.iconTap, false) }, onLong = {}) { clamp(p, v); runCatching { wm.updateViewLayout(v, p) }; prefs.iconX = p.x; prefs.iconY = p.y; separate() })
+            clamp(p, null); runCatching { wm.addView(v, p) }; icon = v; iconParams = p
         }
         render()
     }
@@ -293,11 +323,12 @@ class OverlayService : Service() {
         val dm = resources.displayMetrics
         val p = overlayParams(wrap(), wrap(), prefs.specX.coerceIn(0, maxOf(0, dm.widthPixels - dpi(120))), prefs.specY.coerceIn(0, maxOf(0, dm.heightPixels - dpi(120))))
         val v = SpecialistsWindow(this, prefs) { toggleSpecialists() }
-        v.handle.setOnTouchListener(Dragger(v, p, pinch = false, onTap = {}, onLong = {}) { prefs.specX = p.x; prefs.specY = p.y })
+        v.handle.setOnTouchListener(Dragger(v, p, pinch = false, onTap = {}, onLong = {}) { clamp(p, v); runCatching { wm.updateViewLayout(v, p) }; prefs.specX = p.x; prefs.specY = p.y })
         v.grip.setOnTouchListener(Resizer(240, 260, 2000, 3000, { prefs.specWidth to prefs.specHeight }) { w, h, _ -> prefs.specWidth = w; prefs.specHeight = h; sizeSpec() })
         v.onMinimize = { prefs.specMin = !prefs.specMin; sizeSpec() }
         v.onCycleSize = { cycleSpec() }
-        wm.addView(v, p); spec = v; specParams = p; sizeSpec(); render()
+        if (runCatching { wm.addView(v, p) }.isFailure) return
+        spec = v; specParams = p; sizeSpec(); render()
     }
 
     private fun render() {
@@ -337,6 +368,7 @@ class OverlayService : Service() {
         private var sx = 0f; private var sy = 0f; private var px = 0; private var py = 0; private var downAt = 0L; private var moved = false
         private val longPress = Runnable { moved = true; onLong() }
         private var span = 0f; private var spanW = 0; private var spanH = 0
+        private val slop = android.view.ViewConfiguration.get(this@OverlayService).scaledTouchSlop
         private fun spread(e: MotionEvent) = kotlin.math.hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1))
         override fun onTouch(v: View, e: MotionEvent): Boolean {
             if (pinch && e.pointerCount >= 2) {
@@ -348,12 +380,12 @@ class OverlayService : Service() {
                 }
                 return true
             }
-            span = 0f
+            if (span != 0f) { span = 0f; sx = e.rawX; sy = e.rawY; px = p.x; py = p.y }       // after a pinch the remaining finger starts a fresh drag
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> { sx = e.rawX; sy = e.rawY; px = p.x; py = p.y; downAt = e.eventTime; moved = false; main.postDelayed(longPress, 1500) }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = e.rawX - sx; val dy = e.rawY - sy
-                    if (abs(dx) > 12 || abs(dy) > 12) { moved = true; main.removeCallbacks(longPress) }
+                    if (abs(dx) > slop || abs(dy) > slop) { moved = true; main.removeCallbacks(longPress) }
                     if (moved) { p.x = px + dx.toInt(); p.y = py + dy.toInt(); runCatching { wm.updateViewLayout(view, p) } }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -383,10 +415,13 @@ class OverlayService : Service() {
     private fun startInForeground() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("overlay", "Sinal flutuante", NotificationManager.IMPORTANCE_LOW))
-        val n = Notification.Builder(this, "overlay").setContentTitle("BTC Signal 5.1 ativo").setContentText("Segure o painel por 1,5 s para fechar")
-            .setSmallIcon(android.R.drawable.ic_menu_compass).setOngoing(true).build()
+        val n = Notification.Builder(this, "overlay").setContentTitle("BTC Signal ativo").setContentText("Toque para abrir o aplicativo")
+            .setSmallIcon(android.R.drawable.ic_menu_compass).setOngoing(true)
+            .setContentIntent(android.app.PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), android.app.PendingIntent.FLAG_IMMUTABLE))
+            .addAction(Notification.Action.Builder(null, "Parar", android.app.PendingIntent.getService(this, 1, Intent(this, OverlayService::class.java).setAction(ACTION_STOP), android.app.PendingIntent.FLAG_IMMUTABLE)).build())
+            .build()
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) else startForeground(1, n)
     }
 
-    companion object { const val ACTION_RELOAD = "btc.overlay.RELOAD" }
+    companion object { const val ACTION_RELOAD = "btc.overlay.RELOAD"; const val ACTION_STOP = "btc.overlay.STOP" }
 }

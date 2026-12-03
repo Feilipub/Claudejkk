@@ -31,7 +31,7 @@ data class SpecialistPanel(
     val divergences: List<String>, val why: String,
     val duration: DurationEstimate?, val dataQuality: Int,
     /** What most scalping specialists are saying right now, e.g. "7 de 10 scalpers: SAIA DA OPERAÇÃO" (empty = no data). */
-    val headline: String = "", val headlineAdvice: Advice? = null,
+    val headline: String = "", val headlineAdvice: Advice? = null, val headlineDir: Int = 0,
 ) {
     val buyers get() = opinions.filter { it.available && it.dir > 0 }
     val sellers get() = opinions.filter { it.available && it.dir < 0 }
@@ -145,7 +145,7 @@ object Specialists {
             if (vv <= 0) null else { val vw = pv / vv; clamp((f.close[i] - vw) / f.atr[i] * 2, -1.0, 1.0) to "preço ${if (f.close[i] >= vw) "acima" else "abaixo"} da VWAP de 5 candles (${fmt(vw)})" } },
         Scalper(27, "Pavio", 3, 0.4) { f, i -> val o = f.s.o[i]; val c = f.close[i]; val h = f.s.h[i]; val l = f.s.l[i]; val r = h - l
             if (r <= 0) 0.0 to "candle sem amplitude" else { val low = (minOf(o, c) - l) / r; val up = (h - maxOf(o, c)) / r
-                (if (low >= 0.55 && r >= 0.6 * f.atr[i]) 0.8 else if (up >= 0.55 && r >= 0.6 * f.atr[i]) -0.8 else (low - up) / 2) to (if (low >= 0.55) "pavio inferior longo: compradores defenderam" else if (up >= 0.55) "pavio superior longo: vendedores defenderam" else "sem rejeição clara") } },
+                (if (low >= 0.55 && r >= 0.6 * f.atr[i]) 0.8 else if (up >= 0.55 && r >= 0.6 * f.atr[i]) -0.8 else (low - up) / 2) to (if (low >= 0.55 && r >= 0.6 * f.atr[i]) "pavio inferior longo: compradores defenderam" else if (up >= 0.55 && r >= 0.6 * f.atr[i]) "pavio superior longo: vendedores defenderam" else "sem rejeição clara") } },
         Scalper(28, "Fluxo(2)", 4, 0.25) { f, i -> var d = 0.0; var v = 0.0; for (m in i - 1..i) { if (f.s.delta[m].isNaN()) return@Scalper null; d += f.s.delta[m]; v += f.s.v[m] }
             if (v <= 0) null else clamp(d / v * 3, -1.0, 1.0) to "agressão ${if (d > 0) "compradora" else "vendedora"} de ${(abs(d) / v * 100).roundToInt()}% do volume em 2 candles" },
         Scalper(29, "Expansão", 8, 0.4) { f, i -> var tr3 = 0.0; for (m in i - 2..i) tr3 += f.s.h[m] - f.s.l[m]; val ex = tr3 / 3 / f.atr[i]; val dir = (f.close[i] - f.close[i - 3]) / f.atr[i]
@@ -192,21 +192,37 @@ object Specialists {
     }
 
     /** Runs the 15 specialists on the context. [signalDuration] is the engine's estimate for the current scalp, shown at the top. */
+    /** Distance to the stop in price units and what it costs on the smallest lot (0.01): the broker's quote differs from the feed, the distance does not. */
+    private fun dist(px: Double, stop: Double, c: AgentContext): String { val d = abs(px - stop)
+        return "a ${fmt(d)} do preço; perda de cerca de US$ ${fmt((d + c.instrument.defaultCost) * c.instrument.minLot * c.instrument.contractSize)} por ${c.instrument.minLot} lote" }
+
     /** Preset message of one scalper for the scalp being followed. Adding a lot is only ever suggested while the scalp is in profit. */
-    private fun advise(o: Opinion, c: AgentContext, pos: ScalpPos?): Pair<Advice, String> {
-        val f = c.f; val i = c.i; val a = c.atr
-        fun stop(d: Int): String { var lv = if (d > 0) Double.MAX_VALUE else -Double.MAX_VALUE
-            for (m in maxOf(0, i - 2)..i) lv = if (d > 0) minOf(lv, f.s.l[m]) else maxOf(lv, f.s.h[m]); return fmt(lv - d * 0.2 * a) }
-        if (pos == null) return if (o.dir != 0 && o.intensity >= 50) Advice.ENTRAR to "${if (o.dir > 0) "COMPRE" else "VENDA"} agora; stop em ${stop(o.dir)}"
-            else if (o.dir != 0) Advice.AGUARDAR to "Aguarde: sinal de ${if (o.dir > 0) "compra" else "venda"} ainda fraco" else Advice.AGUARDAR to "Aguarde: sem entrada"
-        val gain = (c.px - pos.entry) * pos.dir
+    private fun advise(o: Opinion, c: AgentContext, pos: ScalpPos?, veto: Boolean): Pair<Advice, String> {
+        val f = c.f; val i = c.i; val a = c.atr; val cost = c.instrument.defaultCost
+        /** Stop for an entry at bar [at]: beyond the extreme of the three candles up to it, with a 0.2 ATR margin. */
+        fun raw(d: Int, at: Int, atr: Double): Double { var lv = if (d > 0) Double.MAX_VALUE else -Double.MAX_VALUE
+            for (m in maxOf(0, at - 2)..at) lv = if (d > 0) minOf(lv, f.s.l[m]) else maxOf(lv, f.s.h[m]); return lv - d * 0.2 * atr }
+        if (pos == null) {
+            if (o.dir == 0) return Advice.AGUARDAR to "Aguarde: sem entrada"
+            if (o.intensity < 50) return Advice.AGUARDAR to "Aguarde: sinal de ${if (o.dir > 0) "compra" else "venda"} ainda fraco"
+            val st = raw(o.dir, i, a)
+            // a stop closer than twice the round-trip cost is inside the noise of the spread: no entry call
+            return if (veto) Advice.AGUARDAR to "Aguarde: a gestão de risco recomenda não operar agora"
+                else if (abs(c.px - st) < 2 * cost) Advice.AGUARDAR to "Aguarde: o stop ficaria dentro do custo do spread"
+                else Advice.ENTRAR to "${if (o.dir > 0) "COMPRE" else "VENDA"} agora; stop em ${fmt(st)} (${dist(c.px, st, c)})"
+        }
+        // The stop only ever tightens: best of the stops since the entry candle, never looser than the first one.
+        val age = (c.bar - pos.entryBar).toInt().coerceIn(0, i); var best = raw(pos.dir, i - age, pos.atr0)
+        for (k in i - age + 1..i) { val r = raw(pos.dir, k, pos.atr0); if ((r - best) * pos.dir > 0 && (f.close[k] - r) * pos.dir > 0) best = r }
+        val stop = "${fmt(best)} (${dist(c.px, best, c)})"; val locked = (best - pos.entry) * pos.dir >= cost     // the stop already protects the first lot
+        val gain = (c.px - pos.entry) * pos.dir - cost      // net of the round-trip cost
         return when {
             o.dir == -pos.dir && o.intensity >= 60 -> Advice.SAIR to "SAIA DA OPERAÇÃO: ${o.reading}"
             o.dir == -pos.dir -> Advice.CUIDADO to "Cuidado: ${o.reading}"
-            o.dir == pos.dir && gain >= pos.atr0 && o.intensity >= 60 -> Advice.ADICIONAR to "Pode adicionar mais um lote a favor (a operação está no lucro); stop de tudo em ${stop(pos.dir)}"
-            gain > 0 -> Advice.STOP to "Coloque o stop em ${stop(pos.dir)}"
+            o.dir == pos.dir && gain >= pos.atr0 && o.intensity >= 60 && locked && !veto -> Advice.ADICIONAR to "Pode adicionar mais um lote a favor (a operação está no lucro depois do custo); stop de tudo em $stop"
+            gain > 0 -> Advice.STOP to "Coloque o stop em $stop"
             o.dir == 0 -> Advice.CUIDADO to "Cuidado: a operação está negativa e o impulso sumiu"
-            else -> Advice.MANTER to "Mantenha; stop em ${stop(pos.dir)}"
+            else -> Advice.MANTER to "Mantenha; stop em $stop"
         }
     }
 
@@ -226,17 +242,27 @@ object Specialists {
             Opinion(id, titles[id - 1], dir, avail, (r.strength * 100).roundToInt(),
                 if (!avail) r.reasons.joinToString("; ") else if (id == RISK) (if (r.veto) "NÃO OPERAR: " else "sem impedimento: ") + r.reasons.joinToString("; ").ifEmpty { "limites e condições dentro do normal" } else r.reasons.joinToString("; "),
                 pros, cons, if (dir != 0) st?.second else null, st?.first ?: 0, invalidation(id, dir, c), dur, r.veto)
-                .let { o -> if (id in SCALPERS && avail) advise(o, c, pos).let { (k, m) -> o.copy(advice = k, message = m) } else o }
-        }
+                }.let { all -> val veto = all[RISK - 1].veto; all.map { o -> if (o.id in SCALPERS && o.available) advise(o, c, pos, veto).let { (k, m) -> o.copy(advice = k, message = m) } else o } }
         val voters = ops.filter { it.available && it.id != RISK }
         val net = if (voters.isEmpty()) 0.0 else voters.sumOf { it.dir * it.intensity / 100.0 } / voters.size
         val b = voters.count { it.dir > 0 }; val s = voters.count { it.dir < 0 }
         val overall = if (net >= 0.15 && b > s) 1 else if (net <= -0.15 && s > b) -1 else 0
         val div = voters.filter { overall != 0 && it.dir == -overall && it.intensity >= 40 }.map { "${it.title} vê ${it.stance.lowercase()}: ${it.pros.firstOrNull() ?: it.reading}" }
         val risk = ops[RISK - 1]
-        val said = ops.filter { it.advice != null }; val top = said.groupingBy { it.advice!! }.eachCount().maxByOrNull { it.value }
+        val said = ops.filter { it.advice != null }; val n = said.size
+        fun cnt(a: Advice, d: Int = 0) = said.count { it.advice == a && (d == 0 || it.dir == d) }
+        // Safety first: three scalpers saying SAIA outrank any number saying add or hold; entries are counted per direction.
+        val head: Triple<String, Advice, Int>? = when {
+            n == 0 -> null
+            pos != null && cnt(Advice.SAIR) >= 3 -> Triple("${cnt(Advice.SAIR)} de $n scalpers: SAIA DA OPERAÇÃO", Advice.SAIR, 0)
+            pos != null && cnt(Advice.SAIR) + cnt(Advice.CUIDADO) >= 3 -> Triple("${cnt(Advice.SAIR) + cnt(Advice.CUIDADO)} de $n scalpers: CUIDADO", Advice.CUIDADO, 0)
+            pos == null -> { val bu = cnt(Advice.ENTRAR, 1); val se = cnt(Advice.ENTRAR, -1)
+                if (bu >= 3 && bu >= se + 2) Triple("$bu de $n scalpers: COMPRE", Advice.ENTRAR, 1) else if (se >= 3 && se >= bu + 2) Triple("$se de $n scalpers: VENDA", Advice.ENTRAR, -1)
+                else if (bu > 0 && se > 0) Triple("Scalpers divididos: $bu compram, $se vendem. AGUARDE", Advice.AGUARDAR, 0) else Triple("${n - bu - se} de $n scalpers: AGUARDE", Advice.AGUARDAR, 0) }
+            else -> said.groupingBy { it.advice!! }.eachCount().maxByOrNull { it.value }!!.let { Triple("${it.value} de $n scalpers: ${it.key.label}", it.key, 0) }
+        }
         val why = "$b a favor de compra, $s de venda, ${voters.size - b - s} neutros, ${COUNT - voters.size - 1} sem dados" + (if (risk.veto) "; gestão de risco recomenda não operar" else "")
         return SpecialistPanel(c.instrument.symbol, c.time, ops, overall, net, div, why, signalDuration, if (c.view.total == 0) 0 else 100 * c.view.available / c.view.total,
-            top?.let { "${it.value} de ${said.size} scalpers: ${it.key.label}" } ?: "", top?.key)
+            head?.first ?: "", head?.second, head?.third ?: 0)
     }
 }

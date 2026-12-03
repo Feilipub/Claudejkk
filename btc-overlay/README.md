@@ -1,6 +1,10 @@
-# BTC Signal 5.1 — central de scalping M1 com painéis flutuantes e 25 especialistas
+# BTC Signal 5.2 — central de scalping M1 com painéis flutuantes e 25 especialistas
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
+
+## O que há na versão 5.2
+
+Vistoria por cinco agentes traders (`.claude/agents/scalper-*.md`): 20 bugs corrigidos e a lista do que falta em `docs/btc-signal-5.2.md`.
 
 ## O que há na versão 5.1
 

@@ -78,8 +78,7 @@ class SettingsActivity : Activity() {
             addView(section("Painel principal") {
                 sw("Mostrar o painel", prefs.panelVisible) { prefs.panelVisible = it }
                 label("Formato"); pick(PanelMode.entries, prefs.mode, { it.label }) { prefs.mode = it }
-                sw("Compacto na horizontal", prefs.horizontal, "Desligado: ATIVO, DIREÇÃO, FORÇA e DURAÇÃO um embaixo do outro") { prefs.horizontal = it }
-                label("Ao tocar no painel"); pick(listOf(TapAction.ALTERNAR, TapAction.ESPECIALISTAS, TapAction.INDICADORES, TapAction.CONFIGURAR), prefs.panelTap, { it.label.substringAfter(' ').replaceFirstChar { c -> c.uppercase() } }) { prefs.panelTap = it }
+                label("Ao tocar no painel"); pick(listOf(TapAction.ALTERNAR, TapAction.ESPECIALISTAS, TapAction.INDICADORES, TapAction.CONFIGURAR, TapAction.NADA), prefs.panelTap, { it.label.substringAfter(' ').replaceFirstChar { c -> c.uppercase() } }) { prefs.panelTap = it }
                 addView(button("Restaurar tamanho padrão das janelas", Theme.STROKE, Theme.TEXT, false) { prefs.resetSizes(); changed(); say("Tamanhos restaurados") }, lp(top = 12))
                 sl("Opacidade", 30, 100, prefs.panelAlpha, 2, { "$it%" }) { prefs.panelAlpha = it }
                 sl("Tamanho do texto", 80, 150, prefs.textScale, 5, { "$it%" }) { prefs.textScale = it }
