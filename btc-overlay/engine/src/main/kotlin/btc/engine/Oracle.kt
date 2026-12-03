@@ -159,14 +159,14 @@ object Oracle {
      * five correlated momentum readings cannot outvote one independent flow reading.
      */
     val families: Map<String, List<Int>> = linkedMapOf(
-        "Tendência" to listOf(1, 10, 11, 16, 37),
+        "Tendência" to listOf(1, 10, 11, 16, 37, 50),
         "Momentum" to listOf(2, 17, 18, 19, 26),
         "Volume" to listOf(3, 33),
-        "Fluxo" to listOf(9, 23, 34),
+        "Fluxo" to listOf(9, 23, 34, 43, 44),
         "Price action" to listOf(4, 12, 22, 25, 28, 29),
-        "Rompimento" to listOf(5, 20, 24, 27, 30, 35),
-        "Reversão" to listOf(6, 21, 32, 36, 38),
-        "Liquidez" to listOf(8, 39),
+        "Rompimento" to listOf(5, 20, 24, 27, 30, 35, 45, 48),
+        "Reversão" to listOf(6, 21, 32, 36, 38, 46, 47, 49),
+        "Liquidez" to listOf(8, 39, 41, 42),
         "Volatilidade" to listOf(7),
         "Continuação" to listOf(31),
         "Mercado" to listOf(13, 14),

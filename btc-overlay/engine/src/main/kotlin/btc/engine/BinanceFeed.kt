@@ -61,6 +61,9 @@ class BinanceFeed(
     val lastReceivedAt get() = lastMsgAt
     /** Exchange event -> app delay of the latest kline in ms (-1 = unknown). */
     val feedLatency get() = latency ?: -1L
+    /** Trades received on the live stream since the start (0 = the trade stream is not delivering). */
+    @Volatile var tradeEvents = 0L; private set
+    @Volatile private var lastTradePublish = 0L
     @Volatile private var state = ConnStatus.State.CONECTANDO
     @Volatile var reconnects = 0; private set
     private var wsIndex = 0
@@ -117,7 +120,7 @@ class BinanceFeed(
         val gen = ++generation
         status(if (reconnects == 0) ConnStatus.State.CONECTANDO else ConnStatus.State.RECONECTANDO)
         val sym = symbol.lowercase(); micro.resetBook()
-        val url = "${wsHosts[wsIndex % wsHosts.size]}/stream?streams=$sym@kline_1m/$sym@depth5"
+        val url = "${wsHosts[wsIndex % wsHosts.size]}/stream?streams=$sym@kline_1m/$sym@depth5/$sym@aggTrade"
         ws = client.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
             override fun onMessage(webSocket: WebSocket, text: String) { if (gen == generation) handle(text) }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { if (gen == generation) scheduleReconnect("falha: ${t.javaClass.simpleName}") }
@@ -178,6 +181,14 @@ class BinanceFeed(
             BinanceParse.depth(text)?.let { micro.onDepth(clock() + clockOffset, it.bidP, it.bidQ, it.askP, it.askQ, clock()) }
             return
         }
+        if (BinanceParse.stream(text).contains("@aggTrade")) {
+            // 5.4: every trade moves the forming candle at once instead of waiting for the next kline push (about 2 s)
+            val t = BinanceParse.trade(text) ?: return
+            val now = clock(); lastMsgAt = now; tradeEvents++
+            if (t.eventTime > 0) { latency = (now + clockOffset - t.eventTime).coerceAtLeast(0); lastEventAt = t.eventTime - clockOffset }
+            if (book.onTrade(t.tradeTime, t.price) && now - lastTradePublish >= TRADE_PUBLISH_MS) { lastTradePublish = now; publish() }
+            return
+        }
         val k = BinanceParse.kline(text) ?: return
         lastMsgAt = clock(); backoff.reset()
         if (k.eventTime > 0) { latency = (clock() + clockOffset - k.eventTime).coerceAtLeast(0); lastEventAt = k.eventTime - clockOffset }
@@ -201,5 +212,7 @@ class BinanceFeed(
         if (silent > 3 * staleMs && state == ConnStatus.State.ATRASADO) scheduleReconnect("sem dados")
     }
 
-    companion object { const val MIN_BARS = 120 }
+    companion object { const val MIN_BARS = 120
+        /** At most one analysis per this interval is triggered by trades; kline events always publish. */
+        const val TRADE_PUBLISH_MS = 400L }
 }

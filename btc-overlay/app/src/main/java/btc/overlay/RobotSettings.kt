@@ -28,6 +28,10 @@ class RobotSettings(private val ctx: Context) {
     var closeOnEmergency: Boolean
         get() = p.getBoolean("closeOnEmergency", true)
         set(v) = p.edit().putBoolean("closeOnEmergency", v).apply()
+    /** Automatic closes this device completed and confirmed on the MetaTrader screen (conta demo). */
+    var autoCloses: Int
+        get() = p.getInt("autoCloses", 0)
+        set(v) = p.edit().putInt("autoCloses", v).apply()
     var onboarded: Boolean
         get() = p.getBoolean("onboarded", false)
         set(v) = p.edit().putBoolean("onboarded", v).apply()

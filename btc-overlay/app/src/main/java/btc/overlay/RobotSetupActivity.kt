@@ -106,9 +106,15 @@ class RobotSetupActivity : Activity() {
 
     private fun modeCard() = card().apply {
         addView(text("Modo de execução", 16f, Theme.TEXT, Theme.MEDIUM))
-        val modes = Mode.entries.filter { it != Mode.AUTONOMO }          // 5.0: no autonomous execution
-        addView(segmented(modes.map { it.label }, modes.indexOf(s.mode)) { s.mode = modes[it]; applyNow() }, lp(top = 10))
-        addView(para("Observador: só analisa e avisa. Nenhuma ordem.\nCopiloto: prepara a entrada e espera você tocar em APROVAR; a aprovação vale 20 segundos.\nAutônomo: abre e fecha sozinho, mas só depois de você tocar em ATIVAR EXECUÇÃO AUTOMÁTICA e com todos os limites abaixo preenchidos. Disponível em paper trading. Em conta demo/real pela tela do MetaTrader o máximo é Copiloto, porque o robô não consegue fechar posições nem colocar stop na plataforma com segurança."), lp(top = 8))
+        val modes = Mode.entries.toList()
+        addView(segmented(modes.map { it.label }, modes.indexOf(s.mode)) { s.mode = modes[it]; applyNow(); if (modes[it] == Mode.AUTONOMO) warnAuto() }, lp(top = 10))
+        addView(para("Observador: só analisa e avisa. Nenhuma ordem.\nCopiloto: prepara a entrada e espera você tocar em APROVAR; a aprovação vale 20 segundos.\nAutônomo: abre e fecha sozinho, mas só depois de você tocar em AUTO no painel e com todos os limites abaixo preenchidos. Em paper trading funciona por completo. No MetaTrader ele abre pelo botão BUY/SELL de um clique e fecha pela aba Negociação (toque longo na posição › Fechar posição › Fechar com lucro/prejuízo), identificando cada item pelo texto antes de tocar; se algo não for reconhecido ele para e pede que você feche. Na conta real o Autônomo só liga depois de ${ScreenBroker.NEED_CLOSES} fechamentos automáticos confirmados em conta demo neste aparelho (feitos: ${s.autoCloses}). O lote nunca é alterado pelo robô."), lp(top = 8))
+    }
+
+    private fun warnAuto() {
+        AlertDialog.Builder(this).setTitle("Modo Autônomo")
+            .setMessage("Leia antes de usar:\n\n• Nos testes com dados históricos, as estratégias deste aplicativo PERDERAM dinheiro depois dos custos (spread). Automatizar não muda isso: só executa mais rápido.\n• O robô não coloca stop no MetaTrader. O stop dele só funciona com o MetaTrader aberto na frente, a tela ligada, internet e este aplicativo rodando. Se algo disso falhar, a posição fica aberta sem proteção.\n• O fechamento automático pela tela do MetaTrader não foi testado pelo desenvolvedor em um aparelho real. Comece em paper trading, depois conta demo, olhando a plataforma.\n• Os limites de risco continuam obrigatórios e o lote nunca aumenta sozinho.\n\nA execução só começa quando você tocar em AUTO no painel.")
+            .setPositiveButton("Entendi", null).show()
     }
 
     // ---- risk limits ----
@@ -164,7 +170,7 @@ class RobotSetupActivity : Activity() {
         addView(button("Paper trading (padrão)", Theme.BUY, Theme.BUY, false) { s.venue = Venue.PAPER; applyNow(); say("Paper trading: nenhuma ordem sai do aparelho.") }, lp(top = 10, h = 44))
         addView(button("Conta demo no MetaTrader", Theme.STROKE, Theme.TEXT, false) { confirmVenue(Venue.DEMO, "DEMO") }, lp(top = 8, h = 44))
         addView(button("Conta real no MetaTrader", Theme.SELL, Theme.SELL, false) { confirmVenue(Venue.REAL, "CONTA REAL") }, lp(top = 8, h = 44))
-        addView(para("Recomendado: ${Readiness.MIN_PAPER} operações em paper trading e ${Readiness.MIN_DEMO} em conta demo antes da conta real. Não é mais obrigatório: a conta real só exige que você digite a confirmação. O aplicativo não consegue verificar pela tela se a conta aberta no MetaTrader é demo ou real: é você quem declara. Nestes dois destinos o robô funciona em modo Copiloto: toca no botão BUY/SELL do painel de um clique com o lote que estiver na tela (ele não altera o lote), nunca repete o toque se a plataforma não confirmar, e NÃO fecha a posição nem coloca stop no MetaTrader — isso é com você. Exige a permissão de acessibilidade ligada."), lp(top = 8))
+        addView(para("Recomendado: ${Readiness.MIN_PAPER} operações em paper trading e ${Readiness.MIN_DEMO} em conta demo antes da conta real. Não é mais obrigatório: a conta real só exige que você digite a confirmação. O aplicativo não consegue verificar pela tela se a conta aberta no MetaTrader é demo ou real: é você quem declara. Nestes dois destinos o robô toca no botão BUY/SELL do painel de um clique com o lote que estiver na tela (ele não altera o lote), nunca repete o toque se a plataforma não confirmar, e NÃO coloca stop no MetaTrader. No Copiloto é você quem fecha a posição; no Autônomo ele fecha pela aba Negociação. Exige a permissão de acessibilidade ligada."), lp(top = 8))
     }
 
     private fun confirmVenue(v: Venue, word: String) {
@@ -172,13 +178,13 @@ class RobotSetupActivity : Activity() {
         val advice = s.readiness.advice(v)?.let { "\n\nAVISO: $it. Você está pulando a etapa de teste." } ?: ""
         val input = EditText(this).apply { hint = word; setSingleLine() }
         AlertDialog.Builder(this).setTitle("Enviar ordens para ${v.label.lowercase()}?")
-            .setMessage("As ordens passarão a ser toques reais no MetaTrader, no modo Copiloto (você aprova cada uma). Esta integração nunca foi testada pelo desenvolvedor em um aparelho real: acompanhe as primeiras ordens olhando a plataforma. O robô não fecha a posição nem coloca stop no MetaTrader: quando ele mandar sair, é você quem fecha.$advice\n\nPara confirmar, digite $word.")
+            .setMessage("As ordens passarão a ser toques reais no MetaTrader. Esta integração nunca foi testada pelo desenvolvedor em um aparelho real: acompanhe as primeiras ordens olhando a plataforma. O robô não coloca stop no MetaTrader; no Copiloto é você quem fecha, no Autônomo ele tenta fechar pela aba Negociação e avisa quando não conseguir.$advice\n\nPara confirmar, digite $word.")
             .setView(input).setNegativeButton("Cancelar", null)
             .setPositiveButton("Confirmar") { _, _ ->
                 if (input.text.toString().trim().uppercase() != word) { say("Texto diferente: nada foi alterado."); return@setPositiveButton }
                 s.readiness = if (v == Venue.REAL) s.readiness.copy(realEnabledByUser = true, demoEnabledByUser = true) else s.readiness.copy(demoEnabledByUser = true)
-                s.venue = v; if (s.mode == Mode.AUTONOMO) s.mode = Mode.COPILOTO
-                applyNow(); refreshStatus(); say("${v.label} selecionada, modo Copiloto.")
+                s.venue = v
+                applyNow(); refreshStatus(); say("${v.label} selecionada, modo ${s.mode.label}.")
             }.show()
     }
 

@@ -29,7 +29,7 @@ class RobotRunner(private val ctx: Context, private val worker: Handler, private
     private val settings = RobotSettings(ctx); private val engineSettings = Prefs(ctx)
     private val pool = Executors.newFixedThreadPool(4)
     private val paper = PaperBroker()
-    private val screenBroker = ScreenBroker({ settings.venue }) { readScreen(System.currentTimeMillis()) }
+    private val screenBroker = ScreenBroker({ settings.venue }, { settings.autoCloses }, { if (settings.venue == Venue.DEMO) settings.autoCloses = settings.autoCloses + 1 }) { readScreen(System.currentTimeMillis()) }
     private val goldCandles = QuoteCandles()
     private lateinit var protection: CapitalProtection
     private lateinit var exec: ExecutionEngine
@@ -122,7 +122,7 @@ class RobotRunner(private val ctx: Context, private val worker: Handler, private
     override fun reject() { worker.post { exec.reject(); step() } }
     override fun closePosition(done: (String) -> Unit) { worker.post {
         val now = System.currentTimeMillis()
-        val msg = if (exec.broker is PaperBroker) robot.closeByUser(now) else { screenBroker.forget(); robot.markClosed(lastQuote, now) + ". Confira no MetaTrader que ela foi mesmo fechada." }
+        val msg = if (exec.broker is PaperBroker || screenBroker.canClose) robot.closeByUser(now).let { if ("falhou" in it) "$it. Se você já fechou no MetaTrader, toque em FECHAR de novo depois que a posição sumir da tela." else it } else { screenBroker.forget(); robot.markClosed(lastQuote, now) + ". Confira no MetaTrader que ela foi mesmo fechada." }
         step(); main.post { done(msg) } } }
     override fun emergency(done: (List<String>) -> Unit) { worker.post {
         val log = exec.emergency(System.currentTimeMillis(), instrument, settings.closeOnEmergency); robot.paused = true

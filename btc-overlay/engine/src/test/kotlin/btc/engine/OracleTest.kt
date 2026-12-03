@@ -152,12 +152,61 @@ class OracleTest {
     }
 
     @Test fun theFifteenNewSpecialistsExistAndExplainThemselves() {
-        assertEquals(40, Specialists.COUNT); assertEquals(40, Specialists.titles.size); assertEquals(Specialists.titles.size, Specialists.titles.toSet().size)
+        assertEquals(50, Specialists.COUNT); assertEquals(50, Specialists.titles.size); assertEquals(Specialists.titles.size, Specialists.titles.toSet().size)
         for (id in 26..40) assertTrue(Specialists.about.getValue(id).contains("Invalida") || id == 40)
-        val p = Specialists.panel(RF.ctx(up), null); assertEquals(40, p.opinions.size)
+        val p = Specialists.panel(RF.ctx(up), null); assertEquals(50, p.opinions.size)
         assertTrue(p.opinions.filter { it.id in 26..40 }.all { it.title == Specialists.titles[it.id - 1] && (it.available || it.reading.isNotEmpty()) })
         // gold has no volume or flow: the specialists that need them say so instead of voting
         val goldCtx = RF.ctx(Fixtures.trend(300, 8.0), Instrument.XAUUSD)
         assertTrue(Specialists.dirOf(34, goldCtx) == 2, "Buyers vs Sellers needs flow data")
+    }
+
+    @Test fun theTenIndependentSpecialistsExistExplainThemselvesAndNeverEstimateMissingData() {
+        assertEquals(41..50, (Specialists.SCALPERS.last - 9)..Specialists.SCALPERS.last)
+        for (id in 41..50) { assertTrue(Specialists.titles[id - 1].isNotBlank()); assertTrue("Invalida" in Specialists.about.getValue(id), "about of $id") }
+        val all = Oracle.families.values.flatten(); for (id in 41..50) assertEquals(1, all.count { it == id }, "$id is in exactly one family")
+        assertTrue(Oracle.fastFamilies.all { it in Oracle.families.keys })
+        val p = Specialists.panel(RF.ctx(up), null)
+        assertTrue(p.opinions.filter { it.id in 41..50 }.let { ops -> ops.size == 10 && ops.all { it.available && it.title == Specialists.titles[it.id - 1] && it.reading.isNotEmpty() && it.advice != null } })
+        // gold has no trades, flow or volume feed: those specialists say so instead of voting; the price-only ones still work
+        val gold = RF.ctx(Fixtures.trend(300, 8.0), Instrument.XAUUSD)
+        for (id in listOf(43, 44, 47)) assertEquals(2, Specialists.dirOf(id, gold), "${Specialists.titles[id - 1]} needs volume / flow")
+        for (id in listOf(41, 42, 45, 46, 48, 49, 50)) assertTrue(Specialists.dirOf(id, gold) != 2, "${Specialists.titles[id - 1]} only needs price")
+        // BTC candles that came without flow fields: unavailable as well, never estimated from the candle colour
+        val noFlow = RF.ctx(Fixtures.trend(300, 8.0)); assertEquals(2, Specialists.dirOf(43, noFlow)); assertEquals(2, Specialists.dirOf(44, noFlow)); assertTrue(Specialists.dirOf(47, noFlow) != 2)
+    }
+
+    /** 60 quiet candles around [BASE] (range 9 each), then the given (open, close, high, low) candles. */
+    private fun built(vararg tail: List<Double>): List<Candle> {
+        val base = List(60) { val o = if (it % 2 == 0) Fixtures.BASE else Fixtures.BASE + 5; val c = if (it % 2 == 0) Fixtures.BASE + 5 else Fixtures.BASE; Candle(Fixtures.T0 + it * 60_000L, o, Fixtures.BASE + 7, Fixtures.BASE - 2, c, 10.0) }
+        return base + tail.mapIndexed { k, (o, c, h, l) -> Candle(Fixtures.T0 + (60 + k) * 60_000L, o, h, l, c, 10.0) }
+    }
+    private fun bar(o: Double, c: Double) = listOf(o, c, maxOf(o, c) + 1, minOf(o, c) - 1)
+
+    @Test fun engulfingAfterARunCallsTheReversalSide() {
+        val b = Fixtures.BASE
+        val down = listOf(bar(b, b - 10), bar(b - 10, b - 20), bar(b - 20, b - 30))
+        assertEquals(1, Specialists.dirOf(46, RF.ctx(built(*down.toTypedArray(), bar(b - 30, b - 15)))), "bullish engulfing after three falling candles")
+        assertEquals(0, Specialists.dirOf(46, RF.ctx(built(*down.toTypedArray(), bar(b - 30, b - 24)))), "a small bounce does not engulf")
+        assertEquals(0, Specialists.dirOf(46, RF.ctx(built(bar(b, b + 3), bar(b + 3, b - 7), bar(b - 7, b + 8)))), "no run before it: no call")
+        val upRun = listOf(bar(b, b + 10), bar(b + 10, b + 20), bar(b + 20, b + 30))
+        assertEquals(-1, Specialists.dirOf(46, RF.ctx(built(*upRun.toTypedArray(), bar(b + 30, b + 15)))), "bearish engulfing after three rising candles")
+    }
+
+    @Test fun narrowestOfSevenBrokenWithExpansionCallsTheBreakoutSide() {
+        val b = Fixtures.BASE; val narrow = listOf(b, b + 1, b + 2, b - 1)            // range 3 against 9 of the six before it
+        assertEquals(1, Specialists.dirOf(45, RF.ctx(built(narrow, listOf(b + 1, b + 20, b + 21, b)))))
+        assertEquals(-1, Specialists.dirOf(45, RF.ctx(built(narrow, listOf(b + 1, b - 18, b + 2, b - 19)))))
+        assertEquals(0, Specialists.dirOf(45, RF.ctx(built(narrow, listOf(b + 1, b + 3, b + 3.5, b)))), "beyond the high but without range expansion")
+        assertEquals(0, Specialists.dirOf(45, RF.ctx(built(narrow))), "the narrow candle itself is not a breakout")
+        assertEquals(0, Specialists.dirOf(45, RF.ctx(built(listOf(b, b + 5, b + 7, b - 2), listOf(b + 5, b + 25, b + 26, b + 4)))), "no compression before the wide candle")
+    }
+
+    @Test fun efficiencyRatioFollowsACleanTrendAndRunLengthNeedsShrinkingBodies() {
+        assertEquals(1, Specialists.dirOf(50, RF.ctx(Fixtures.trend(300, 8.0)))); assertEquals(-1, Specialists.dirOf(50, RF.ctx(Fixtures.trend(300, -8.0, 90_000.0))))
+        assertEquals(0, Specialists.dirOf(50, RF.ctx(built())), "alternating candles: efficiency near zero, no call")
+        assertEquals(0, Specialists.dirOf(49, RF.ctx(Fixtures.trend(300, 8.0))), "a long run with full bodies is not exhausted")
+        val b = Fixtures.BASE; val run = (0 until 5).map { bar(b + it * 10, b + it * 10 + 10) }
+        assertEquals(-1, Specialists.dirOf(49, RF.ctx(built(*run.toTypedArray(), bar(b + 50, b + 52)))), "six rising candles, the last with a fifth of the body")
     }
 }

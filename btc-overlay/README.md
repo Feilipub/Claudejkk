@@ -1,6 +1,10 @@
-# BTC Signal 5.3 Oráculo Supreme — central de scalping M1 com painéis flutuantes e 40 especialistas
+# BTC Signal 5.4 Oráculo Supreme — central de scalping M1 com painéis flutuantes e 50 especialistas
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
+
+## 5.4.0 — 50 especialistas, preço negócio a negócio e modo Autônomo de volta
+
+Dez especialistas novos (41–50), leitura do preço a cada negócio (`@aggTrade`) e o modo Autônomo reativado a pedido do usuário, com fechamento pela própria tela do MetaTrader 5. Medições e limites em [`docs/btc-signal-5.4.md`](docs/btc-signal-5.4.md). Resumo honesto: os especialistas novos não deram vantagem (o Oráculo continua negativo depois do custo) e o fechamento automático no MetaTrader não foi testado em aparelho real.
 
 ## Oráculo Supreme (5.3.0)
 
@@ -8,7 +12,7 @@ O Oráculo passa a dar quatro comandos reais do motor de decisão: ENTRE NO SCAL
 
 ## Oráculo (5.2.1)
 
-Terceira janela flutuante: porta-voz dos 40 especialistas, com consenso por famílias, projeção de preço (alvo, zona, invalidação, tempo, chance histórica) e mensagens curtas. 15 especialistas novos de scalping. A projeção é calibrada fora da amostra e equivale a 50%: não prevê direção. Relatório: `docs/btc-signal-oraculo.md`.
+Terceira janela flutuante: porta-voz dos 50 especialistas, com consenso por famílias, projeção de preço (alvo, zona, invalidação, tempo, chance histórica) e mensagens curtas. 15 especialistas novos de scalping. A projeção é calibrada fora da amostra e equivale a 50%: não prevê direção. Relatório: `docs/btc-signal-oraculo.md`.
 
 ## O que há na versão 5.2
 

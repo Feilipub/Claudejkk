@@ -44,16 +44,50 @@ class RobotAccessibilityService : AccessibilityService() {
     }
 
     /** One short tap in the middle of [box]. Blocks (never on the main thread) until Android reports the gesture. */
-    fun tap(box: Box): Boolean {
+    fun tap(box: Box): Boolean = gesture(box, 60)
+
+    /**
+     * Presses the element that was read at [box] in the current window. It first asks the element itself
+     * (accessibility action on the node with exactly those bounds, or its nearest pressable parent), which
+     * cannot land on another window; only when the platform exposes no such node does it send a gesture.
+     */
+    fun press(box: Box, long: Boolean): Boolean {
+        val node = find(box)
+        var n = node; var up = 0
+        while (n != null && up < 5) {
+            if (long && n.isLongClickable) return n.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)
+            if (!long && n.isClickable) return n.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            n = runCatching { n?.parent }.getOrNull(); up++
+        }
+        return gesture(box, if (long) 750 else 60)
+    }
+
+    /** Android's BACK, used only to leave a MetaTrader menu the robot itself opened. */
+    fun back(): Boolean = foregroundPackage() in ALLOWED && performGlobalAction(GLOBAL_ACTION_BACK)
+
+    private fun find(box: Box): AccessibilityNodeInfo? {
+        val root = runCatching { rootInActiveWindow }.getOrNull() ?: return null
+        if (root.packageName?.toString() !in ALLOWED) return null
+        val r = Rect(); var visited = 0; var hit: AccessibilityNodeInfo? = null
+        fun walk(n: AccessibilityNodeInfo?, depth: Int) {
+            if (n == null || hit != null || depth > 30 || visited++ > 600 || !n.isVisibleToUser) return
+            n.getBoundsInScreen(r)
+            if (r.left == box.l && r.top == box.t && r.right == box.r && r.bottom == box.b && !(n.text ?: n.contentDescription).isNullOrBlank()) { hit = n; return }
+            for (k in 0 until n.childCount) walk(runCatching { n.getChild(k) }.getOrNull(), depth + 1)
+        }
+        walk(root, 0); return hit
+    }
+
+    private fun gesture(box: Box, ms: Long): Boolean {
         val path = Path().apply { moveTo(box.cx.toFloat(), box.cy.toFloat()) }
-        val g = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 60)).build()
+        val g = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, ms)).build()
         val latch = CountDownLatch(1); var ok = false
         val sent = dispatchGesture(g, object : GestureResultCallback() {
             override fun onCompleted(d: GestureDescription?) { ok = true; latch.countDown() }
             override fun onCancelled(d: GestureDescription?) { latch.countDown() }
         }, null)
         if (!sent) return false
-        latch.await(2, TimeUnit.SECONDS); return ok
+        latch.await(3, TimeUnit.SECONDS); return ok
     }
 
     companion object { val ALLOWED = setOf("net.metaquotes.metatrader5", "net.metaquotes.metatrader4") }

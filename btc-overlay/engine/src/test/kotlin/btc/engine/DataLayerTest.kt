@@ -61,6 +61,19 @@ class DataLayerTest {
         bo.reset(); assertEquals(1000L, bo.next())
     }
 
+    @Test fun trades_move_the_forming_candle_between_klines_without_touching_volume() {
+        val msg = """{"stream":"btcusdt@aggTrade","data":{"e":"aggTrade","E":1796297586015,"s":"BTCUSDT","a":1,"p":"52950.10000000","q":"0.01000000","f":1,"l":1,"T":1796297586001,"m":false,"M":true}}"""
+        val t = assertNotNull(BinanceParse.trade(msg)); assertEquals(52950.10, t.price, 1e-9); assertEquals(1796297586001, t.tradeTime); assertEquals(1796297586015, t.eventTime)
+        assertNull(BinanceParse.trade("""{"e":"kline","E":1}"""))
+        val book = CandleBook(); val open = 1796297580000
+        book.onKline(Candle(open, 52900.0, 52920.0, 52890.0, 52910.0, 5.0), false)
+        assertTrue(book.onTrade(t.tradeTime, t.price)); val c = book.snapshot().last()
+        assertEquals(52950.10, c.close, 1e-9); assertEquals(52950.10, c.high, 1e-9); assertEquals(52890.0, c.low, 1e-9); assertEquals(5.0, c.volume, 1e-9)
+        assertTrue(!book.onTrade(t.tradeTime, t.price), "same price = no change"); assertTrue(!book.onTrade(open + 60_000, 53000.0), "a trade of the next minute waits for its kline")
+        book.onKline(Candle(open, 52900.0, 52955.0, 52890.0, 52940.0, 6.0), true); assertEquals(52940.0, book.snapshot().last().close, 1e-9, "the kline always wins")
+        assertTrue(!book.onTrade(open + 30_000, 52000.0), "a closed candle is never changed by a trade")
+    }
+
     @Test fun parses_kline_stream_message() {
         val msg = """{"e":"kline","E":1780000012345,"s":"BTCUSDT","k":{"t":1779999960000,"T":1780000019999,"s":"BTCUSDT","i":"1m","f":1,"L":2,"o":"53606.03","c":"53539.67","h":"53665.60","l":"53529.87","v":"12.5","n":3,"x":false,"q":"1","V":"1","Q":"1","B":"0"}}"""
         val k = assertNotNull(BinanceParse.kline(msg))

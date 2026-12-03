@@ -45,6 +45,17 @@ class CandleBook(private val max: Int = 400) {
         }
     }
 
+    /**
+     * A single trade between two kline events: moves the close (and the extremes) of the forming candle at once.
+     * Volume and flow are left to the next kline event, which replaces the candle with the exchange's own totals.
+     * @return true when the forming candle changed.
+     */
+    fun onTrade(time: Long, price: Double): Boolean = synchronized(bars) {
+        val last = bars.lastOrNull() ?: return false
+        if (lastFinal || time < last.openTime || time >= last.openTime + MINUTE || price <= 0 || price == last.close) return false
+        bars[bars.size - 1] = last.copy(close = price, high = maxOf(last.high, price), low = minOf(last.low, price)); true
+    }
+
     fun snapshot(): List<Candle> = synchronized(bars) { ArrayList(bars) }
 
     private fun trim() { while (bars.size > max) bars.removeAt(0) }
@@ -82,6 +93,14 @@ object BinanceParse {
                 trades = field(body, "n")?.toDoubleOrNull() ?: Double.NaN, takerBuy = field(body, "V")?.toDoubleOrNull() ?: Double.NaN),
                 field(body, "x") == "true")
         } catch (e: Exception) { null }
+    }
+
+    data class Trade(val eventTime: Long, val tradeTime: Long, val price: Double)
+
+    /** Parses a `<symbol>@aggTrade` stream message. Returns null for anything else. */
+    fun trade(msg: String): Trade? {
+        if (!msg.contains("\"e\":\"aggTrade\"")) return null
+        return try { Trade(field(msg, "E")!!.toLong(), field(msg, "T")!!.toLong(), field(msg, "p")!!.toDouble()) } catch (e: Exception) { null }
     }
 
     // [openTime, open, high, low, close, volume, closeTime, quoteVolume, trades, takerBuyBase, ...]

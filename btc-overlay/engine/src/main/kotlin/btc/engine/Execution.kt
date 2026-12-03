@@ -28,6 +28,8 @@ interface Broker {
     val venue: Venue
     /** false = this venue cannot close a position by itself, so it can never run unattended. */
     val canClose: Boolean get() = true
+    /** Shown when automatic execution is refused because of [canClose]. */
+    val cannotCloseWhy: String get() = "esta integração não consegue fechar posições sozinha: use o modo Copiloto"
     /** Current, freshly read state; null = could not be read at all. */
     fun snapshot(inst: Instrument): BrokerSnapshot?
     fun open(req: OrderRequest): OrderResult
@@ -133,7 +135,7 @@ class ExecutionEngine(val broker: Broker, val protection: CapitalProtection, var
         val l = protection.limits ?: return "configure os limites de risco"
         l.problems().let { if (it.isNotEmpty()) return "limites incompletos: ${it.joinToString()}" }
         readiness.allows(broker.venue)?.let { return it }
-        if (!broker.canClose) return "esta integração não consegue fechar posições sozinha: use o modo Copiloto"
+        if (!broker.canClose) return broker.cannotCloseWhy
         if (protection.state.emergency) return "emergência ativa"
         autoEnabled = true; return null
     }

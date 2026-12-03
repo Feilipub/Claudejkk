@@ -74,10 +74,12 @@ object Specialists {
         "Scalper de Fluxo(2)", "Scalper de Expansão", "Scalper de Sequência",
         "Micro Momentum Hunter", "Rapid Entry Specialist", "Candle Psychology Analyst", "Wick Rejection Hunter", "Micro Breakout Specialist",
         "Pullback Scalper", "Momentum Exhaustion Detector", "Volume Explosion Analyst", "Buyers vs Sellers Specialist", "Volatility Burst Hunter",
-        "False Breakout Hunter", "Short-Term Trend Continuation", "Mean Reversion Scalper", "Liquidity Sweep Detector", "Precision Exit Specialist")
-    const val COUNT = 40
-    /** Ids of the short-period scalping specialists: ten from 5.1 and the fifteen of the Oráculo update. */
-    val SCALPERS = 16..40
+        "False Breakout Hunter", "Short-Term Trend Continuation", "Mean Reversion Scalper", "Liquidity Sweep Detector", "Precision Exit Specialist",
+        "Round Number Reaction", "Session Range Extremes", "Average Trade Size Analyst", "Delta Divergence Detector", "Compression Breakout (NR7)",
+        "Engulfing Reversal", "Rolling VWAP Deviation", "Squeeze Release", "Run-Length Exhaustion", "Efficiency Ratio Trend")
+    const val COUNT = 50
+    /** Ids of the short-period scalping specialists: ten from 5.1, the fifteen of the Oráculo update and the ten independent readings (41..50). */
+    val SCALPERS = 16..50
     /** What each Oráculo-update specialist computes and what cancels its call (shown in the specialists window). */
     val about: Map<Int, String> = mapOf(
         26 to "Variação de 3 candles dividida pelo desvio-padrão das variações de 20 candles (z). Chama acima de 1 desvio. Invalida quando z volta a zero.",
@@ -95,10 +97,20 @@ object Specialists {
         38 to "Fechamento anterior a 1,8 desvio-padrão ou mais da média de 10 candles e candle atual voltando: opera de volta à média. Invalida com novo extremo.",
         39 to "Mínima/máxima fura o extremo dos 15 candles anteriores e o fechamento volta para dentro. Invalida se o extremo varrido for perdido no fechamento.",
         40 to "Não procura entradas. Aponta contra o movimento curto quando 2 de 3 ocorrem: devolução ≥ 0,6 ATR do extremo de 5 candles, fechamento na metade contrária, fluxo invertido.",
+        41 to "Distância do candle ao número redondo mais próximo (BTC: múltiplos de 100, com peso maior nos de 500; outros ativos: 1% da potência de 10 do preço). Pavio ≥ 45% que fura o nível e fecha de volta = contra; fechamento ≥ 0,1 ATR além do nível com corpo ≥ 50% = a favor. Invalida se o preço fechar de volta do outro lado do nível.",
+        42 to "Máxima e mínima dos últimos 240 candles M1 (mínimo 120). Fura o extremo e fecha de volta para dentro = reversão; neutro nos 60% centrais da faixa. Invalida se o extremo varrido for perdido no fechamento.",
+        43 to "Tamanho médio do negócio (volume ÷ número de negócios) do candle contra a média dos 20 anteriores. ≥ 1,8× com candle direcional e saldo agressor do mesmo lado = participantes grandes. Sem negócios, volume ou fluxo = indisponível. Invalida se o candle seguinte devolver metade.",
+        44 to "Variação do preço em 5 candles contra o saldo agressor acumulado (2 × compra agressora − volume) dos mesmos 5 candles. Preço ≥ 0,5 ATR para um lado com saldo ≥ 5% do volume para o outro = absorção: chama contra o preço. Sem fluxo = indisponível. Invalida quando o saldo volta a acompanhar o preço.",
+        45 to "Candle anterior com a menor amplitude dos 7 últimos fechados (NR7) e candle atual fechando além da máxima/mínima dele com amplitude ≥ 1,5× maior. Invalida se o preço voltar para dentro do candle estreito.",
+        46 to "Corpo que engolfa o corpo do candle anterior depois de 3 candles seguidos contra, somando ≥ 1 ATR. Invalida se o extremo do candle de engolfo for perdido.",
+        47 to "Preço médio ponderado por volume dos 60 candles anteriores e desvio-padrão ponderado por volume. Preço além de 2 desvios e candle atual voltando = retorno à média. Sem volume = indisponível. Invalida com novo extremo além da banda.",
+        48 to "Bandas de Bollinger(20, 2) dentro do canal de Keltner(20, 1,5 ATR) em pelo menos 6 dos 8 candles anteriores e fechamento atual fora da banda de Bollinger: direção da saída. Invalida se o preço fechar de volta dentro das bandas.",
+        49 to "5 ou mais candles seguidos da mesma cor com o último corpo menor que o anterior e < 60% do corpo médio da sequência: chama contra a sequência. Invalida com novo candle de corpo cheio a favor da sequência.",
+        50 to "Razão de eficiência de Kaufman em 10 candles (deslocamento ÷ caminho percorrido). ≥ 0,6 com o candle fechando a favor e do lado certo da EMA 20 = microtendência limpa; ≤ 0,2 = mercado picado, sem chamada. Invalida quando a razão cai abaixo de 0,4 ou o preço cruza a EMA 20.",
     )
     /** 5.0 id -> ids of the council agents whose rules it uses (16..18 are the three added in 5.0). */
     private val source = mapOf(1 to listOf(1), 2 to listOf(2), 3 to listOf(8), 4 to listOf(5), 5 to listOf(9), 6 to listOf(6), 7 to listOf(7), 8 to listOf(4, 10),
-        9 to listOf(3), 10 to listOf(16), 11 to listOf(17), 12 to listOf(18), 13 to listOf(11), 14 to listOf(12), 15 to listOf(Agents.RISK)) + (16..40).associateWith { listOf(it + 5) }
+        9 to listOf(3), 10 to listOf(16), 11 to listOf(17), 12 to listOf(18), 13 to listOf(11), 14 to listOf(12), 15 to listOf(Agents.RISK)) + (16..50).associateWith { listOf(it + 5) }
 
     private class Structure : Agent(16, "Estrutura", "Topos e fundos", Evidence.ESTRUTURA, 1.0) {
         override fun analyse(c: AgentContext): Report {
@@ -138,8 +150,10 @@ object Specialists {
      * The ten 5.1 scalpers: each is one short formula (2 to 5 candles) on the M1 series, so it reacts within
      * a candle or two. [calc] returns a signed score (-1..1) and its reason, or null when the data is missing.
      */
-    private class Scalper(id: Int, name: String, private val need: Int, private val th: Double, private val calc: (Features, Int) -> Pair<Double, String>?) : Agent(id, name, "Scalping M1 de período curto", Evidence.PRECO, 1.0) {
+    private class Scalper(id: Int, name: String, private val need: Int, private val th: Double, private val src: Source? = null, private val calc: (Features, Int) -> Pair<Double, String>?) : Agent(id, name, "Scalping M1 de período curto", Evidence.PRECO, 1.0) {
         override fun analyse(c: AgentContext): Report {
+            // [src]: a real-time source the instrument must have (gold has no volume or flow feed); without it nothing is estimated
+            if (src != null && src !in c.instrument.sources) return unavailable(c, "sem dados de ${src.label.lowercase()} neste ativo")
             if (c.i < need || c.atr.isNaN() || c.atr <= 0) return unavailable(c, "ainda sem candles suficientes")
             val (sc, why) = calc(c.f, c.i) ?: return unavailable(c, "sem o dado necessário neste ativo")
             return out(c, side(sc, th), abs(sc), listOf(why), emptyList())
@@ -234,7 +248,80 @@ object Specialists {
                 if ((ext - f.close[i]) * d >= 0.6 * a) n++; if (clv(f, i) * d < 0) n++; if (!f.s.delta[i].isNaN() && f.s.delta[i] * d < 0 && !f.s.delta[i - 1].isNaN() && f.s.delta[i - 1] * d > 0) n++
                 (if (n >= 2) -0.8 * d else 0.0) to (if (n >= 2) "$n de 3 sinais de saída contra o movimento ${if (d > 0) "de alta" else "de baixa"}" else "movimento curto ainda íntegro") } },
     )
-    private val extra: List<Agent> = listOf(Structure(), IndicatorsDesk(), Candles()) + scalpers + oracleScalpers
+    /** Round levels need the instrument: BTC reacts at multiples of 100 (stronger at 500); other instruments use 1% of the power of ten of the price (gold near 2400: 10 and 50). */
+    private class RoundNumber : Agent(46, "Round Number Reaction", "Scalping M1 de período curto", Evidence.PRECO, 1.0) {
+        override fun analyse(c: AgentContext): Report {
+            val f = c.f; val i = c.i; val a = c.atr; if (i < 3 || a.isNaN() || a <= 0 || c.px <= 0) return unavailable(c, "ainda sem candles suficientes")
+            val step = if (c.instrument == Instrument.BTCUSDT) 100.0 else Math.pow(10.0, kotlin.math.floor(kotlin.math.log10(c.px))) / 100
+            val o = f.s.o[i]; val px = f.close[i]; val h = f.s.h[i]; val l = f.s.l[i]; val r = h - l; val top = maxOf(o, px); val bot = minOf(o, px)
+            fun big(lv: Double) = abs(lv / (5 * step) - Math.rint(lv / (5 * step))) < 1e-6
+            fun tag(lv: Double) = "${fmt(lv)}${if (big(lv)) " (nível forte)" else ""}"
+            val up = kotlin.math.floor(h / step) * step; val dn = kotlin.math.ceil(l / step) * step          // highest level under the high, lowest level above the low
+            val through = if (px > o) kotlin.math.floor(px / step) * step else kotlin.math.ceil(px / step) * step   // level the body crossed, if any
+            val crossed = r > 0 && abs(px - o) >= 0.5 * r && (if (px > o) through > o else px < o && through < o) && abs(px - through) >= 0.1 * a
+            val rejUp = r >= 0.5 * a && up > top && (h - top) / r >= 0.45; val rejDn = r >= 0.5 * a && dn < bot && (bot - l) / r >= 0.45
+            val (sc, why) = when {
+                crossed -> (if (big(through)) 0.85 else 0.65) * (if (px > o) 1 else -1) to "fechou ${if (px > o) "acima" else "abaixo"} do número redondo ${tag(through)} com corpo"
+                rejUp && !rejDn -> -(if (big(up)) 0.85 else 0.65) to "pavio rejeitado no número redondo ${tag(up)}"
+                rejDn && !rejUp -> (if (big(dn)) 0.85 else 0.65) to "pavio rejeitado no número redondo ${tag(dn)}"
+                else -> { val near = Math.rint(px / step) * step; 0.0 to "a ${fmt(abs(px - near))} do número redondo ${fmt(near)}, sem reação" }
+            }
+            return out(c, side(sc, 0.5), abs(sc), listOf(why), emptyList())
+        }
+    }
+
+    /** The ten independent readings (ids 41..50): levels, session range, trade size, delta divergence, compression, pattern, VWAP bands, squeeze, run length and path efficiency. */
+    private val independentScalpers: List<Agent> = listOf(
+        RoundNumber(),
+        Scalper(47, "Session Range Extremes", 121, 0.5) { f, i -> val n = minOf(240, i); val hi = hiOf(f, i - n, i - 1); val lo = loOf(f, i - n, i - 1); val w = hi - lo; val px = f.close[i]
+            if (w <= 0) 0.0 to "faixa da sessão sem amplitude" else { val pos = (px - lo) / w
+                (if (f.s.l[i] < lo && px > lo) 0.8 else if (f.s.h[i] > hi && px < hi) -0.8 else 0.0) to
+                    (if (f.s.l[i] < lo && px > lo) "varreu a mínima de $n candles (${fmt(lo)}) e recuperou" else if (f.s.h[i] > hi && px < hi) "varreu a máxima de $n candles (${fmt(hi)}) e devolveu"
+                    else if (pos in 0.2..0.8) "no meio da faixa de $n candles (${(pos * 100).roundToInt()}%)" else "perto da ${if (pos > 0.8) "máxima" else "mínima"} de $n candles, sem varredura") } },
+        Scalper(48, "Average Trade Size Analyst", 22, 0.5, Source.FLUXO) { f, i -> fun sz(m: Int) = if (f.s.trades[m] > 0) f.s.v[m] / f.s.trades[m] else Double.NaN
+            var m = 0.0; for (k in i - 20 until i) { val x = sz(k); if (x.isNaN()) return@Scalper null; m += x }; m /= 20; val now = sz(i); val d = f.s.delta[i]
+            if (now.isNaN() || d.isNaN() || m <= 0) null else { val ratio = now / m; val cv = clv(f, i); val body = f.close[i] - f.s.o[i]; val ok = ratio >= 1.8 && abs(cv) >= 0.3 && body * cv > 0 && d * cv > 0
+                (if (ok) kotlin.math.sign(cv) * minOf(1.0, 0.6 + (ratio - 1.8) / 4) else 0.0) to
+                    (if (ok) "negócio médio ${fmt(ratio)}× maior que a média de 20, agressão ${if (cv > 0) "compradora" else "vendedora"}" else if (ratio >= 1.8) "negócio médio ${fmt(ratio)}× a média, mas sem direção clara" else "tamanho médio dos negócios normal (${fmt(ratio)}×)") } },
+        Scalper(49, "Delta Divergence Detector", 8, 0.5, Source.FLUXO) { f, i -> var d = 0.0; var v = 0.0; for (m in i - 4..i) { if (f.s.delta[m].isNaN()) return@Scalper null; d += f.s.delta[m]; v += f.s.v[m] }
+            if (v <= 0) null else { val r = d / v; val mv = (f.close[i] - f.close[i - 5]) / f.atr[i]; val div = abs(mv) >= 0.5 && r * mv < 0 && abs(r) >= 0.05
+                // only the disagreement is a call: price moved one way while the aggressors were net on the other side
+                (if (div) kotlin.math.sign(r) * minOf(1.0, 0.6 + abs(r) * 2) else 0.0) to
+                    (if (div) "preço ${if (mv > 0) "subiu" else "caiu"} ${fmt(abs(mv))} ATR em 5 candles com saldo ${if (r > 0) "comprador" else "vendedor"} de ${(abs(r) * 100).roundToInt()}% do volume" else "preço e saldo agressor de 5 candles sem divergência") } },
+        Scalper(50, "Compression Breakout (NR7)", 9, 0.5) { f, i -> val pr = f.s.h[i - 1] - f.s.l[i - 1]; var nr = pr > 0; for (m in i - 7..i - 2) if (f.s.h[m] - f.s.l[m] <= pr) nr = false
+            val r = f.s.h[i] - f.s.l[i]; val px = f.close[i]; val exp = nr && r >= 1.5 * pr
+            (if (exp && px > f.s.h[i - 1]) 0.75 else if (exp && px < f.s.l[i - 1]) -0.75 else 0.0) to
+                (if (exp && px > f.s.h[i - 1]) "candle mais estreito de 7 rompido para cima (${fmt(f.s.h[i - 1])})" else if (exp && px < f.s.l[i - 1]) "candle mais estreito de 7 rompido para baixo (${fmt(f.s.l[i - 1])})"
+                else if (nr) "candle anterior é o mais estreito de 7, ainda sem rompimento" else "sem compressão NR7") },
+        Scalper(51, "Engulfing Reversal", 6, 0.5) { f, i -> fun body(m: Int) = f.close[m] - f.s.o[m]
+            val d = kotlin.math.sign(body(i - 1)); val run = d != 0.0 && body(i - 2) * d > 0 && body(i - 3) * d > 0 && (f.close[i - 1] - f.s.o[i - 3]) * d >= f.atr[i]
+            // this candle's body goes against the run and covers the whole body of the previous candle
+            val eng = body(i) * d < 0 && (f.s.o[i] - f.close[i - 1]) * d >= 0 && (f.close[i] - f.s.o[i - 1]) * d <= 0 && abs(body(i)) > abs(body(i - 1))
+            (if (run && eng) -0.8 * d else 0.0) to (if (run && eng) "engolfo de ${if (d < 0) "alta" else "baixa"} depois de 3 candles ${if (d < 0) "de baixa" else "de alta"} (${fmt(abs(f.close[i - 1] - f.s.o[i - 3]) / f.atr[i])} ATR)" else "sem engolfo depois de sequência") },
+        Scalper(52, "Rolling VWAP Deviation", 64, 0.5, Source.VOLUME) { f, i -> var pv = 0.0; var vv = 0.0; for (m in i - 60 until i) { val v = f.s.v[m]; if (v.isNaN()) return@Scalper null; pv += f.s.typical[m] * v; vv += v }
+            if (vv <= 0) return@Scalper null; val vw = pv / vv; var q = 0.0; for (m in i - 60 until i) q += f.s.v[m] * (f.s.typical[m] - vw) * (f.s.typical[m] - vw); val s1 = kotlin.math.sqrt(q / vv)
+            // bands from the 60 candles BEFORE this one; the stretch is the previous close or this candle's extreme, the call needs this candle to turn back
+            if (s1 <= 0) 0.0 to "VWAP de 60 candles sem dispersão" else { val zu = (maxOf(f.close[i - 1], f.s.h[i]) - vw) / s1; val zd = (vw - minOf(f.close[i - 1], f.s.l[i])) / s1
+                val back = f.close[i] - f.close[i - 1]; val body = f.close[i] - f.s.o[i]; val sell = zu >= 2.0 && back < 0 && body < 0; val buy = zd >= 2.0 && back > 0 && body > 0
+                (if (sell && !buy) -0.75 else if (buy && !sell) 0.75 else 0.0) to
+                    (if (sell && !buy) "preço a ${fmt(zu)} desvios acima da VWAP de 60 (${fmt(vw)}) e voltando" else if (buy && !sell) "preço a ${fmt(zd)} desvios abaixo da VWAP de 60 (${fmt(vw)}) e voltando"
+                    else if (maxOf(zu, zd) >= 2.0) "preço a ${fmt(maxOf(zu, zd))} desvios da VWAP de 60, ainda sem virada" else "preço dentro de 2 desvios da VWAP de 60 (${fmt(vw)})") } },
+        Scalper(53, "Squeeze Release", 40, 0.5) { f, i -> fun mean(k: Int): Double { var m = 0.0; for (j in k - 19..k) m += f.close[j]; return m / 20 }
+            var n = 0; for (k in i - 8 until i) { val m = mean(k); val b = 2 * sd(f.close, k, 20); val kc = 1.5 * f.atr[k]; if (!kc.isNaN() && m + b < f.ema20[k] + kc && m - b > f.ema20[k] - kc) n++ }
+            val m = mean(i); val b = 2 * sd(f.close, i, 20); val px = f.close[i]
+            (if (n >= 6 && px > m + b) 0.8 else if (n >= 6 && px < m - b) -0.8 else 0.0) to
+                (if (n >= 6 && px > m + b) "aperto em $n de 8 candles liberado para cima (acima de ${fmt(m + b)})" else if (n >= 6 && px < m - b) "aperto em $n de 8 candles liberado para baixo (abaixo de ${fmt(m - b)})"
+                else if (n >= 6) "aperto ativo ($n de 8 candles), ainda sem saída" else "sem aperto das bandas") },
+        Scalper(54, "Run-Length Exhaustion", 12, 0.5) { f, i -> val run = f.runLen[i]; val n = minOf(abs(run), 10, i)
+            if (n < 5) 0.0 to "sequência de ${abs(run)} candle(s): curta" else { var m = 0.0; for (k in i - n + 1..i) m += abs(f.close[k] - f.s.o[k]); m /= n; val b0 = abs(f.close[i] - f.s.o[i]); val b1 = abs(f.close[i - 1] - f.s.o[i - 1])
+                val tired = b0 < b1 && b0 < 0.6 * m
+                (if (tired) -0.7 * kotlin.math.sign(run.toDouble()) else 0.0) to (if (tired) "${abs(run)} candles seguidos ${if (run > 0) "de alta" else "de baixa"} e o último corpo é ${(100 * b0 / m).roundToInt()}% do corpo médio" else "${abs(run)} candles seguidos ainda com corpo") } },
+        Scalper(55, "Efficiency Ratio Trend", 24, 0.5) { f, i -> var path = 0.0; for (k in i - 9..i) path += abs(f.close[k] - f.close[k - 1]); val net = f.close[i] - f.close[i - 10]
+            if (path <= 0 || f.ema20[i].isNaN()) 0.0 to "sem variação em 10 candles" else { val er = abs(net) / path; val d = kotlin.math.sign(net); val ok = er >= 0.6 && (f.close[i] - f.s.o[i]) * d > 0 && (f.close[i] - f.ema20[i]) * d > 0
+                (if (ok) d * minOf(1.0, 0.5 + (er - 0.6) * 1.25) else 0.0) to
+                    (if (ok) "microtendência limpa ${if (d > 0) "de alta" else "de baixa"}: eficiência ${fmt(er)} em 10 candles" else if (er <= 0.2) "mercado picado (eficiência ${fmt(er)}): sem chamada" else "eficiência ${fmt(er)} em 10 candles, sem tendência limpa") } },
+    )
+    private val extra: List<Agent> = listOf(Structure(), IndicatorsDesk(), Candles()) + scalpers + oracleScalpers + independentScalpers
     private val agents: Map<Int, Agent> = (Agents.specialists() + extra).associateBy { it.id }
 
     /** Raw direction of specialist [id] (2 = unavailable), for the lab. */
@@ -305,7 +392,7 @@ object Specialists {
         }
     }
 
-    /** Runs the 25 specialists on the context. [signalDuration] is the engine's estimate for the current scalp; [pos] the scalp being followed. */
+    /** Runs the 50 specialists on the context. [signalDuration] is the engine's estimate for the current scalp; [pos] the scalp being followed. */
     fun panel(c: AgentContext, signalDuration: DurationEstimate?, pos: ScalpPos? = null): SpecialistPanel {
         val ops = (1..COUNT).map { id ->
             val r = merge(id, c); val avail = r.stance != Stance.INDISPONIVEL; val dir = r.dir

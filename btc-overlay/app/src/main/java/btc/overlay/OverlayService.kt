@@ -424,11 +424,12 @@ class OverlayService : Service() {
 
     private fun toast(s: String) { if (s.isNotEmpty()) Toast.makeText(this, s, Toast.LENGTH_LONG).show() }
 
-    /** Buttons of the optional assisted-execution strip. Every order still needs the user's approval. */
+    /** Buttons of the optional assisted-execution strip. In Autônomo the AUTO button switches unattended execution on and off. */
     private val robotListener = object : RobotStrip.Listener {
         override fun startPause() { val c = RobotHub.controller ?: return; val o = RobotHub.output
             if (o == null || o.state == RobotState.PAUSADO) { if (o?.blocks?.any { "EMERGÊNCIA" in it } == true) c.clearEmergency(); c.start() } else c.pause() }
-        override fun auto() { toast("A execução automática foi removida na versão 5.0: cada ordem precisa da sua aprovação.") }
+        override fun auto() { val c = RobotHub.controller ?: return; val on = RobotHub.output?.autoEnabled != true
+            c.setAuto(on) { why -> toast(if (why != null) "Execução automática NÃO ligada: $why" else if (on) "Execução automática LIGADA: o robô abre e fecha sozinho dentro dos seus limites. Toque em MANUAL para desligar." else "Execução automática desligada.") } }
         override fun approve() { RobotHub.controller?.approve { toast(it.message) } }
         override fun close() { RobotHub.controller?.closePosition { toast(it) } }
         override fun emergency() { RobotHub.controller?.emergency { toast("EMERGÊNCIA: " + it.joinToString("; ")) } }
