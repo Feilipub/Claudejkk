@@ -121,6 +121,13 @@ class Robot(val instrument: Instrument, var config: EngineConfig, val council: C
     /** FECHAR POSIÇÃO. */
     fun closeByUser(now: Long): String = closeNow("fechada pelo usuário", now) ?: "sem posição"
 
+    /** The user closed the position by hand on the platform (venues the robot cannot close on). */
+    fun markClosed(quote: Quote?, now: Long): String {
+        val c = pos ?: return "sem posição"
+        settle(c, quote?.let { if (c.dir > 0) it.bid else it.ask } ?: c.entryPrice, "fechada manualmente (resultado aproximado pela cotação)", now)
+        return "posição registrada como fechada"
+    }
+
     private fun open(dir: Int, price: Double, lots: Double, pl: Plan, time: Long, bar: Long, regime: Regime) {
         val shift = price - pl.entry                      // keep the stop distance relative to the real fill
         pos = PositionInfo(dir, price, time, bar, Grade.A, regime, price, price); posLots = lots; stop = pl.stop + shift; target = pl.target + shift

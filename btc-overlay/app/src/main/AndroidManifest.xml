@@ -5,6 +5,7 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
@@ -23,6 +24,26 @@
 
         <activity android:name=".StatsActivity" android:exported="false" />
         <activity android:name=".IndicatorsActivity" android:exported="false" />
+        <activity android:name=".WarRoomActivity" android:exported="false" />
+        <activity android:name=".RobotSetupActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+
+        <!-- Screen reading: runs only while the user keeps the capture authorised; frames are processed in memory. -->
+        <service
+            android:name=".CaptureService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+
+        <!-- Restricted by its XML to the MetaTrader packages; the user enables it by hand in Android settings. -->
+        <service
+            android:name=".RobotAccessibilityService"
+            android:exported="true"
+            android:label="BTC Signal — leitura do MetaTrader"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/robot_accessibility" />
+        </service>
 
         <service
             android:name=".OverlayService"

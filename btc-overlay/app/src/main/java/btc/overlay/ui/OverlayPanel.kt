@@ -22,10 +22,11 @@ import java.text.DecimalFormatSymbols
 import java.util.Locale
 
 /** What the floating panel displays. [out] is null until the first computation. */
-data class PanelState(val out: Output?, val conn: ConnStatus?, val secondsToClose: Int, val stale: Boolean, val sources: SourceStatus? = null)
+data class PanelState(val out: Output?, val conn: ConnStatus?, val secondsToClose: Int, val stale: Boolean, val sources: SourceStatus? = null, val robot: btc.engine.RobotOutput? = null)
 
 /** The floating glass card: state badge, price, quality chips, vote gauge, consensus, risk, countdown. */
-class OverlayPanel(ctx: Context, private val symbol: String, private val onDetails: () -> Unit = {}) : LinearLayout(ctx) {
+class OverlayPanel(ctx: Context, private val symbol: String, robotListener: RobotStrip.Listener? = null, private val onDetails: () -> Unit = {}) : LinearLayout(ctx) {
+    private val robotStrip = robotListener?.let { RobotStrip(ctx, it) }
     private val card = GradientDrawable().apply { cornerRadius = ctx.dp(22f); setColor(Theme.SURFACE) }
     private val badge = SignalBadge(ctx)
     private val title = text(20f, Theme.TEXT, Theme.BOLD).apply { letterSpacing = 0.03f }
@@ -49,7 +50,7 @@ class OverlayPanel(ctx: Context, private val symbol: String, private val onDetai
     private val priceFmt = DecimalFormat("#,##0.00", DecimalFormatSymbols(Locale("pt", "BR")))
 
     var compact = false
-        set(v) { field = v; listOf(details, ring, subtitle).forEach { it.visibility = if (v) GONE else VISIBLE } }
+        set(v) { field = v; (listOf(details, ring, subtitle) + listOfNotNull(robotStrip)).forEach { it.visibility = if (v) GONE else VISIBLE } }
 
     init {
         orientation = VERTICAL; background = card; elevation = ctx.dp(12f)
@@ -88,7 +89,7 @@ class OverlayPanel(ctx: Context, private val symbol: String, private val onDetai
         details.addView(risk, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dpi(6) })
         details.addView(posLine, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dpi(5) })
         details.addView(hint, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dpi(4) })
-        addView(header); addView(details)
+        addView(header); addView(details); robotStrip?.let { addView(it) }
         apply(PanelState(null, null, 60, true))
     }
 
@@ -109,6 +110,7 @@ class OverlayPanel(ctx: Context, private val symbol: String, private val onDetai
     }
 
     fun apply(st: PanelState) {
+        robotStrip?.apply(st.robot)
         val o = st.out
         val display = if (o == null || st.stale) Display.AGUARDANDO else o.display
         if (display != shown) { animateTint(Theme.colorOf(display)); shown = display }

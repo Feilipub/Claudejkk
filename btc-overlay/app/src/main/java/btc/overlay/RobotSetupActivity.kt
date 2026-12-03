@@ -1,0 +1,194 @@
+package btc.overlay
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.media.projection.MediaProjectionManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings as Sys
+import android.text.InputType
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import btc.engine.Instrument
+import btc.engine.Mode
+import btc.engine.Readiness
+import btc.engine.RiskLimits
+import btc.engine.Venue
+import btc.overlay.ui.Theme
+import btc.overlay.ui.Theme.dp
+import btc.overlay.ui.Theme.dpi
+import btc.overlay.ui.Ui.button
+import btc.overlay.ui.Ui.card
+import btc.overlay.ui.Ui.lp
+import btc.overlay.ui.Ui.segmented
+import btc.overlay.ui.Ui.text
+
+/**
+ * Robot setup: what each permission is for (the user grants every one by hand in Android's own
+ * screens), which instrument, which execution mode and venue, the mandatory risk limits and the
+ * privacy bands. Nothing here grants a permission silently.
+ */
+class RobotSetupActivity : Activity() {
+    private lateinit var s: RobotSettings
+    private lateinit var permStatus: TextView
+    private lateinit var venueStatus: TextView
+    private val fields = LinkedHashMap<String, EditText>()
+
+    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); s = RobotSettings(this); build() }
+    override fun onResume() { super.onResume(); refreshStatus() }
+
+    private fun build() {
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dpi(16), dpi(24), dpi(16), dpi(28))
+            addView(text("Configurar o robô", 22f, Theme.TEXT, Theme.BOLD))
+            addView(text("O robô começa sempre em paper trading: analisa com dados reais e simula as ordens dentro do aparelho. Nada é enviado à corretora até você mudar isso aqui, de propósito.", 13f, Theme.MUTED, Theme.REGULAR).apply { maxLines = 5 }, lp(top = 4))
+            addView(permissionsCard(), lp(top = 14))
+            addView(instrumentCard(), lp(top = 12))
+            addView(modeCard(), lp(top = 12))
+            addView(limitsCard(), lp(top = 12))
+            addView(venueCard(), lp(top = 12))
+            addView(privacyCard(), lp(top = 12))
+        }
+        setContentView(ScrollView(this).apply { setBackgroundColor(Theme.BG); addView(col) })
+    }
+
+    private fun para(t: String) = text(t, 12.5f, Theme.MUTED, Theme.REGULAR).apply { maxLines = 12 }
+    private fun say(m: String) = Toast.makeText(this, m, Toast.LENGTH_LONG).show()
+    private fun applyNow() { RobotHub.controller?.reload() }
+
+    // ---- permissions ----
+    private fun permissionsCard() = card().apply {
+        addView(text("Permissões (você concede cada uma)", 16f, Theme.TEXT, Theme.MEDIUM))
+        permStatus = text("", 12.5f, Theme.TEXT, Theme.REGULAR).apply { maxLines = 8; setLineSpacing(dpi(3).toFloat(), 1f) }
+        addView(permStatus, lp(top = 8))
+        addView(para("1. Sobrepor a outros apps — mostra o painel por cima do MetaTrader. Obrigatória.\n2. Notificações — aviso fixo enquanto o painel ou a leitura de tela estão ligados.\n3. Acessibilidade (opcional) — lê ativo, timeframe, preços e botões dentro do MetaTrader 4/5 e toca no botão que você aprovar. Restrita a esses dois aplicativos; nunca lê campos de senha.\n4. Captura de tela (opcional) — reconhece o texto do gráfico quando a acessibilidade não o enxerga. O Android pergunta toda vez; os quadros são lidos na memória e descartados, nada é gravado, e um selo vermelho fica visível enquanto ela estiver ligada.\n\nSem as opcionais o robô funciona para BTCUSDT em paper trading. XAUUSD precisa da 3 (ela também diz qual aplicativo está na frente) e, se a 3 não enxergar os preços do gráfico, também da 4. A 4 sozinha não lê nada."), lp(top = 8))
+        addView(button("1 · Abrir permissão de sobreposição", Theme.STROKE, Theme.TEXT, false) { startActivity(Intent(Sys.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }, lp(top = 12, h = 44))
+        addView(button("2 · Permitir notificações", Theme.STROKE, Theme.TEXT, false) { if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 2) else say("Já permitido nesta versão do Android") }, lp(top = 8, h = 44))
+        addView(button("3 · Abrir configurações de acessibilidade", Theme.STROKE, Theme.TEXT, false) {
+            AlertDialog.Builder(this@RobotSetupActivity).setTitle("Acessibilidade")
+                .setMessage("Na próxima tela, procure “BTC Signal — leitura do MetaTrader” e ligue. Você pode desligar quando quiser no mesmo lugar. O serviço só enxerga o MetaTrader 4/5.")
+                .setPositiveButton("Abrir") { _, _ -> startActivity(Intent(Sys.ACTION_ACCESSIBILITY_SETTINGS)) }.setNegativeButton("Agora não", null).show() }, lp(top = 8, h = 44))
+        addView(button("4 · Ligar leitura da tela", Theme.ACCENT, Theme.ACCENT, false) {
+            if (!Sys.canDrawOverlays(this@RobotSetupActivity)) say("Conceda primeiro a sobreposição (1): o selo vermelho de captura depende dela.")
+            else @Suppress("DEPRECATION") startActivityForResult(getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent(), REQ_CAPTURE) }, lp(top = 8, h = 44))
+        addView(button("Parar leitura da tela agora", Theme.SELL, Theme.SELL, false) { CaptureService.stop(this@RobotSetupActivity); permStatus.postDelayed({ refreshStatus() }, 400) }, lp(top = 8, h = 44))
+    }
+
+    @Deprecated("platform callback")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQ_CAPTURE && resultCode == RESULT_OK && data != null) { CaptureService.start(this, resultCode, data); permStatus.postDelayed({ refreshStatus() }, 600) }
+        else if (requestCode == REQ_CAPTURE) say("Captura não autorizada. O robô segue sem ler a tela.")
+    }
+
+    private fun refreshStatus() {
+        fun mark(ok: Boolean) = if (ok) "✓" else "✕"
+        val notif = Build.VERSION.SDK_INT < 33 || checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        permStatus.text = "${mark(Sys.canDrawOverlays(this))} Sobreposição    ${mark(notif)} Notificações\n${mark(RobotHub.accessibility != null)} Acessibilidade (MetaTrader)    ${mark(RobotHub.captureActive)} Leitura da tela ligada"
+        val r = s.readiness
+        venueStatus.text = "Paper trading concluído: ${r.paperTrades}/${Readiness.MIN_PAPER} operações · conta demo: ${r.demoTrades}/${Readiness.MIN_DEMO} operações\n" +
+            "Demo: " + (r.allows(Venue.DEMO) ?: "liberada") + "\nReal: " + (r.allows(Venue.REAL) ?: "liberada")
+    }
+
+    // ---- instrument / mode ----
+    private fun instrumentCard() = card().apply {
+        addView(text("Ativo (sempre M1)", 16f, Theme.TEXT, Theme.MEDIUM))
+        addView(segmented(Instrument.all.map { it.symbol }, Instrument.all.indexOf(s.instrument)) { s.instrument = Instrument.all[it]; applyNow() }, lp(top = 10))
+        addView(para("BTCUSDT: dados reais da Binance (velas, negócios, livro, open interest, liquidações).\nXAUUSD: não existe fonte pública gratuita equivalente; o preço e o spread vêm da tela da sua corretora (permissão 3, mais a 4 se preciso, com o gráfico XAUUSD M1 aberto). Sem volume, livro nem derivativos, 4 especialistas ficam indisponíveis para o ouro, e o robô precisa de cerca de 80 minutos de velas contínuas antes da primeira decisão. O ouro nunca passou por backtest neste aplicativo."), lp(top = 8))
+    }
+
+    private fun modeCard() = card().apply {
+        addView(text("Modo de execução", 16f, Theme.TEXT, Theme.MEDIUM))
+        val modes = Mode.entries
+        addView(segmented(modes.map { it.label }, modes.indexOf(s.mode)) { s.mode = modes[it]; applyNow() }, lp(top = 10))
+        addView(para("Observador: só analisa e avisa. Nenhuma ordem.\nCopiloto: prepara a entrada e espera você tocar em APROVAR; a aprovação vale 20 segundos.\nAutônomo: abre e fecha sozinho, mas só depois de você tocar em ATIVAR EXECUÇÃO AUTOMÁTICA e com todos os limites abaixo preenchidos. Disponível em paper trading. Em conta demo/real pela tela do MetaTrader o máximo é Copiloto, porque o robô não consegue fechar posições nem colocar stop na plataforma com segurança."), lp(top = 8))
+    }
+
+    // ---- risk limits ----
+    private fun limitsCard() = card(stroke = Theme.ACCENT).apply {
+        addView(text("Limites de risco (obrigatórios)", 16f, Theme.TEXT, Theme.MEDIUM))
+        addView(para("Sem todos preenchidos o robô não envia nem simula ordem. O lote é calculado só pelo risco por operação e pela distância do stop técnico; nunca aumenta depois de uma perda. Não existe martingale."), lp(top = 4))
+        val l = s.limits
+        fun f(key: String, label: String, value: String, decimal: Boolean = true) {
+            addView(text(label, 12.5f, Theme.MUTED, Theme.REGULAR), lp(top = 10))
+            val e = EditText(context).apply { setText(value); setTextColor(Theme.TEXT); textSize = 15f; setSingleLine()
+                inputType = InputType.TYPE_CLASS_NUMBER or (if (decimal) InputType.TYPE_NUMBER_FLAG_DECIMAL else 0)
+                background = GradientDrawable().apply { cornerRadius = dp(10f); setColor(Color.TRANSPARENT); setStroke(dpi(1), Theme.STROKE) }; setPadding(dpi(12), dpi(8), dpi(12), dpi(8)) }
+            fields[key] = e; addView(e, lp(top = 4))
+        }
+        fun n(x: Double?) = x?.let { if (it == it.toLong().toDouble()) it.toLong().toString() else it.toString() } ?: ""
+        f("risk", "Risco máximo por operação (moeda da conta)", n(l?.maxRiskPerTrade))
+        f("daily", "Perda diária máxima (moeda da conta)", n(l?.maxDailyLoss))
+        f("trades", "Número máximo de operações por dia", l?.maxTradesPerDay?.toString() ?: "", false)
+        f("losses", "Perdas consecutivas máximas", l?.maxConsecutiveLosses?.toString() ?: "", false)
+        f("lots", "Exposição máxima (lotes)", n(l?.maxExposureLots))
+        f("spread", "Spread máximo (em preço: BTC ≈ 6.4, ouro ≈ 0.2)", n(l?.maxSpread))
+        f("slip", "Slippage máximo (em preço)", n(l?.maxSlippage))
+        f("gap", "Tempo mínimo entre operações (segundos)", l?.minSecondsBetweenTrades?.toString() ?: "", false)
+        f("from", "Horário permitido: da hora (UTC, 0–23)", l?.allowedHoursUtc?.minOrNull()?.toString() ?: "", false)
+        f("to", "até a hora (UTC, 0–23)", l?.allowedHoursUtc?.maxOrNull()?.toString() ?: "", false)
+        f("stale", "Bloquear com dados mais velhos que (ms)", l?.staleMs?.toString() ?: "", false)
+        addView(button("Salvar limites", Theme.BUY, Color.parseColor("#052E16"), true) { saveLimits() }, lp(top = 14, h = 48))
+        addView(text("Parada de emergência", 14f, Theme.TEXT, Theme.MEDIUM), lp(top = 16))
+        addView(segmented(listOf("Fechar posições", "Manter posições"), if (s.closeOnEmergency) 0 else 1) { s.closeOnEmergency = it == 0 }, lp(top = 8))
+        addView(para("A emergência sempre bloqueia novas entradas, desliga a execução automática e guarda o registro. Fechar posições só é automático em paper trading; no MetaTrader você fecha à mão."), lp(top = 6))
+    }
+
+    private fun saveLimits() {
+        fun d(k: String) = fields[k]!!.text.toString().replace(',', '.').toDoubleOrNull()
+        fun i(k: String) = fields[k]!!.text.toString().toIntOrNull()
+        val from = i("from"); val to = i("to")
+        val missing = fields.filter { it.value.text.isNullOrBlank() }.keys
+        if (missing.isNotEmpty() || from == null || to == null || from !in 0..23 || to !in 0..23 || from > to) { say("Preencha todos os campos. Horas entre 0 e 23, início ≤ fim."); return }
+        val l = RiskLimits(d("risk") ?: 0.0, d("daily") ?: 0.0, i("trades") ?: 0, i("losses") ?: 0, d("lots") ?: 0.0, d("spread") ?: 0.0, d("slip") ?: -1.0, i("gap") ?: -1, (from..to).toSet(), (i("stale") ?: 0).toLong())
+        val bad = l.problems()
+        if (bad.isNotEmpty()) { say("Valor inválido em: " + bad.joinToString()); return }
+        s.limits = l; applyNow(); say("Limites salvos. O robô volta pausado.")
+    }
+
+    // ---- venue ----
+    private fun venueCard() = card().apply {
+        addView(text("Para onde vão as ordens", 16f, Theme.TEXT, Theme.MEDIUM))
+        venueStatus = text("", 12.5f, Theme.TEXT, Theme.REGULAR).apply { maxLines = 6; setLineSpacing(dpi(3).toFloat(), 1f) }
+        addView(venueStatus, lp(top = 8))
+        addView(button("Paper trading (padrão)", Theme.BUY, Theme.BUY, false) { s.venue = Venue.PAPER; applyNow(); say("Paper trading: nenhuma ordem sai do aparelho.") }, lp(top = 10, h = 44))
+        addView(button("Conta demo no MetaTrader", Theme.STROKE, Theme.TEXT, false) { confirmVenue(Venue.DEMO, "DEMO") }, lp(top = 8, h = 44))
+        addView(button("Conta real no MetaTrader", Theme.SELL, Theme.SELL, false) { confirmVenue(Venue.REAL, "CONTA REAL") }, lp(top = 8, h = 44))
+        addView(para("Ordem obrigatória: ${Readiness.MIN_PAPER} operações fechadas em paper trading, depois ${Readiness.MIN_DEMO} em conta demo, e só então a conta real, com ativação digitada por você. O aplicativo não consegue verificar pela tela se a conta aberta no MetaTrader é demo ou real: é você quem declara, então confira antes. Nestes dois destinos o robô toca no botão BUY/SELL do painel de um clique com o lote que estiver na tela (ele não altera o lote) e nunca repete o toque se a plataforma não confirmar."), lp(top = 8))
+    }
+
+    private fun confirmVenue(v: Venue, word: String) {
+        val block = s.readiness.copy(demoEnabledByUser = true, realEnabledByUser = true).allows(v)
+        if (block != null) { say("Ainda não: $block"); return }
+        val input = EditText(this).apply { hint = word; setSingleLine() }
+        AlertDialog.Builder(this).setTitle("Enviar ordens para ${v.label.lowercase()}?")
+            .setMessage("As ordens passarão a ser toques reais no MetaTrader, no modo Copiloto (você aprova cada uma). Esta integração nunca foi testada pelo desenvolvedor em um aparelho real: acompanhe as primeiras ordens olhando a plataforma. Para confirmar, digite $word.")
+            .setView(input).setNegativeButton("Cancelar", null)
+            .setPositiveButton("Confirmar") { _, _ ->
+                if (input.text.toString().trim().uppercase() != word) { say("Texto diferente: nada foi alterado."); return@setPositiveButton }
+                s.readiness = if (v == Venue.REAL) s.readiness.copy(realEnabledByUser = true, demoEnabledByUser = true) else s.readiness.copy(demoEnabledByUser = true)
+                s.venue = v; if (s.mode == Mode.AUTONOMO) s.mode = Mode.COPILOTO
+                applyNow(); refreshStatus(); say("${v.label} selecionada, modo Copiloto.")
+            }.show()
+    }
+
+    // ---- privacy ----
+    private fun privacyCard() = card().apply {
+        addView(text("Privacidade", 16f, Theme.TEXT, Theme.MEDIUM))
+        addView(para("Zonas de privacidade: faixas da tela que são apagadas antes de qualquer leitura (a barra de status com notificações, por exemplo). O painel do próprio BTC Signal também é sempre apagado."), lp(top = 4))
+        val opts = listOf(0, 4, 8, 15)
+        addView(text("Ocultar no topo (% da altura)", 12.5f, Theme.MUTED, Theme.REGULAR), lp(top = 10))
+        addView(segmented(opts.map { "$it%" }, opts.indexOf(s.hideTopPct).coerceAtLeast(0)) { s.hideTopPct = opts[it] }, lp(top = 6))
+        addView(text("Ocultar embaixo (% da altura)", 12.5f, Theme.MUTED, Theme.REGULAR), lp(top = 10))
+        addView(segmented(opts.map { "$it%" }, opts.indexOf(s.hideBottomPct).coerceAtLeast(0)) { s.hideBottomPct = opts[it] }, lp(top = 6))
+        addView(para("• Só o MetaTrader 4/5 é lido; com qualquer outro aplicativo na frente, o quadro é descartado sem ser analisado.\n• Telas com campo de senha, código de verificação ou dados de cartão são descartadas inteiras.\n• Nenhuma imagem ou vídeo é gravado, e nada da tela sai do aparelho: o reconhecimento de texto roda localmente.\n• Desligar: o selo vermelho, o botão Parar da notificação, ou as configurações de acessibilidade do Android."), lp(top = 10))
+    }
+
+    companion object { private const val REQ_CAPTURE = 41 }
+}

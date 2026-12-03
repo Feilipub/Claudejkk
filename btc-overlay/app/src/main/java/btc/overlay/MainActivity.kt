@@ -69,8 +69,8 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(dpi(52), dpi(52)))
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dpi(14), 0, 0, 0)
-            addView(text("BTC Signal 3.0", 24f, Theme.TEXT, Theme.BOLD))
-            addView(text("86 indicadores · BTCUSDT · somente M1", 13f, Theme.MUTED, Theme.REGULAR))
+            addView(text("BTC Signal 4.0", 24f, Theme.TEXT, Theme.BOLD))
+            addView(text("15 especialistas · 86 indicadores · somente M1", 13f, Theme.MUTED, Theme.REGULAR))
         })
     }
 
@@ -86,6 +86,8 @@ class MainActivity : Activity() {
                 LinearLayout.LayoutParams(0, dpi(46), 1f).apply { marginStart = dpi(10) })
         }, lp(top = 10))
         addView(button("Ver os 86 indicadores ao vivo", Theme.ACCENT, Theme.ACCENT, filled = false) { startActivity(Intent(this@MainActivity, IndicatorsActivity::class.java)) }, lp(top = 10, h = 46))
+        addView(button("Trading War Room · 15 especialistas", Theme.ACCENT, Color.parseColor("#1F1300"), filled = true) { startActivity(Intent(this@MainActivity, WarRoomActivity::class.java)) }, lp(top = 10, h = 48))
+        addView(button("Configurar robô, limites e permissões", Theme.STROKE, Theme.TEXT, filled = false) { startActivity(Intent(this@MainActivity, RobotSetupActivity::class.java)) }, lp(top = 10, h = 46))
     }
 
     private fun thresholdCard() = card().apply {

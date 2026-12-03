@@ -26,7 +26,10 @@ import btc.engine.ConnStatus
 import btc.engine.Display
 import btc.engine.LiveEngine
 import btc.engine.Output
+import btc.engine.RobotState
 import btc.overlay.ui.OverlayPanel
+import btc.overlay.ui.RobotStrip
+import android.widget.Toast
 import btc.overlay.ui.PanelState
 import btc.overlay.ui.Theme.dpi
 import java.util.concurrent.atomic.AtomicReference
@@ -56,6 +59,9 @@ class OverlayService : Service() {
     private var lastPosDir = 0
     private var lastAttention = false
     private var attentionShown = false
+    private var runner: RobotRunner? = null
+    private var lastRobotState: RobotState? = null
+    private val robotTick = object : Runnable { override fun run() { runCatching { runner?.tick() }; workerH.postDelayed(this, 1000) } }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -64,7 +70,9 @@ class OverlayService : Service() {
         settings = Settings(this); log = TradeLog(this)
         engine = LiveEngine(settings.engineConfig())
         startInForeground()
+        runner = RobotRunner(this, workerH, main) { render() }
         buildOverlay()
+        workerH.postDelayed(robotTick, 1000)
         tone = runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90) }.getOrNull()
         feed = BinanceFeed(settings.symbol, ::onCandles, { s -> conn = s; main.post(::render) },
             staleMs = engine.config.staleMs).also { it.start() }
@@ -72,7 +80,7 @@ class OverlayService : Service() {
     }
 
     override fun onDestroy() {
-        feed?.stop(); LiveState.clear(); worker.quitSafely(); main.removeCallbacksAndMessages(null)
+        feed?.stop(); LiveState.clear(); workerH.removeCallbacksAndMessages(null); runner?.stop(); RobotHub.clear(); worker.quitSafely(); main.removeCallbacksAndMessages(null)
         runCatching { wm.removeView(panel) }; tone?.release()
         super.onDestroy()
     }
@@ -86,7 +94,9 @@ class OverlayService : Service() {
 
     private fun compute() {
         val (candles, closed) = pending.getAndSet(null) ?: return
-        if (feed?.isStale() == true) { main.post(::render); return }      // never decide on stale data
+        val staleNow = feed?.isStale() == true
+        runCatching { runner?.onBtcCandles(candles, closed, staleNow) }
+        if (staleNow) { main.post(::render); return }      // never decide on stale data
         val u = engine.updateDetailed(candles, closed, settings.liveTicks, System.currentTimeMillis())
         u.trades.forEach(log::trade)
         for (o in u.committed) {
@@ -110,7 +120,17 @@ class OverlayService : Service() {
         val stale = feed?.isStale() ?: true
         val o = out
         val secs = (60 - (System.currentTimeMillis() / 1000) % 60).toInt()
-        panel.apply(PanelState(o, conn, secs, stale, feed?.sources()))
+        val ro = RobotHub.output
+        panel.apply(PanelState(o, conn, secs, stale, feed?.sources(), ro))
+        if (panel.isAttachedToWindow) { val loc = IntArray(2); panel.getLocationOnScreen(loc); RobotHub.panelBox = btc.engine.Box(loc[0], loc[1], loc[0] + panel.width, loc[1] + panel.height) }
+        // the robot asks for attention: approval needed, or leave the trade
+        val rs = ro?.state
+        if (rs != lastRobotState) {
+            if (settings.vibrate && (rs == RobotState.SAIA || rs == RobotState.PREPARANDO))
+                getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createWaveform(if (rs == RobotState.SAIA) longArrayOf(0, 250, 100, 250, 100, 250) else longArrayOf(0, 120, 80, 120), -1))
+            if (settings.sound && rs == RobotState.SAIA) tone?.startTone(ToneGenerator.TONE_PROP_BEEP2, 180)
+            lastRobotState = rs
+        }
         LiveState.conn = conn; LiveState.stale = stale
         // exit level 1 (ATENÇÃO): one short vibration when it starts; risk is evaluated in real time on the forming candle
         val att = o != null && !stale && o.attention
@@ -137,7 +157,7 @@ class OverlayService : Service() {
 
     private fun buildOverlay() {
         wm = getSystemService(WindowManager::class.java)
-        panel = OverlayPanel(this, settings.symbol) {
+        panel = OverlayPanel(this, settings.symbol, robotListener) {
             startActivity(Intent(this, IndicatorsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
         params = WindowManager.LayoutParams(
@@ -151,13 +171,38 @@ class OverlayService : Service() {
         render()
     }
 
-    /** Drag to move; tap toggles compact mode; long-press (1.5 s) closes the overlay. */
+    private fun toast(s: String) { if (s.isNotEmpty()) Toast.makeText(this, s, Toast.LENGTH_LONG).show() }
+
+    /** Buttons of the robot section of the panel. */
+    private val robotListener = object : RobotStrip.Listener {
+        override fun startPause() { val c = RobotHub.controller ?: return; val o = RobotHub.output
+            if (o == null || o.state == RobotState.PAUSADO) { if (o?.blocks?.any { "EMERGÊNCIA" in it } == true) c.clearEmergency(); c.start() } else c.pause() }
+        override fun auto() { val c = RobotHub.controller ?: return; val on = RobotHub.output?.autoEnabled != true
+            c.setAuto(on) { why -> toast(if (why != null) "Execução automática não ativada: $why" else if (on) "Execução automática LIGADA" else "Modo manual") } }
+        override fun approve() { RobotHub.controller?.approve { toast(it.message) } }
+        override fun close() { RobotHub.controller?.closePosition { toast(it) } }
+        override fun emergency() { RobotHub.controller?.emergency { toast("EMERGÊNCIA: " + it.joinToString("; ")) } }
+        override fun warRoom() { startActivity(Intent(this@OverlayService, WarRoomActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+
+    /** Drag to move; pinch with two fingers to resize; tap toggles compact mode; long-press (1.5 s) closes the overlay. */
     private inner class DragListener : View.OnTouchListener {
         private var sx = 0f; private var sy = 0f; private var px = 0; private var py = 0
         private var downAt = 0L; private var moved = false
         private val longPress = Runnable { stopSelf() }
+        private var pinch = 0f; private var pinchW = 0
+        private fun spread(e: MotionEvent) = kotlin.math.hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1))
         override fun onTouch(v: View, e: MotionEvent): Boolean {
-            when (e.action) {
+            if (e.pointerCount >= 2) {                      // pinch: resize between 220 and 360 dp
+                main.removeCallbacks(longPress); moved = true
+                if (e.actionMasked == MotionEvent.ACTION_POINTER_DOWN || pinch == 0f) { pinch = spread(e); pinchW = panel.width }
+                else if (e.actionMasked == MotionEvent.ACTION_MOVE && pinch > 0f && !panel.compact) {
+                    params.width = (pinchW * spread(e) / pinch).toInt().coerceIn(dpi(220), dpi(360)); wm.updateViewLayout(panel, params)
+                }
+                return true
+            }
+            pinch = 0f
+            when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     sx = e.rawX; sy = e.rawY; px = params.x; py = params.y; downAt = e.eventTime; moved = false
                     main.postDelayed(longPress, 1500)
@@ -184,12 +229,12 @@ class OverlayService : Service() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("overlay", "Sinal flutuante", NotificationManager.IMPORTANCE_LOW))
         val n = Notification.Builder(this, "overlay")
-            .setContentTitle("BTC Signal 3.0 ativo")
+            .setContentTitle("BTC Signal 4.0 ativo")
             .setContentText("Segure o painel por 1,5 s para fechar")
             .setSmallIcon(android.R.drawable.ic_menu_compass).setOngoing(true).build()
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         else startForeground(1, n)
     }
 
-    companion object { const val PANEL_W = 256 }
+    companion object { const val PANEL_W = 272 }
 }

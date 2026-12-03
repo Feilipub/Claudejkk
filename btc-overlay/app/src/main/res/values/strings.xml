@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_description">Usado somente dentro do MetaTrader 4/5, e só depois que você ligar o robô: lê o ativo, o timeframe, os preços e os botões de compra e venda, e toca no botão que você aprovou. Não lê nenhum outro aplicativo, não lê campos de senha e não guarda o conteúdo da tela.</string>
+</resources>
