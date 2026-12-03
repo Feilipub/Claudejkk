@@ -26,6 +26,8 @@ data class OrderResult(val state: OrderState, val price: Double = Double.NaN, va
 /** A trading venue. Implementations: [PaperBroker] here; the screen/accessibility broker in the Android app. */
 interface Broker {
     val venue: Venue
+    /** false = this venue cannot close a position by itself, so it can never run unattended. */
+    val canClose: Boolean get() = true
     /** Current, freshly read state; null = could not be read at all. */
     fun snapshot(inst: Instrument): BrokerSnapshot?
     fun open(req: OrderRequest): OrderResult
@@ -120,6 +122,7 @@ class ExecutionEngine(val broker: Broker, val protection: CapitalProtection, var
         val l = protection.limits ?: return "configure os limites de risco"
         l.problems().let { if (it.isNotEmpty()) return "limites incompletos: ${it.joinToString()}" }
         readiness.allows(broker.venue)?.let { return it }
+        if (!broker.canClose) return "esta integração não consegue fechar posições sozinha: use o modo Copiloto"
         if (protection.state.emergency) return "emergência ativa"
         autoEnabled = true; return null
     }

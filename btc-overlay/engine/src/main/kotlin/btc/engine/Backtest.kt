@@ -82,6 +82,7 @@ private fun corr(f: Features, a: Int, b: Int, sample: IntArray): Double {
  * CSV: datetime(ms),open,high,low,close,volume,trades,takerBuy,perpClose (last three optional).
  */
 fun main(args: Array<String>) {
+    if (args[0] == "council") { councilBacktest(args); return }
     val t0 = System.currentTimeMillis()
     val candles = loadCsv(args[1])
     val times = LongArray(candles.size) { candles[it].openTime }

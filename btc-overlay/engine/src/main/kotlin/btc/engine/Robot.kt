@@ -25,7 +25,8 @@ class RobotOutput(
  * It holds no market data of its own: candles and quotes are given on every call.
  */
 class Robot(val instrument: Instrument, var config: EngineConfig, val council: Council, val exec: ExecutionEngine,
-            val perf: PerformanceBook? = null, private val targetR: Double = 1.5) {
+            val perf: PerformanceBook? = null) {
+    private val targetR get() = council.config.targetR
     var paused = true
     private val indicators = Indicators.all()
     private val excluded = indicators.filter { it.source !in instrument.sources }.map { it.name }.toSet()
@@ -87,7 +88,7 @@ class Robot(val instrument: Instrument, var config: EngineConfig, val council: C
         val view = ConsensusEngine.view(f, i, config, regime)
         val spread = quote?.spread ?: Double.NaN
         val blocks = if (pos != null) emptyList() else exec.protection.blocks(now, instrument, spread, dataAgeMs, posLots)
-        val ctx = AgentContext(f, i, time, view, regime, sideways, instrument, config, pos, bar, spread, dataAgeMs > config.staleMs, blocks)
+        val ctx = AgentContext(f, i, time, view, regime, sideways, instrument, config, pos, bar, spread, dataAgeMs > config.staleMs, blocks, EngineSignal.of(f, i, view, sideways, regime, config))
         val d = council.meet(ctx); decision = d; outcome = null; plan = null
         score(f, i, bar, time, d)
         attention = d.attention; exitAsked = d.action == Action.SAIR
@@ -97,7 +98,7 @@ class Robot(val instrument: Instrument, var config: EngineConfig, val council: C
         }
         if (d.dir == 0 || pos != null) return d.master.reasons.firstOrNull() ?: ""
         val atr = f.atr[i]; val entry = if (quote == null) f.close[i] else if (d.dir > 0) quote.ask else quote.bid
-        val dist = config.stopAtr * atr
+        val dist = council.config.stopAtr * atr
         val lots = exec.protection.size(instrument, dist, posLots)
         val cost = (if (spread.isNaN()) instrument.defaultCost else spread)
         val pl = Plan(d.dir, entry, entry - d.dir * dist, entry + d.dir * targetR * dist, lots, dist * lots * instrument.contractSize,

@@ -96,6 +96,10 @@ class ExecutionTest {
         e2.emergency(t, btc, closePositions = false); assertEquals(0, keep.closes, "closing positions follows the user's configuration")
         val c = fake().apply { cancelOk = false }; assertTrue(engine(c, Mode.COPILOTO).emergency(t, btc, false).any { "não foi possível cancelar" in it })
     }
+    @Test fun aVenueThatCannotCloseNeverRunsUnattended() {
+        val b = object : Broker by fake() { override val canClose get() = false }
+        val e = engine(b, Mode.AUTONOMO); assertTrue("Copiloto" in e.enableAuto(t)!!); assertFalse(e.autoEnabled)
+    }
     @Test fun paperBrokerPaysTheRealSpreadAndNeverLeavesTheDevice() {
         val p = PaperBroker(); p.onQuote(Quote("BTCUSDT", 60_000.0, 60_006.4, t))
         assertEquals(Venue.PAPER, p.venue)

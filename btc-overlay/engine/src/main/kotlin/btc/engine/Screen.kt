@@ -56,7 +56,15 @@ object ScreenReader {
     /** @param zones privacy zones: text inside them is dropped before anything is read. */
     fun read(frame: ScreenFrame, zones: List<Box> = emptyList(), referencePrice: Double = Double.NaN): ScreenState {
         val all = frame.items.filter { it.text.isNotBlank() && zones.none { z -> z.intersects(it.box) } }
-        if (all.any { sensitive.containsMatchIn(it.text) })
+        // text of each visual row, left to right: OCR delivers single words, phrases only exist per row
+        val rows = ArrayList<Pair<Box, MutableList<ScreenText>>>()
+        for (it0 in all.sortedBy { it.box.cy }) {
+            val r = rows.lastOrNull()?.takeIf { kotlin.math.abs(it.first.cy - it0.box.cy) <= max(it.first.h, it0.box.h) / 2 }
+            if (r == null) rows += it0.box to arrayListOf(it0) else { r.second += it0; rows[rows.size - 1] = r.first.union(it0.box) to r.second }
+        }
+        val lines = rows.map { r -> r.second.sortedBy { it.box.l } }
+        fun textOf(l: List<ScreenText>) = l.joinToString(" ") { it.text.trim() }
+        if (all.any { sensitive.containsMatchIn(it.text) } || lines.any { sensitive.containsMatchIn(textOf(it)) })
             return ScreenState(null, null, null, null, Double.NaN, Double.NaN, null, null, Double.NaN, null, false, Feedback.NENHUM, null, true, listOf("tela com dados sensíveis: leitura descartada"), frame.time)
         val issues = ArrayList<String>()
         val platform = frame.packageName?.let { platforms[it] }
@@ -110,22 +118,23 @@ object ScreenReader {
 
         // --- open position, where the platform lists one ---
         var position: BrokerPosition? = null; var posVisible = false
-        for (it0 in all) {
-            if (it0 === sell || it0 === buy) continue
-            val m = posRx.find(it0.text) ?: continue
+        for (line in lines) {
+            val txt = textOf(line.filter { it !== sell && it !== buy })
+            val m = posRx.find(txt) ?: continue
             val v = parseNumber(m.groupValues[2]); if (v.isNaN() || v > 100) continue
-            val owner = Instrument.all.firstOrNull { i -> it0.text.split(' ', ',').any { w -> i.matches(w.filter { c -> c.isLetterOrDigit() }) } } ?: inst ?: continue
+            val owner = Instrument.all.firstOrNull { i -> txt.split(' ', ',').any { w -> i.matches(w.filter { c -> c.isLetterOrDigit() }) } } ?: inst ?: continue
             if (inst != null && owner != inst) continue
             val d = if (m.groupValues[1].lowercase().let { it == "buy" || it == "compra" || it == "acquisto" }) 1 else -1
-            val entry = Regex("([0-9]+[.,][0-9]+)\\s*(→|->|at|a|@)").find(it0.text.substringAfter(m.value))?.groupValues?.get(1)?.let { parseNumber(it) } ?: Double.NaN
+            val entry = Regex("([0-9]+[.,][0-9]+)\\s*(→|->|at|a|@)").find(txt.substringAfter(m.value))?.groupValues?.get(1)?.let { parseNumber(it) } ?: Double.NaN
             position = BrokerPosition(owner.symbol, d, v, entry); posVisible = true
         }
         if (all.any { Regex("(?i)^(balance|saldo|equity|patrim[ôo]nio|margem livre|free margin|margine libero)\\b").containsMatchIn(it.text.trim()) }) posVisible = true
 
         // --- order feedback ---
-        val bad = all.firstOrNull { badRx.containsMatchIn(it.text) }; val ok = all.firstOrNull { okRx.containsMatchIn(it.text) }
+        val texts = lines.map { textOf(it) }
+        val bad = texts.firstOrNull { badRx.containsMatchIn(it) }; val ok = texts.firstOrNull { okRx.containsMatchIn(it) }
         val fb = if (bad != null) Feedback.RECUSADA else if (ok != null) Feedback.EXECUTADA else Feedback.NENHUM
-        return ScreenState(platform, inst, symbolText, timeframe, bid, ask, sellBox, buyBox, lots, position, posVisible, fb, (bad ?: ok)?.text, false, issues, frame.time)
+        return ScreenState(platform, inst, symbolText, timeframe, bid, ask, sellBox, buyBox, lots, position, posVisible, fb, bad ?: ok, false, issues, frame.time)
     }
 
     /** "53 539.67", "53539,67", "2,345.60" -> number; NaN when it is not clearly a price. */

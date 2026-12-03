@@ -74,6 +74,13 @@ class CouncilTest {
         val split = all(Stance.NEUTRO, *(1..6).map { RF.report(it, Stance.COMPRA) }.toTypedArray(), *(7..12).map { RF.report(it, Stance.VENDA) }.toTypedArray())
         assertEquals(Action.NAO_OPERAR, council.decide(RF.ctx(up), split).action)
     }
+    @Test fun confirmationByThe86IndicatorConsensusCanBeRequired() {
+        val gated = Council(CouncilConfig(requireEngineSignal = true)); val c = RF.ctx(up)
+        fun with(sig: Int) = AgentContext(c.f, c.i, c.time, c.view, c.regime, c.sideways, c.instrument, c.config, null, c.bar, c.spread, engineSignal = sig)
+        assertEquals(Action.NAO_OPERAR, gated.decide(with(0), all(Stance.COMPRA)).action); assertEquals(Action.NAO_OPERAR, gated.decide(with(-1), all(Stance.COMPRA)).action)
+        assertEquals(Action.COMPRAR, gated.decide(with(1), all(Stance.COMPRA)).action)
+        assertEquals(Action.NAO_OPERAR, gated.decide(with(1), all(Stance.NEUTRO)).action, "the 86 alone do not trade: the specialists must agree too")
+    }
     @Test fun unavailableAgentsAreCountedAsSuchAndDoNotDiluteOrVote() {
         val d = council.decide(RF.ctx(up), all(Stance.COMPRA, RF.report(3, Stance.INDISPONIVEL), RF.report(10, Stance.INDISPONIVEL), RF.report(11, Stance.INDISPONIVEL)))
         assertEquals(3, d.unavailable); assertEquals(9, d.buy); assertEquals(Action.COMPRAR, d.action)

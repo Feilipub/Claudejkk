@@ -41,6 +41,8 @@ class AgentContext(
     val stale: Boolean = false,
     /** Reasons from the capital-protection engine that forbid a new entry right now (empty = allowed). */
     val protectionBlocks: List<String> = emptyList(),
+    /** Direction confirmed by the validated 86-indicator consensus on this candle (0 = none). See [EngineSignal]. */
+    val engineSignal: Int = 0,
 ) {
     val px get() = f.close[i]
     val atr get() = f.atr[i]
@@ -306,19 +308,39 @@ object Agents {
 /** Final action of the council for one bar. */
 enum class Action(val label: String) { COMPRAR("COMPRA"), VENDER("VENDA"), SAIR("SAIR"), NAO_OPERAR("NÃO OPERAR"), MANTER("MANTER") }
 
-/** Tunables of the council. Defaults come from the council backtest (see docs). */
+/**
+ * Tunables of the council. Defaults are the configuration chosen by the council backtest of
+ * 2026-12-03 on training + validation data only (`btc-overlay/docs/council-backtest-report.md`):
+ * out of sample it made 280 trades in 5 months (1.8 a day, about 13 hours each), 29.6% winners,
+ * profit factor 1.14. With tight scalping stops every tested configuration lost money.
+ */
 data class CouncilConfig(
     /** Weighted share of the directional specialists (0..1) needed for an entry. */
     val threshold: Double = 0.60,
     /** Minimum number of specialists on the winning side. */
-    val minAgents: Int = 5,
+    val minAgents: Int = 4,
     /** Minimum number of independent evidence families on the winning side. */
     val minFamilies: Int = 2,
     /** Each specialist must answer within this time or is shown as unavailable. */
     val deadlineMs: Long = 200,
     /** Performance may move a specialist's weight only inside this band, and only after [minDecisions]. */
     val perfBand: Double = 0.2, val minDecisions: Int = 300,
+    /** Technical stop distance in ATR(14) and target as a multiple of that distance. */
+    val stopAtr: Double = 8.0, val targetR: Double = 3.0,
+    /** true = the council may only enter in the direction the validated 86-indicator consensus confirms on the same candle. */
+    val requireEngineSignal: Boolean = false,
 )
+
+/** The entry signal of the 3.0 engine (weighted consensus, agreement and entry grade), as one number. */
+object EngineSignal {
+    fun of(f: Features, i: Int, v: ConsensusView, sideways: Int, regime: Regime, c: EngineConfig): Int {
+        val th = min(0.99, c.threshold + if (sideways >= c.sidewaysScoreOn) c.sidewaysThresholdBoost else 0.0)
+        val cand = if (v.quality < c.minQuality) 0 else if (v.weightedBuy >= th && v.agreeBuy >= c.agreeMin) 1 else if (v.weightedSell >= th && v.agreeSell >= c.agreeMin) -1 else 0
+        if (cand == 0) return 0
+        val minGrade = if (regime == Regime.INSTAVEL && c.minGrade.ordinal > Grade.A.ordinal) Grade.A else c.minGrade
+        return if (EntryConfirmation.evaluate(f, i, cand, v, sideways, regime, c).grade.ordinal <= minGrade.ordinal) cand else 0
+    }
+}
 
 /** Result of one council meeting. */
 class Decision(
@@ -387,8 +409,10 @@ class Council(val config: CouncilConfig = CouncilConfig(), val agents: List<Agen
         val vetoWhy = if (risk == null || risk.stance == Stance.INDISPONIVEL) listOf("Risk Manager indisponível") else if (risk.veto) risk.reasons else emptyList()
         val attention = ex?.attention == true || (c.position != null && risk?.attention == true)
         val why = ArrayList<String>()
-        val dir = if (shareB >= config.threshold && buy >= config.minAgents && famBuy.size >= config.minFamilies) 1
+        val agreed = if (shareB >= config.threshold && buy >= config.minAgents && famBuy.size >= config.minFamilies) 1
             else if (shareS >= config.threshold && sell >= config.minAgents && famSell.size >= config.minFamilies) -1 else 0
+        val unconfirmed = config.requireEngineSignal && agreed != 0 && c.engineSignal != agreed
+        val dir = if (unconfirmed) 0 else agreed
         val pos = c.position
         val action = when {
             pos != null && ex?.stance == Stance.SAIR -> { why += "Exit Specialist pediu saída"; Action.SAIR }
@@ -398,7 +422,8 @@ class Council(val config: CouncilConfig = CouncilConfig(), val agents: List<Agen
             dir < 0 -> { why += "consenso de venda aprovado pelo Risk Manager"; Action.VENDER }
             else -> { why += "sem consenso"; Action.NAO_OPERAR }
         }
-        if (dir == 0 && pos == null) {
+        if (unconfirmed && pos == null) why += "especialistas a favor, mas o consenso de 86 indicadores não confirmou"
+        else if (dir == 0 && pos == null) {
             if (max(shareB, shareS) < config.threshold) why += "peso do lado dominante ${(max(shareB, shareS) * 100).toInt()}% < ${(config.threshold * 100).toInt()}%"
             else why += "poucos especialistas ou fontes independentes do mesmo lado"
         }

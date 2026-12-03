@@ -69,6 +69,12 @@ class ScreenReaderTest {
         assertEquals(Feedback.RECUSADA, ScreenReader.read(RF.mt5(extra = listOf(ScreenText("Not enough money", Box(300, 1500, 700, 1540))))).feedback)
         assertEquals(Feedback.RECUSADA, ScreenReader.read(RF.mt5(extra = listOf(ScreenText("Requote", Box(300, 1500, 700, 1540)), ScreenText("Done", Box(1, 1, 9, 9))))).feedback)
     }
+    @Test fun wordsFromOcrAreJoinedPerRow() {
+        fun w(s: String, l: Int, r: Int, top: Int = 1300) = ScreenText(s, Box(l, top, r, top + 30))
+        val s = ScreenReader.read(RF.mt5(extra = listOf(w("BTCUSDm,", 58, 200), w("sell", 210, 260), w("0.07", 270, 330), w("Not", 300, 350, 1500), w("enough", 360, 460, 1502), w("money", 470, 560, 1499))))
+        assertEquals(-1, s.position!!.dir); assertEquals(0.07, s.position!!.lots, 1e-9); assertEquals(Feedback.RECUSADA, s.feedback)
+        assertTrue(ScreenReader.read(RF.mt5(extra = listOf(w("Verification", 100, 300), w("code", 310, 380)))).sensitive)
+    }
     @Test fun numbers() {
         assertEquals(53539.67, ScreenReader.parseNumber("53539,67"), 1e-9); assertEquals(2345.6, ScreenReader.parseNumber("2,345.60"), 1e-9)
         assertEquals(2345.6, ScreenReader.parseNumber("2.345,60"), 1e-9); assertEquals(12345.0, ScreenReader.parseNumber("12,345"), 1e-9)
