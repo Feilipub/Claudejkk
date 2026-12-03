@@ -94,7 +94,7 @@ class RobotSetupActivity : Activity() {
         permStatus.text = "${mark(Sys.canDrawOverlays(this))} Sobreposição    ${mark(notif)} Notificações\n${mark(RobotHub.accessibility != null)} Acessibilidade (MetaTrader)    ${mark(RobotHub.captureActive)} Leitura da tela ligada"
         val r = s.readiness
         venueStatus.text = "Paper trading concluído: ${r.paperTrades}/${Readiness.MIN_PAPER} operações · conta demo: ${r.demoTrades}/${Readiness.MIN_DEMO} operações\n" +
-            "Demo: " + (r.allows(Venue.DEMO) ?: "liberada") + "\nReal: " + (r.allows(Venue.REAL) ?: "liberada")
+            "Destino atual: ${s.venue.label}" + (r.advice(Venue.REAL)?.let { "\nAviso: $it." } ?: "")
     }
 
     // ---- instrument / mode ----
@@ -164,15 +164,15 @@ class RobotSetupActivity : Activity() {
         addView(button("Paper trading (padrão)", Theme.BUY, Theme.BUY, false) { s.venue = Venue.PAPER; applyNow(); say("Paper trading: nenhuma ordem sai do aparelho.") }, lp(top = 10, h = 44))
         addView(button("Conta demo no MetaTrader", Theme.STROKE, Theme.TEXT, false) { confirmVenue(Venue.DEMO, "DEMO") }, lp(top = 8, h = 44))
         addView(button("Conta real no MetaTrader", Theme.SELL, Theme.SELL, false) { confirmVenue(Venue.REAL, "CONTA REAL") }, lp(top = 8, h = 44))
-        addView(para("Ordem obrigatória: ${Readiness.MIN_PAPER} operações fechadas em paper trading, depois ${Readiness.MIN_DEMO} em conta demo, e só então a conta real, com ativação digitada por você. O aplicativo não consegue verificar pela tela se a conta aberta no MetaTrader é demo ou real: é você quem declara, então confira antes. Nestes dois destinos o robô toca no botão BUY/SELL do painel de um clique com o lote que estiver na tela (ele não altera o lote) e nunca repete o toque se a plataforma não confirmar."), lp(top = 8))
+        addView(para("Recomendado: ${Readiness.MIN_PAPER} operações em paper trading e ${Readiness.MIN_DEMO} em conta demo antes da conta real. Não é mais obrigatório: a conta real só exige que você digite a confirmação. O aplicativo não consegue verificar pela tela se a conta aberta no MetaTrader é demo ou real: é você quem declara. Nestes dois destinos o robô funciona em modo Copiloto: toca no botão BUY/SELL do painel de um clique com o lote que estiver na tela (ele não altera o lote), nunca repete o toque se a plataforma não confirmar, e NÃO fecha a posição nem coloca stop no MetaTrader — isso é com você. Exige a permissão de acessibilidade ligada."), lp(top = 8))
     }
 
     private fun confirmVenue(v: Venue, word: String) {
-        val block = s.readiness.copy(demoEnabledByUser = true, realEnabledByUser = true).allows(v)
-        if (block != null) { say("Ainda não: $block"); return }
+        if (RobotHub.accessibility == null) { say("Ligue primeiro a permissão de acessibilidade (item 3): sem ela o robô não consegue tocar nos botões do MetaTrader."); return }
+        val advice = s.readiness.advice(v)?.let { "\n\nAVISO: $it. Você está pulando a etapa de teste." } ?: ""
         val input = EditText(this).apply { hint = word; setSingleLine() }
         AlertDialog.Builder(this).setTitle("Enviar ordens para ${v.label.lowercase()}?")
-            .setMessage("As ordens passarão a ser toques reais no MetaTrader, no modo Copiloto (você aprova cada uma). Esta integração nunca foi testada pelo desenvolvedor em um aparelho real: acompanhe as primeiras ordens olhando a plataforma. Para confirmar, digite $word.")
+            .setMessage("As ordens passarão a ser toques reais no MetaTrader, no modo Copiloto (você aprova cada uma). Esta integração nunca foi testada pelo desenvolvedor em um aparelho real: acompanhe as primeiras ordens olhando a plataforma. O robô não fecha a posição nem coloca stop no MetaTrader: quando ele mandar sair, é você quem fecha.$advice\n\nPara confirmar, digite $word.")
             .setView(input).setNegativeButton("Cancelar", null)
             .setPositiveButton("Confirmar") { _, _ ->
                 if (input.text.toString().trim().uppercase() != word) { say("Texto diferente: nada foi alterado."); return@setPositiveButton }

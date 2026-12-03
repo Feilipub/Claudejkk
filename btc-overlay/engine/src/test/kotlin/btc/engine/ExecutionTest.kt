@@ -30,13 +30,15 @@ class ExecutionTest {
         assertNotNull(noLimits.enableAuto(t)); assertFalse(noLimits.autoEnabled)
         assertNotNull(engine(fake(), Mode.COPILOTO).enableAuto(t))
     }
-    @Test fun realAccountStaysLockedUntilPaperThenDemoThenExplicitActivation() {
+    @Test fun realAccountNeedsOnlyTheUsersExplicitActivation() {
         fun gate(r: Readiness) = ExecutionEngine(fake(Venue.REAL), CapitalProtection(RF.limits), Mode.AUTONOMO, r).enableAuto(t)
-        assertTrue("paper" in gate(Readiness())!!); assertTrue("demo" in gate(Readiness(paperTrades = 30))!!)
-        assertTrue("explicitamente" in gate(Readiness(30, 20))!!); assertNull(gate(Readiness(30, 20, realEnabledByUser = true)))
+        assertTrue("explicitamente" in gate(Readiness())!!); assertTrue("explicitamente" in gate(Readiness(30, 20))!!)
+        assertNull(gate(Readiness(realEnabledByUser = true)), "the practice run is a recommendation, not a lock")
         assertNull(ExecutionEngine(PaperBroker(), CapitalProtection(RF.limits), Mode.AUTONOMO).enableAuto(t), "paper trading is always available")
         val e = ExecutionEngine(fake(Venue.REAL), CapitalProtection(RF.limits), Mode.COPILOTO, Readiness()); e.onPlan(RF.request(), t, 100)
-        assertEquals(ExecStatus.BLOQUEADA, e.approve(t, 100).status, "copilot on a real account is gated too")
+        assertEquals(ExecStatus.BLOQUEADA, e.approve(t, 100).status, "without the activation nothing reaches a real account")
+        assertTrue("paper" in Readiness(realEnabledByUser = true).advice(Venue.REAL)!!); assertTrue("demo" in Readiness(30, 0).advice(Venue.REAL)!!)
+        assertNull(Readiness(30, 20).advice(Venue.REAL)); assertNull(Readiness().advice(Venue.PAPER))
     }
     @Test fun tenValidationsAndEachOneCanFail() {
         val e = engine(fake(), Mode.COPILOTO)

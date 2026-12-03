@@ -87,14 +87,25 @@ class PaperBroker : Broker {
 /** One of the ten pre-order validations. */
 data class Validation(val name: String, val ok: Boolean, val note: String)
 
-/** Progress required before real-money autonomy can even be switched on. Counted from observed, closed trades. */
+/**
+ * What the user has explicitly switched on, plus how much the robot has already been observed.
+ * By the owner's decision (2026-12-03) the paper -> demo -> real sequence is a recommendation,
+ * not a lock: a venue only needs the user's explicit activation. The counters are still kept
+ * and shown, so the user knows how little evidence there is.
+ */
 data class Readiness(val paperTrades: Int = 0, val demoTrades: Int = 0, val realEnabledByUser: Boolean = false, val demoEnabledByUser: Boolean = false) {
     companion object { const val MIN_PAPER = 30; const val MIN_DEMO = 20 }
     fun allows(v: Venue): String? = when (v) {
         Venue.PAPER -> null
-        Venue.DEMO -> if (paperTrades < MIN_PAPER) "faltam ${MIN_PAPER - paperTrades} operações em paper trading" else if (!demoEnabledByUser) "conta demo não ativada pelo usuário" else null
-        Venue.REAL -> if (paperTrades < MIN_PAPER) "faltam ${MIN_PAPER - paperTrades} operações em paper trading"
-            else if (demoTrades < MIN_DEMO) "faltam ${MIN_DEMO - demoTrades} operações em conta demo" else if (!realEnabledByUser) "conta real não ativada explicitamente pelo usuário" else null
+        Venue.DEMO -> if (!demoEnabledByUser) "conta demo não ativada pelo usuário" else null
+        Venue.REAL -> if (!realEnabledByUser) "conta real não ativada explicitamente pelo usuário" else null
+    }
+    /** Advice shown before activating [v]; null when the recommended practice run is complete. */
+    fun advice(v: Venue): String? = when {
+        v == Venue.PAPER -> null
+        paperTrades < MIN_PAPER -> "o robô só fechou $paperTrades de $MIN_PAPER operações recomendadas em paper trading"
+        v == Venue.REAL && demoTrades < MIN_DEMO -> "o robô só fechou $demoTrades de $MIN_DEMO operações recomendadas em conta demo"
+        else -> null
     }
 }
 

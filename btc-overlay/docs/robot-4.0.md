@@ -94,9 +94,11 @@ estado seguro e espera o usuário. Limites de risco não têm valor padrão: sem
 nada é executado nem em paper. Lote = risco por operação ÷ distância do stop, e nunca maior que
 o anterior depois de uma perda.
 
-Trilha obrigatória: 30 operações fechadas em paper → 20 em conta demo → conta real com
-ativação digitada. O aplicativo **não consegue verificar** pela tela se a conta é demo ou real;
-é o usuário que declara.
+Trilha recomendada: 30 operações fechadas em paper → 20 em conta demo → conta real. Por decisão do
+dono do aplicativo (2026-12-03) ela deixou de ser uma trava: a conta demo e a conta real exigem
+só a ativação digitada pelo usuário, e a tela mostra o aviso de quantas operações de teste
+faltaram. O aplicativo **não consegue verificar** pela tela se a conta é demo ou real; é o
+usuário que declara. Pela tela o modo continua limitado ao Copiloto.
 
 ### Privacidade
 
