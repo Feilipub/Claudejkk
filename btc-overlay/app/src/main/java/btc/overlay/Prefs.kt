@@ -66,7 +66,7 @@ class Prefs(ctx: Context) {
     fun scalpConfig() = ScalpProfiles.config(profile, knobs(profile))
     fun engineConfig(): EngineConfig { val d = EngineConfig()
         return ScalpProfiles.engine(d.copy(useLiveOnly = liveOnly, groupWeights = d.groupWeights.mapValues { it.value * familyWeight(it.key) / 100.0 }), knobs(profile)) }
-    fun resetSizes() { val e = p.edit(); for (k in listOf("pw", "ph", "sw", "sh", "pmin", "smin", "px", "py", "sx", "sy", "ix", "iy")) e.remove(k); e.apply() }
+    fun resetSizes() { val e = p.edit(); for (k in listOf("pw", "ph", "sw", "sh", "pmin", "smin", "px", "py", "sx", "sy", "ix", "iy", "ox", "oy", "ow", "oh", "omin")) e.remove(k); e.apply() }
 
     // ---- main panel ----
     var mode: PanelMode get() = en("mode", PanelMode.DETALHADO); set(v) = set("mode", v.name)
@@ -111,6 +111,14 @@ class Prefs(ctx: Context) {
     var specX: Int get() = i("sx", 40); set(v) = set("sx", v)
     var specY: Int get() = i("sy", 280); set(v) = set("sy", v)
     /** Show each specialist's duration history in the expanded row. */
+    // ---- Oráculo window ----
+    var oracleVisible: Boolean get() = b("ovis", true); set(v) = set("ovis", v)
+    var oracleX: Int get() = i("ox", 24); set(v) = set("ox", v)
+    var oracleY: Int get() = i("oy", 1100); set(v) = set("oy", v)
+    var oracleWidth: Int get() = i("ow", ORACLE_W); set(v) = set("ow", v)
+    var oracleHeight: Int get() = i("oh", ORACLE_H); set(v) = set("oh", v)
+    var oracleMin: Boolean get() = b("omin", false); set(v) = set("omin", v)
+    var oracleAlpha: Int get() = i("oa", 94); set(v) = set("oa", v)
     var specDurations: Boolean get() = b("sdur", true); set(v) = set("sdur", v)
 
     // ---- alerts ----
@@ -131,7 +139,7 @@ class Prefs(ctx: Context) {
         setOfNotNull("BTCUSDT".takeIf { alertBtc }, "XAUUSD".takeIf { alertGold }), alertRepeatSec * 1000L)
 
     // ---- saved layouts ----
-    private val layoutKeys = listOf("pmin", "smin", "sdur", "mode", "theme", "colors", "px", "py", "pw", "ph", "sw", "sh", "anim", "charts", "pa", "ts", "horiz", "pvis", "ptap", "sPrice", "sStr", "sInd", "sCnt", "sConn", "sDur",
+    private val layoutKeys = listOf("ovis", "ox", "oy", "ow", "oh", "omin", "oa", "pmin", "smin", "sdur", "mode", "theme", "colors", "px", "py", "pw", "ph", "sw", "sh", "anim", "charts", "pa", "ts", "horiz", "pvis", "ptap", "sPrice", "sStr", "sInd", "sCnt", "sConn", "sDur",
         "ivis", "ix", "iy", "isz", "ia", "itap", "sx", "sy")
     fun hasLayout(slot: Int) = p.contains("layout$slot")
     fun saveLayout(slot: Int) { val o = JSONObject(); val all = p.all; for (k in layoutKeys) all[k]?.let { o.put(k, it) }; set("layout$slot", o.toString()) }
@@ -142,7 +150,7 @@ class Prefs(ctx: Context) {
         e.apply(); return true
     }
 
-    companion object { const val PANEL_W = 280; const val PANEL_H = 250; const val SPEC_W = 330; const val SPEC_H = 520 }
+    companion object { const val PANEL_W = 280; const val PANEL_H = 250; const val SPEC_W = 330; const val SPEC_H = 520; const val ORACLE_W = 280; const val ORACLE_H = 200 }
 
     /** Back to the defaults (saved layouts and the trade history are kept). */
     fun restoreDefaults() { val e = p.edit(); for (k in p.all.keys) if (!k.startsWith("layout")) e.remove(k); e.putBoolean("intro", true).apply() }

@@ -91,7 +91,7 @@ class SpecialistsIcon(ctx: Context, private val prefs: Prefs) : View(ctx) {
     private fun scanner() {
         val want = animOn && isAttachedToWindow
         if (want && scan == null) scan = ValueAnimator.ofFloat(0f, 360f).apply { duration = 9000; repeatCount = ValueAnimator.INFINITE; interpolator = LinearInterpolator()
-            addUpdateListener { angle = it.animatedValue as Float; invalidate() }; start() }
+            addUpdateListener { val v = it.animatedValue as Float; if (kotlin.math.abs(v - angle) >= 3f) { angle = v; invalidate() } }; start() }   // about 13 redraws a second, not 60
         else if (!want && scan != null) { scan?.cancel(); scan = null }
     }
     override fun onAttachedToWindow() { super.onAttachedToWindow(); scanner() }
@@ -302,7 +302,7 @@ private class ScanLine(ctx: Context, private val base: Int, private val glow: In
     private fun sync(attached: Boolean) {
         val want = on && attached && isShown
         if (want && run == null) run = ValueAnimator.ofFloat(-0.2f, 1f).apply { duration = 5000; repeatCount = ValueAnimator.INFINITE; interpolator = LinearInterpolator()
-            addUpdateListener { t = it.animatedValue as Float; invalidate() }; start() }
+            addUpdateListener { val v = it.animatedValue as Float; if (kotlin.math.abs(v - t) >= 0.02f) { t = v; invalidate() } }; start() }
         else if (!want && run != null) { run?.cancel(); run = null; invalidate() }
     }
     override fun onAttachedToWindow() { super.onAttachedToWindow(); sync(true) }

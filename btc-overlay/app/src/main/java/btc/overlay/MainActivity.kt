@@ -57,7 +57,7 @@ class MainActivity : Activity() {
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dpi(14), 0, 0, 0)
             addView(text("BTC Signal 5.2", 24f, Theme.TEXT, Theme.BOLD))
-            addView(text("Scalping M1 · 25 especialistas · painéis flutuantes", 13f, Theme.MUTED, Theme.REGULAR))
+            addView(text("Scalping M1 · 40 especialistas · Oráculo", 13f, Theme.MUTED, Theme.REGULAR))
         })
     }
 

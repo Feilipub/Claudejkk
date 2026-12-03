@@ -1,6 +1,10 @@
-# BTC Signal 5.2 — central de scalping M1 com painéis flutuantes e 25 especialistas
+# BTC Signal 5.2 Oráculo — central de scalping M1 com painéis flutuantes e 40 especialistas
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
+
+## Oráculo (5.2.1)
+
+Terceira janela flutuante: porta-voz dos 40 especialistas, com consenso por famílias, projeção de preço (alvo, zona, invalidação, tempo, chance histórica) e mensagens curtas. 15 especialistas novos de scalping. A projeção é calibrada fora da amostra e equivale a 50%: não prevê direção. Relatório: `docs/btc-signal-oraculo.md`.
 
 ## O que há na versão 5.2
 

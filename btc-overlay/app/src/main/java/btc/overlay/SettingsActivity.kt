@@ -98,6 +98,10 @@ class SettingsActivity : Activity() {
                 sl("Opacidade do ícone", 30, 100, prefs.iconAlpha, 2, { "$it%" }) { prefs.iconAlpha = it }
                 sw("Mostrar a duração de cada especialista", prefs.specDurations) { prefs.specDurations = it }
             }, lp(top = 14))
+            addView(section("Oráculo", "Terceira janela: porta-voz dos especialistas. Mensagens curtas, projeção de preço com base em movimentos passados parecidos e histórico. Não envia ordens.") {
+                sw("Mostrar a janela do Oráculo", prefs.oracleVisible) { prefs.oracleVisible = it }
+                sl("Opacidade do Oráculo", 30, 100, prefs.oracleAlpha, 2, { "$it%" }) { prefs.oracleAlpha = it }
+            }, lp(top = 14))
             addView(section("Aparência") {
                 label("Tema"); pick(PanelTheme.entries, prefs.theme, { it.label }) { prefs.theme = it }
                 label("Animações"); pick(listOf(0, 1, 2, 3), prefs.animLevel, { listOf("Desligadas", "Leves", "Normais", "Intensas")[it] }) { prefs.animLevel = it }

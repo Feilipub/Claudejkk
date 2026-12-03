@@ -31,6 +31,8 @@ import btc.engine.AlertType
 import btc.engine.BinanceFeed
 import btc.engine.Advice
 import btc.engine.Box
+import btc.engine.OracleDesk
+import btc.engine.OracleView
 import btc.engine.Specialists
 import btc.engine.Candle
 import btc.engine.ConnStatus
@@ -43,6 +45,7 @@ import btc.engine.ScalpDesk
 import btc.engine.ScalpState
 import btc.engine.ScalpTrade
 import btc.engine.Trade
+import btc.overlay.ui.OracleWindow
 import btc.overlay.ui.PanelData
 import btc.overlay.ui.RobotStrip
 import btc.overlay.ui.SignalPanel
@@ -81,6 +84,10 @@ class OverlayService : Service() {
     private val goldCandles = QuoteCandles(); private var goldRun = 0; private var goldQuoteAt = 0L
     private lateinit var log: TradeLog
     private val alerts = AlertEngine()
+    // Oráculo: one desk per instrument, never mixed
+    private val btcOracle = OracleDesk(Instrument.BTCUSDT) { engine.config }; private val goldOracle = OracleDesk(Instrument.XAUUSD) { engine.config }
+    private val oracleViews = java.util.concurrent.ConcurrentHashMap<String, OracleView>()
+    private var oracleWin: OracleWindow? = null; private var oracleParams: WindowManager.LayoutParams? = null; private var goldBars = 0
     private var feed: BinanceFeed? = null
     private var tone: ToneGenerator? = null
     private var runner: RobotRunner? = null
@@ -125,7 +132,7 @@ class OverlayService : Service() {
     private fun buildEngines() {
         val c = prefs.engineConfig(); val sc = prefs.scalpConfig()
         engine = LiveEngine(c); btcDesk = ScalpDesk(Instrument.BTCUSDT, c, sc); goldDesk = ScalpDesk(Instrument.XAUUSD, c, sc)
-        alerts.prefs = prefs.alertPrefs()
+        alerts.prefs = prefs.alertPrefs(); btcOracle.reset(); goldOracle.reset(); oracleViews.clear()
     }
 
     /** Settings changed while running: new engine parameters, alert preferences and windows. */
@@ -179,7 +186,8 @@ class OverlayService : Service() {
         var up = goldDesk.update(cs, false, q?.spread ?: Double.NaN, stale && cs.size >= ScalpDesk.MIN_CANDLES, listOf("volume (a corretora não mostra)", "livro de ofertas", "futuros"), nowMs = now); goldRecent = cs.takeLast(30)
         if (!reading) up = ScalpDesk.Update(up.signal.copy(blocked = "XAUUSD usa o preço da sua corretora: ligue a leitura da tela do MetaTrader em Configurações › Execução e leitura de tela"), null, emptyList(), false, null, null)
         else if (q == null && cs.size < ScalpDesk.MIN_CANDLES) up = ScalpDesk.Update(up.signal.copy(blocked = "Abra o XAUUSD no MetaTrader para o aplicativo ler o preço · " + up.signal.blocked), null, emptyList(), false, null, null)
-        publish(up, now, reading, stale, q?.let { it.spread > Instrument.XAUUSD.maxSpread } ?: false)
+        val newBar = cs.size != goldBars; goldBars = cs.size
+        publish(up, now, reading, stale, q?.let { it.spread > Instrument.XAUUSD.maxSpread } ?: false, newBar)
         gold = up; main.post(::render)
     }
 
@@ -202,6 +210,8 @@ class OverlayService : Service() {
             if (g.exit) g.exitWhy else if (g.state != ScalpState.AGUARDAR) "força ${g.strength}" else "",
             set.second, set.third))
         if (fired.isNotEmpty()) main.post { fired.forEach(::deliver) }
+        val (ov, said) = (if (sym == "XAUUSD") goldOracle else btcOracle).update(g, up.panel, up.features, closedCandle, now); oracleViews[sym] = ov
+        if (said.isNotEmpty() && prefs.alertOn(AlertType.ORACULO) && (if (sym == "XAUUSD") prefs.alertGold else prefs.alertBtc)) main.post { deliver(Alert(AlertType.ORACULO, sym, now, said.last().text)) }
     }
 
     private fun toTrade(t: ScalpTrade) = Trade(t.dir, t.entryTime, t.exitTime, t.entry, t.exit, t.pnlNet, t.bars, Grade.entries[minOf(t.quality.ordinal, 3)], t.regime, t.reason.replace(',', ' '), 0.0, 0.0)
@@ -242,6 +252,7 @@ class OverlayService : Service() {
         if (::root.isInitialized && root.isAttachedToWindow) { clamp(panelParams, root); runCatching { wm.updateViewLayout(root, panelParams) }; prefs.panelX = panelParams.x; prefs.panelY = panelParams.y }
         val iv = icon; val ip = iconParams; if (iv != null && ip != null) { clamp(ip, iv); runCatching { wm.updateViewLayout(iv, ip) }; prefs.iconX = ip.x; prefs.iconY = ip.y }
         val sv = spec; val sp = specParams; if (sv != null && sp != null) { clamp(sp, sv); sizeSpec(); prefs.specX = sp.x; prefs.specY = sp.y }
+        val ow = oracleWin; val op = oracleParams; if (ow != null && op != null) { clamp(op, ow); sizeOracle(); prefs.oracleX = op.x; prefs.oracleY = op.y }
     }
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) { super.onConfigurationChanged(newConfig); main.postDelayed({ clampAll() }, 300) }
     private fun wrap() = WindowManager.LayoutParams.WRAP_CONTENT
@@ -263,6 +274,31 @@ class OverlayService : Service() {
     private fun cyclePanel() {
         val next = when { prefs.panelWidth < 240 -> Prefs.PANEL_W to Prefs.PANEL_H; prefs.panelWidth < 330 -> 360 to 400; else -> 200 to 70 }
         prefs.panelWidth = next.first; prefs.panelHeight = next.second; prefs.panelMin = false; sizePanel(); root.post { separate() }
+    }
+
+    private fun sizeOracle() {
+        val v = oracleWin ?: return; val p = oracleParams ?: return; val dm = resources.displayMetrics
+        v.minimized = prefs.oracleMin
+        p.width = if (prefs.oracleMin) wrap() else minOf(dpi(prefs.oracleWidth), dm.widthPixels); p.height = if (prefs.oracleMin) wrap() else minOf(dpi(prefs.oracleHeight), dm.heightPixels - dpi(40))
+        runCatching { wm.updateViewLayout(v, p) }
+    }
+
+    /** Quick sizes of the Oráculo: message strip → standard → full (chart and history) → strip. */
+    private fun cycleOracle() {
+        val next = when { prefs.oracleHeight < 150 -> Prefs.ORACLE_W to Prefs.ORACLE_H; prefs.oracleHeight < 300 -> 330 to 430; else -> 230 to 84 }
+        prefs.oracleWidth = next.first; prefs.oracleHeight = next.second; prefs.oracleMin = false; sizeOracle()
+    }
+
+    private fun showOracle() {
+        if (oracleWin != null || !prefs.oracleVisible) return
+        val p = overlayParams(wrap(), wrap(), prefs.oracleX, prefs.oracleY); clamp(p, null)
+        val v = OracleWindow(this, prefs) { prefs.oracleVisible = false; oracleWin?.let { runCatching { wm.removeView(it) } }; oracleWin = null; oracleParams = null }
+        v.handle.setOnTouchListener(Dragger(v, p, pinch = false, onTap = {}, onLong = { prefs.oracleMin = !prefs.oracleMin; sizeOracle() }) { clamp(p, v); runCatching { wm.updateViewLayout(v, p) }; prefs.oracleX = p.x; prefs.oracleY = p.y })
+        v.grip.setOnTouchListener(Resizer(170, 70, 2000, 3000, { prefs.oracleWidth to prefs.oracleHeight }) { w, h, _ -> prefs.oracleWidth = w; prefs.oracleHeight = h; sizeOracle() })
+        v.onMinimize = { prefs.oracleMin = !prefs.oracleMin; sizeOracle() }
+        v.onCycleSize = { cycleOracle() }
+        if (runCatching { wm.addView(v, p) }.isFailure) return
+        oracleWin = v; oracleParams = p; sizeOracle()
     }
 
     private fun cycleSpec() {
@@ -290,12 +326,13 @@ class OverlayService : Service() {
             v.setOnTouchListener(Dragger(v, p, pinch = false, onTap = { act(prefs.iconTap, false) }, onLong = {}) { clamp(p, v); runCatching { wm.updateViewLayout(v, p) }; prefs.iconX = p.x; prefs.iconY = p.y; separate() })
             clamp(p, null); runCatching { wm.addView(v, p) }; icon = v; iconParams = p
         }
+        showOracle()
         render()
     }
 
     private fun removeWindows() {
-        for (v in listOfNotNull(if (::root.isInitialized) root else null, icon, spec)) runCatching { wm.removeView(v) }
-        icon = null; iconParams = null; spec = null; specParams = null
+        for (v in listOfNotNull(if (::root.isInitialized) root else null, icon, spec, oracleWin)) runCatching { wm.removeView(v) }
+        icon = null; iconParams = null; spec = null; specParams = null; oracleWin = null; oracleParams = null
     }
 
     /** Keeps the specialists icon from sitting on top of the main panel: it is moved just above or below it. */
@@ -338,7 +375,7 @@ class OverlayService : Service() {
         val secs = (60 - (System.currentTimeMillis() / 1000) % 60).toInt()
         val alert = lastAlert.takeIf { System.currentTimeMillis() - lastAlertAt < 10_000 } ?: ""
         panel.apply(PanelData(up?.signal, if (gold) null else conn, secs, if (gold) "Corretora (tela do MetaTrader)" else "Binance", alert, if (gold) goldRecent else btcRecent))
-        icon?.set(up?.panel); spec?.set(up?.panel, desk.timeline.changes)
+        icon?.set(up?.panel); spec?.set(up?.panel, desk.timeline.changes); oracleWin?.set(oracleViews[sym])
         LiveState.conn = conn; LiveState.stale = feed?.isStale() ?: true
         val ro = RobotHub.output; strip?.apply(ro)
         if (root.isAttachedToWindow) { val loc = IntArray(2); root.getLocationOnScreen(loc); RobotHub.panelBox = Box(loc[0], loc[1], loc[0] + root.width, loc[1] + root.height) }

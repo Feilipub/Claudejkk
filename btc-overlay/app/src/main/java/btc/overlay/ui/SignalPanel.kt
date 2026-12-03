@@ -78,13 +78,15 @@ class SignalPanel(ctx: Context, private val prefs: Prefs) : FrameLayout(ctx), Fl
         set(v) { if (field == v) return; field = v; syncChrome() }
 
     // ---- the one animation loop ----
-    private var running = false; private var t0 = SystemClock.uptimeMillis()
+    private var running = false; private var t0 = SystemClock.uptimeMillis(); private var drawMs = 0L
     private val frame = object : Choreographer.FrameCallback {
         override fun doFrame(nanos: Long) {
             if (!running) return
             hud.invalidate()
             // Frame budget: 10 / 20 / 30 fps by animLevel; a state transition always runs at 30 fps.
-            Choreographer.getInstance().postFrameCallbackDelayed(this, if (transStart != 0L || anim >= 3) 33L else if (anim == 2) 50L else 100L)
+            // On a slow device the next frame waits at least four times what the last one cost, so drawing never takes
+            // more than about a fifth of the main thread and touches and signals stay responsive.
+            Choreographer.getInstance().postFrameCallbackDelayed(this, maxOf(if (transStart != 0L || anim >= 3) 33L else if (anim == 2) 50L else 100L, drawMs * 4))
         }
     }
 
@@ -382,6 +384,7 @@ class SignalPanel(ctx: Context, private val prefs: Prefs) : FrameLayout(ctx), Fl
             if (on[PRESS]) drawPressure(c, top[PRESS], hh[PRESS])
             if (on[CHART]) drawChart(c, top[CHART], hh[CHART])
             if (on[WAVE]) drawWave(c, top[WAVE], hh[WAVE], t)
+            drawMs = SystemClock.uptimeMillis() - now
         }
 
         private fun drawText(c: Canvas, b: Int, tb: TB) { val l = tb.lay; if (!on[b] || l == null) return; c.save(); c.translate(cl, top[b]); l.draw(c); c.restore() }
