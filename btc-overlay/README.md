@@ -1,6 +1,16 @@
-# BTC Signal 4.0 — robô com 15 especialistas, 86 indicadores, somente M1
+# BTC Signal 5.0 — central de scalping M1 com painel flutuante e 15 especialistas
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
+
+## O que há na versão 5.0
+
+Revisão geral pedida pelo dono do projeto: saem os robôs autônomos, entra um núcleo de scalping.
+Relatório técnico completo em `docs/btc-signal-5.0.md`; números do laboratório em `docs/scalp-lab-report.md`.
+
+- **Scalping Engine** (`Scalp.kt`, `ScalpDesk.kt`): COMPRA / VENDA / AGUARDAR e o alerta SAIA DA OPERAÇÃO, força 0–100, nota A+/A/B/C/INVÁLIDO, confiança calibrada, motivo, fatores a favor e contra, duração estimada em candles.
+- **Especialistas** (`Specialists.kt`): 15 analistas que só opinam, com linha do tempo de opinião.
+- **Central flutuante**: painel principal personalizável, segundo ícone e janela dos especialistas, 14 tipos de aviso (`Alerts.kt`), introdução de abertura, configurações centralizadas.
+- **Resultado medido**: nenhuma configuração de scalping deu lucro depois do spread nos dados reais. O aplicativo mostra isso.
 
 ## O que há na versão 4.0
 

@@ -1,0 +1,122 @@
+package btc.overlay
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.os.Bundle
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Toast
+import btc.engine.AlertType
+import btc.engine.Group
+import btc.engine.Sensitivity
+import btc.overlay.ui.Form.slider
+import btc.overlay.ui.Form.toggle
+import btc.overlay.ui.Theme
+import btc.overlay.ui.Theme.dpi
+import btc.overlay.ui.Ui.button
+import btc.overlay.ui.Ui.card
+import btc.overlay.ui.Ui.lp
+import btc.overlay.ui.Ui.segmented
+import btc.overlay.ui.Ui.text
+
+/**
+ * The single place for every 5.0 preference: signals, families, main panel, specialists icon,
+ * alerts, appearance, saved layouts and the opening. Changes are saved at once and pushed to the
+ * running overlay; they survive closing the app.
+ */
+class SettingsActivity : Activity() {
+    private lateinit var prefs: Prefs
+    private var dirty = false
+
+    override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); prefs = Prefs(this); build() }
+    override fun onPause() { super.onPause(); push() }
+
+    /** Sends the new preferences to the running overlay (once per batch of changes). */
+    private fun push() { if (dirty && LiveState.running) startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_RELOAD)); dirty = false }
+    private fun changed() { dirty = true }
+
+    private fun section(title: String, note: String = "", fill: LinearLayout.() -> Unit) = card().apply {
+        addView(text(title, 16f, Theme.TEXT, Theme.MEDIUM)); if (note.isNotEmpty()) addView(text(note, 12f, Theme.MUTED, Theme.REGULAR), lp(top = 4)); fill()
+    }
+    private fun LinearLayout.label(s: String) = addView(text(s, 13f, Theme.TEXT, Theme.MEDIUM), lp(top = 14))
+    private fun LinearLayout.sw(label: String, v: Boolean, desc: String = "", set: (Boolean) -> Unit) = addView(toggle(label, v, desc) { set(it); changed() }, lp(top = 8))
+    private fun LinearLayout.sl(label: String, min: Int, max: Int, v: Int, step: Int = 1, fmt: (Int) -> String = { "$it" }, set: (Int) -> Unit) = addView(slider(label, min, max, v, step, fmt) { set(it); changed() }, lp(top = 12))
+    private fun <T> LinearLayout.pick(all: List<T>, cur: T, name: (T) -> String, set: (T) -> Unit) = addView(segmented(all.map(name), all.indexOf(cur).coerceAtLeast(0)) { set(all[it]); changed() }, lp(top = 8))
+
+    private fun build() {
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dpi(20), dpi(28), dpi(20), dpi(28))
+            addView(text("Configurações avançadas", 22f, Theme.TEXT, Theme.BOLD))
+            addView(section("Sinais", "Sensibilidade = menor nota de qualidade que pode abrir um sinal. No laboratório nenhum modo deu lucro; o conservador é o que menos opera.") {
+                pick(Sensitivity.entries, prefs.sensitivity, { it.name.lowercase().replaceFirstChar { c -> c.uppercase() } }) { prefs.sensitivity = it }
+                addView(text(Sensitivity.entries.joinToString("\n") { "• ${it.label}" }, 12f, Theme.MUTED, Theme.REGULAR), lp(top = 8))
+                sw("Livro de ofertas e derivativos no consenso", prefs.liveOnly, "Dados reais ao vivo, mas sem histórico para backtest") { prefs.liveOnly = it }
+            }, lp(top = 16))
+            addView(section("Peso das famílias de indicadores", "100% = peso medido no laboratório. 0% tira a família do consenso (ela continua sendo mostrada). Candles vale 0 no padrão validado.") {
+                for (g in Group.entries) sl(g.label, 0, 200, prefs.familyWeight(g), 10, { "$it%" }) { prefs.setFamilyWeight(g, it) }
+            }, lp(top = 14))
+            addView(section("Painel principal") {
+                sw("Mostrar o painel", prefs.panelVisible) { prefs.panelVisible = it }
+                label("Formato"); pick(PanelMode.entries, prefs.mode, { it.label }) { prefs.mode = it }
+                sw("Compacto na horizontal", prefs.horizontal, "Desligado: ATIVO, DIREÇÃO, FORÇA e DURAÇÃO um embaixo do outro") { prefs.horizontal = it }
+                label("Ao tocar no painel"); pick(listOf(TapAction.ALTERNAR, TapAction.ESPECIALISTAS, TapAction.INDICADORES, TapAction.CONFIGURAR), prefs.panelTap, { it.label.substringAfter(' ').replaceFirstChar { c -> c.uppercase() } }) { prefs.panelTap = it }
+                sl("Largura", 200, 380, prefs.panelWidth, 4, { "$it dp" }) { prefs.panelWidth = it }
+                sl("Opacidade", 30, 100, prefs.panelAlpha, 2, { "$it%" }) { prefs.panelAlpha = it }
+                sl("Tamanho do texto", 80, 150, prefs.textScale, 5, { "$it%" }) { prefs.textScale = it }
+                label("O que aparece")
+                sw("Preço", prefs.showPrice) { prefs.showPrice = it }
+                sw("Força, qualidade e confiança", prefs.showStrength) { prefs.showStrength = it }
+                sw("Duração estimada", prefs.showDuration) { prefs.showDuration = it }
+                sw("Indicadores e famílias (modo profissional)", prefs.showIndicators) { prefs.showIndicators = it }
+                sw("Contagem regressiva do candle", prefs.showCountdown) { prefs.showCountdown = it }
+                sw("Conexão e qualidade dos dados", prefs.showConnection) { prefs.showConnection = it }
+                addView(text("Para ver só o sinal, desligue todos os itens acima.", 12f, Theme.MUTED, Theme.REGULAR), lp(top = 8))
+            }, lp(top = 14))
+            addView(section("Ícone e painel dos especialistas", "O ícone tem posição própria; se for solto em cima do painel principal ele é afastado sozinho.") {
+                sw("Mostrar o ícone dos especialistas", prefs.iconVisible) { prefs.iconVisible = it }
+                label("Ao tocar no ícone"); pick(listOf(TapAction.ESPECIALISTAS, TapAction.INDICADORES, TapAction.CONFIGURAR, TapAction.NADA), prefs.iconTap, { it.label.substringAfter(' ').replaceFirstChar { c -> c.uppercase() } }) { prefs.iconTap = it }
+                sl("Tamanho do ícone", 36, 80, prefs.iconSize, 2, { "$it dp" }) { prefs.iconSize = it }
+                sl("Opacidade do ícone", 30, 100, prefs.iconAlpha, 2, { "$it%" }) { prefs.iconAlpha = it }
+                sw("Mostrar a duração de cada especialista", prefs.specDurations) { prefs.specDurations = it }
+            }, lp(top = 14))
+            addView(section("Aparência") {
+                label("Tema"); pick(PanelTheme.entries, prefs.theme, { it.label }) { prefs.theme = it }
+                label("Cores de compra / venda"); pick(SignalColors.entries, prefs.colors, { it.label }) { prefs.colors = it }
+            }, lp(top = 14))
+            addView(section("Avisos", "Um aviso só toca quando o fato muda; atualizações de preço sem mudança ficam em silêncio.") {
+                for (t in AlertType.entries) sw(t.label, prefs.alertOn(t)) { prefs.setAlert(t, it) }
+                label("Filtros")
+                sw("Entradas só para sinais A+ e A", prefs.alertTopOnly) { prefs.alertTopOnly = it }
+                sw("Avisos de BTCUSDT", prefs.alertBtc) { prefs.alertBtc = it }
+                sw("Avisos de XAUUSD", prefs.alertGold) { prefs.alertGold = it }
+                sl("Não repetir o mesmo aviso por", 10, 600, prefs.alertRepeatSec, 10, { "$it s" }) { prefs.alertRepeatSec = it }
+                label("Som e vibração")
+                sw("Som", prefs.sound) { prefs.sound = it }
+                pick(listOf(0, 1, 2), prefs.soundStyle, { listOf("Bipes", "Tons duplos", "Suave")[it] }) { prefs.soundStyle = it }
+                sl("Volume", 10, 100, prefs.soundVolume, 5, { "$it%" }) { prefs.soundVolume = it }
+                sw("Vibração", prefs.vibrate) { prefs.vibrate = it }
+                sl("Intensidade da vibração", 30, 255, prefs.vibrateStrength, 15) { prefs.vibrateStrength = it }
+            }, lp(top = 14))
+            addView(section("Layouts salvos", "Guarda posição, tamanho, tema e campos visíveis dos dois elementos flutuantes.") {
+                for (slot in 1..3) addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    addView(button("Salvar layout $slot", Theme.STROKE, Theme.TEXT, false) { prefs.saveLayout(slot); say("Layout $slot salvo"); build() }, LinearLayout.LayoutParams(0, dpi(44), 1f))
+                    addView(button(if (prefs.hasLayout(slot)) "Usar layout $slot" else "Vazio", Theme.ACCENT, Theme.ACCENT, false) { if (prefs.loadLayout(slot)) { changed(); push(); say("Layout $slot aplicado"); build() } },
+                        LinearLayout.LayoutParams(0, dpi(44), 1f).apply { marginStart = dpi(10) })
+                }, lp(top = 10))
+            }, lp(top = 14))
+            addView(section("Abertura e execução") {
+                sw("Mostrar a introdução ao abrir o aplicativo", prefs.intro) { prefs.intro = it }
+                sw("Execução assistida (experimental)", prefs.execEnabled, "Desligada por padrão. Mostra os botões de ordem no painel; cada ordem precisa da sua aprovação. Nunca foi confirmada em um aparelho.") { prefs.execEnabled = it }
+            }, lp(top = 14))
+            addView(button("Restaurar configurações padrão", Theme.EXIT, Theme.EXIT, false) {
+                AlertDialog.Builder(this@SettingsActivity).setTitle("Restaurar o padrão?").setMessage("Volta sinais, painéis, avisos e aparência ao padrão. Layouts salvos e histórico são mantidos.")
+                    .setPositiveButton("Restaurar") { _, _ -> prefs.restoreDefaults(); changed(); push(); say("Padrão restaurado"); build() }.setNegativeButton("Cancelar", null).show()
+            }, lp(top = 16, h = 48))
+        }
+        setContentView(ScrollView(this).apply { setBackgroundColor(Theme.BG); addView(col) })
+    }
+
+    private fun say(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+}

@@ -215,8 +215,8 @@ class LiveEngine(var config: EngineConfig, val indicators: List<Indicator> = Ind
      * @param candles window ending with the latest candle; [lastClosed] says whether that last candle is final.
      * @param nowMs wall-clock time, used only to project the forming candle's volume pace (0 = unknown).
      */
-    fun updateDetailed(candles: List<Candle>, lastClosed: Boolean, commitTicks: Boolean, nowMs: Long = 0): Update {
-        val f = Features(Series(candles), indicators, keepValues = true, useLiveOnly = config.useLiveOnly, excluded = config.disabled)
+    fun updateDetailed(candles: List<Candle>, lastClosed: Boolean, commitTicks: Boolean, nowMs: Long = 0, pre: Features? = null): Update {
+        val f = pre ?: Features(Series(candles), indicators, keepValues = true, useLiveOnly = config.useLiveOnly, excluded = config.disabled)
         val times = LongArray(candles.size) { candles[it].openTime }
         val trades = ArrayList<Trade>(); val committed = ArrayList<Output>()
         val lastClosedIdx = if (lastClosed) candles.size - 1 else candles.size - 2

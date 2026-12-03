@@ -106,7 +106,7 @@ class RobotSetupActivity : Activity() {
 
     private fun modeCard() = card().apply {
         addView(text("Modo de execução", 16f, Theme.TEXT, Theme.MEDIUM))
-        val modes = Mode.entries
+        val modes = Mode.entries.filter { it != Mode.AUTONOMO }          // 5.0: no autonomous execution
         addView(segmented(modes.map { it.label }, modes.indexOf(s.mode)) { s.mode = modes[it]; applyNow() }, lp(top = 10))
         addView(para("Observador: só analisa e avisa. Nenhuma ordem.\nCopiloto: prepara a entrada e espera você tocar em APROVAR; a aprovação vale 20 segundos.\nAutônomo: abre e fecha sozinho, mas só depois de você tocar em ATIVAR EXECUÇÃO AUTOMÁTICA e com todos os limites abaixo preenchidos. Disponível em paper trading. Em conta demo/real pela tela do MetaTrader o máximo é Copiloto, porque o robô não consegue fechar posições nem colocar stop na plataforma com segurança."), lp(top = 8))
     }

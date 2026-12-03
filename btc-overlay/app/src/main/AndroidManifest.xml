@@ -15,16 +15,17 @@
         android:icon="@drawable/ic_launcher"
         android:theme="@style/AppTheme">
 
-        <activity android:name=".MainActivity" android:exported="true">
+        <activity android:name=".IntroActivity" android:exported="true" android:screenOrientation="portrait">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".MainActivity" android:exported="false" />
+        <activity android:name=".SettingsActivity" android:exported="false" />
 
         <activity android:name=".StatsActivity" android:exported="false" />
         <activity android:name=".IndicatorsActivity" android:exported="false" />
-        <activity android:name=".WarRoomActivity" android:exported="false" />
         <activity android:name=".RobotSetupActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
 
         <!-- Screen reading: runs only while the user keeps the capture authorised; frames are processed in memory. -->

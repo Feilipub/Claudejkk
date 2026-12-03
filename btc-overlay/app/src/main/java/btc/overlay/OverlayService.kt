@@ -7,6 +7,8 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Build
@@ -20,72 +22,113 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.Toast
+import btc.engine.Alert
+import btc.engine.AlertEngine
+import btc.engine.AlertSnapshot
+import btc.engine.AlertType
 import btc.engine.BinanceFeed
+import btc.engine.Box
 import btc.engine.Candle
 import btc.engine.ConnStatus
-import btc.engine.Display
+import btc.engine.Grade
+import btc.engine.Instrument
 import btc.engine.LiveEngine
-import btc.engine.Output
+import btc.engine.QuoteCandles
 import btc.engine.RobotState
-import btc.overlay.ui.OverlayPanel
+import btc.engine.ScalpDesk
+import btc.engine.ScalpState
+import btc.engine.ScalpTrade
+import btc.engine.Trade
+import btc.overlay.ui.PanelData
 import btc.overlay.ui.RobotStrip
-import android.widget.Toast
-import btc.overlay.ui.PanelState
+import btc.overlay.ui.SignalPanel
+import btc.overlay.ui.SpecialistsIcon
+import btc.overlay.ui.SpecialistsWindow
+import btc.overlay.ui.Theme.dp
 import btc.overlay.ui.Theme.dpi
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 
-/** Foreground service that keeps the floating panel above other apps. */
+/**
+ * Foreground service of the 5.0 FLOATING CONTROL CENTER. It owns three independent overlay windows
+ * (main panel, specialists icon, specialists window), one analysis desk per instrument and the alert
+ * system. Market data arrives on the feed thread, is analysed on one worker thread (latest update
+ * wins, closed candles are never dropped) and drawn on the main thread.
+ */
 class OverlayService : Service() {
-
     private lateinit var wm: WindowManager
-    private lateinit var panel: OverlayPanel
-    private lateinit var params: WindowManager.LayoutParams
+    private lateinit var prefs: Prefs
+    private lateinit var root: LinearLayout
+    private lateinit var panel: SignalPanel
+    private lateinit var panelParams: WindowManager.LayoutParams
+    private var strip: RobotStrip? = null
+    private var icon: SpecialistsIcon? = null; private var iconParams: WindowManager.LayoutParams? = null
+    private var spec: SpecialistsWindow? = null
 
     private val main = Handler(Looper.getMainLooper())
     private val worker = HandlerThread("engine").apply { start() }
     private val workerH = Handler(worker.looper)
     private val pending = AtomicReference<Pair<List<Candle>, Boolean>?>(null)
 
-    private lateinit var settings: Settings
     private lateinit var engine: LiveEngine
+    private lateinit var btcDesk: ScalpDesk
+    private lateinit var goldDesk: ScalpDesk
+    private val goldCandles = QuoteCandles(); private var goldRun = 0; private var goldQuoteAt = 0L
     private lateinit var log: TradeLog
+    private val alerts = AlertEngine()
     private var feed: BinanceFeed? = null
     private var tone: ToneGenerator? = null
-
-    @Volatile private var out: Output? = null
-    @Volatile private var conn: ConnStatus? = null
-    private var lastAlerted: Display? = null
-    private var lastPosDir = 0
-    private var lastAttention = false
-    private var attentionShown = false
     private var runner: RobotRunner? = null
+
+    @Volatile private var btc: ScalpDesk.Update? = null
+    @Volatile private var gold: ScalpDesk.Update? = null
+    @Volatile private var conn: ConnStatus? = null
+    private var lastAlert = ""; private var lastAlertAt = 0L
     private var lastRobotState: RobotState? = null
-    private val robotTick = object : Runnable { override fun run() { runCatching { runner?.tick() }; workerH.postDelayed(this, 1000) } }
+    private val tick = object : Runnable { override fun run() { runCatching { runner?.tick(); goldTick() }; workerH.postDelayed(this, 1000) } }
+    private val clock = object : Runnable { override fun run() { render(); main.postDelayed(this, 1000) } }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
-        settings = Settings(this); log = TradeLog(this)
-        engine = LiveEngine(settings.engineConfig())
+        prefs = Prefs(this); log = TradeLog(this); wm = getSystemService(WindowManager::class.java)
+        buildEngines()
         startInForeground()
-        runner = RobotRunner(this, workerH, main) { render() }
-        buildOverlay()
-        workerH.postDelayed(robotTick, 1000)
-        tone = runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90) }.getOrNull()
-        feed = BinanceFeed(settings.symbol, ::onCandles, { s -> conn = s; main.post(::render) },
-            staleMs = engine.config.staleMs).also { it.start() }
-        main.post(clock)
+        runner = RobotRunner(this, workerH, main) { render() }.also { it.active = prefs.execEnabled }
+        buildWindows()
+        tone = runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, prefs.soundVolume) }.getOrNull()
+        feed = BinanceFeed("BTCUSDT", ::onCandles, { s -> conn = s; main.post(::render) }, staleMs = engine.config.staleMs).also { it.start() }
+        workerH.postDelayed(tick, 1000); main.post(clock); LiveState.running = true
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_RELOAD) reload()
+        return START_STICKY
     }
 
     override fun onDestroy() {
         feed?.stop(); LiveState.clear(); workerH.removeCallbacksAndMessages(null); runner?.stop(); RobotHub.clear(); worker.quitSafely(); main.removeCallbacksAndMessages(null)
-        runCatching { wm.removeView(panel) }; tone?.release()
+        removeWindows(); tone?.release()
         super.onDestroy()
     }
 
-    // ---- feed thread -> worker thread (latest wins, closes never dropped) -> main thread ----
+    private fun buildEngines() {
+        val c = prefs.engineConfig(); val sc = prefs.scalpConfig()
+        engine = LiveEngine(c); btcDesk = ScalpDesk(Instrument.BTCUSDT, c, sc); goldDesk = ScalpDesk(Instrument.XAUUSD, c, sc)
+        alerts.prefs = prefs.alertPrefs()
+    }
+
+    /** Settings changed while running: new engine parameters, alert preferences and windows. */
+    private fun reload() {
+        workerH.post { buildEngines(); btc = null; gold = null; goldRun = 0; runner?.active = prefs.execEnabled; runner?.reload() }
+        tone?.release(); tone = runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, prefs.soundVolume) }.getOrNull()
+        removeWindows(); buildWindows()
+    }
+
+    // ---- data: feed thread -> worker thread -> main thread ----
 
     private fun onCandles(candles: List<Candle>, lastClosed: Boolean) {
         val prev = pending.getAndSet(candles to (lastClosed || pending.get()?.second == true))
@@ -94,131 +137,195 @@ class OverlayService : Service() {
 
     private fun compute() {
         val (candles, closed) = pending.getAndSet(null) ?: return
-        val staleNow = feed?.isStale() == true
-        runCatching { runner?.onBtcCandles(candles, closed, staleNow) }
-        if (staleNow) { main.post(::render); return }      // never decide on stale data
-        val u = engine.updateDetailed(candles, closed, settings.liveTicks, System.currentTimeMillis())
-        u.trades.forEach(log::trade)
-        for (o in u.committed) {
-            if (o.positionDir != 0 && o.positionDir != lastPosDir) log.event("ENTRY", candles.last().openTime, "${o.positionDir} ${o.grade.name} ${o.regime.name}")
-            if (o.exitFired) log.event("EXIT_ALERT", candles.last().openTime, o.riskReasons.joinToString(" / "))
-            if (o.reversalFired) log.event("REVERSAL", candles.last().openTime, o.reversalReasons.joinToString(" / "))
-            if (o.attention && !lastAttention) log.event("ATTENTION", candles.last().openTime, o.riskReasons.joinToString(" / "))
-            lastAttention = o.attention
-            lastPosDir = o.positionDir
-        }
-        out = u.display
-        LiveState.out = u.display; LiveState.sources = feed?.sources(); LiveState.updatedAt = System.currentTimeMillis()
-        main.post(::render)
+        val t0 = System.nanoTime(); val now = System.currentTimeMillis()
+        val stale = feed?.isStale() == true
+        runCatching { runner?.onBtcCandles(candles, closed, stale) }
+        val src = feed?.sources()
+        val problems = listOfNotNull("livro de ofertas".takeIf { src?.book == false }, "futuros".takeIf { src?.futures == false }, "open interest".takeIf { src?.openInterest == false })
+        val f = if (stale || candles.size < ScalpDesk.MIN_CANDLES) null else btcDesk.features(candles)
+        if (f != null) { val u = engine.updateDetailed(candles, closed, false, now, f); LiveState.out = u.display; LiveState.sources = src; LiveState.updatedAt = now }
+        val q = RobotHub.screen?.takeIf { now - RobotHub.screenAt < 3000 && it.confident && it.instrument == Instrument.BTCUSDT }?.quote
+        var up = btcDesk.update(candles, closed, q?.spread ?: Double.NaN, stale, problems, f)
+        up = ScalpDesk.Update(up.signal.copy(latencyMicros = (System.nanoTime() - t0) / 1000), up.panel, up.trades, up.opened, up.change, up.features)
+        publish(up, now, conn?.state != ConnStatus.State.RECONECTANDO, stale, q?.let { it.spread > Instrument.BTCUSDT.maxSpread } ?: false)
+        btc = up; main.post(::render)
     }
 
-    // ---- UI ----
+    /** Once a second on the worker: gold is analysed from the broker's own bid/ask read on MetaTrader's screen. */
+    private fun goldTick() {
+        if (prefs.symbol != "XAUUSD" && !prefs.alertGold) return
+        val now = System.currentTimeMillis()
+        val reading = RobotHub.accessibility != null || RobotHub.captureActive
+        val q = RobotHub.screen?.takeIf { now - RobotHub.screenAt < 3000 && it.confident && it.instrument == Instrument.XAUUSD }?.quote?.copy(time = now)
+        if (q != null) { goldCandles.onQuote(q); goldQuoteAt = now }
+        val run = goldCandles.contiguous(); if (run < goldRun) goldDesk.reset(); goldRun = run          // a gap in the quotes restarts the analysis
+        val cs = goldCandles.candles().takeLast(run + 1)
+        val stale = now - goldQuoteAt > engine.config.staleMs
+        var up = goldDesk.update(cs, false, q?.spread ?: Double.NaN, stale && cs.size >= ScalpDesk.MIN_CANDLES, listOf("volume (a corretora não mostra)", "livro de ofertas", "futuros"))
+        if (!reading) up = ScalpDesk.Update(up.signal.copy(blocked = "XAUUSD usa o preço da sua corretora: ligue a leitura da tela do MetaTrader em Configurações › Execução e leitura de tela"), null, emptyList(), false, null, null)
+        else if (q == null && cs.size < ScalpDesk.MIN_CANDLES) up = ScalpDesk.Update(up.signal.copy(blocked = "Abra o XAUUSD no MetaTrader para o aplicativo ler o preço · " + up.signal.blocked), null, emptyList(), false, null, null)
+        publish(up, now, reading, stale, q?.let { it.spread > Instrument.XAUUSD.maxSpread } ?: false)
+        gold = up; main.post(::render)
+    }
 
-    private val clock = object : Runnable { override fun run() { render(); main.postDelayed(this, 1000) } }
+    private fun publish(up: ScalpDesk.Update, now: Long, connected: Boolean, stale: Boolean, spreadHigh: Boolean) {
+        val g = up.signal; val sym = g.symbol
+        LiveState.signals[sym] = g; up.panel?.let { LiveState.panels[sym] = it } ?: LiveState.panels.remove(sym)
+        for (t in up.trades) log.trade(toTrade(t))
+        if (up.opened) log.event("ENTRY", g.time, "$sym ${g.pos?.dir} ${g.quality.label}")
+        val pos = RobotHub.screen?.takeIf { now - RobotHub.screenAt < 3000 && it.confident && it.instrument?.symbol == sym && it.positionVisible }?.let { it.position != null }
+        val fired = alerts.update(AlertSnapshot(sym, now, g.state, g.quality, g.early, g.exit, g.attention, g.reversal, connected, stale, spreadHigh,
+            up.panel?.opinions?.lastOrNull()?.veto == true, up.panel?.overall ?: 0, g.duration?.takeIf { g.state != ScalpState.AGUARDAR }?.likely ?: "", pos,
+            if (g.exit) g.exitWhy else if (g.state != ScalpState.AGUARDAR) "força ${g.strength}" else ""))
+        if (fired.isNotEmpty()) main.post { fired.forEach(::deliver) }
+    }
+
+    private fun toTrade(t: ScalpTrade) = Trade(t.dir, t.entryTime, t.exitTime, t.entry, t.exit, t.pnlNet, t.bars, Grade.entries[minOf(t.quality.ordinal, 3)], t.regime, t.reason.replace(',', ' '), 0.0, 0.0)
+
+    // ---- alerts ----
+
+    private fun deliver(a: Alert) {
+        lastAlert = a.text; lastAlertAt = System.currentTimeMillis(); log.event("ALERT_" + a.type.name, a.time, a.text.replace(',', ' '))
+        val kind = when (a.type) { AlertType.COMPRA, AlertType.VENDA -> 0; AlertType.SAIDA, AlertType.REVERSAO, AlertType.PERDEU_FORCA, AlertType.INVALIDADO -> 1
+            AlertType.CONEXAO_PERDIDA, AlertType.DADOS_ATRASADOS, AlertType.SPREAD_ELEVADO, AlertType.RISCO_EXCESSIVO -> 2; else -> 3 }
+        if (prefs.vibrate) {
+            val on = prefs.vibrateStrength.coerceIn(1, 255)
+            val t = when (kind) { 0 -> longArrayOf(0, 90, 70, 90); 1 -> if (a.type == AlertType.SAIDA) longArrayOf(0, 250, 100, 250, 100, 250) else longArrayOf(0, 60, 60, 60); 2 -> longArrayOf(0, 400); else -> longArrayOf(0, 40) }
+            val amp = IntArray(t.size) { if (it % 2 == 1) on else 0 }
+            runCatching { getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createWaveform(t, amp, -1)) }
+        }
+        if (prefs.sound) {
+            val tones = when (prefs.soundStyle) {
+                1 -> intArrayOf(ToneGenerator.TONE_CDMA_PIP, ToneGenerator.TONE_CDMA_ABBR_ALERT, ToneGenerator.TONE_SUP_ERROR, ToneGenerator.TONE_PROP_PROMPT)
+                2 -> intArrayOf(ToneGenerator.TONE_PROP_ACK, ToneGenerator.TONE_PROP_PROMPT, ToneGenerator.TONE_PROP_NACK, ToneGenerator.TONE_PROP_ACK)
+                else -> intArrayOf(ToneGenerator.TONE_PROP_BEEP, ToneGenerator.TONE_PROP_BEEP2, ToneGenerator.TONE_PROP_NACK, ToneGenerator.TONE_PROP_ACK)
+            }
+            runCatching { tone?.startTone(tones[kind], if (a.type == AlertType.SAIDA) 320 else 180) }
+        }
+        render()
+    }
+
+    // ---- windows ----
+
+    private fun overlayParams(w: Int, h: Int, x: Int, y: Int) = WindowManager.LayoutParams(w, h, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START; this.x = x; this.y = y }
+
+    private fun panelWidth() = if (panel.mode == PanelMode.COMPACTO) WindowManager.LayoutParams.WRAP_CONTENT else dpi(prefs.panelWidth)
+
+    private fun buildWindows() {
+        panel = SignalPanel(this, prefs)
+        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(panel) }
+        strip = if (prefs.execEnabled) RobotStrip(this, robotListener).also {
+            it.background = GradientDrawable().apply { cornerRadius = dp(16f); setColor(prefs.theme.surface) }; it.setPadding(dpi(10), dpi(6), dpi(10), dpi(8))
+            root.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dpi(4) }) } else null
+        panelParams = overlayParams(panelWidth(), WindowManager.LayoutParams.WRAP_CONTENT, prefs.panelX, prefs.panelY)
+        root.visibility = if (prefs.panelVisible) View.VISIBLE else View.GONE
+        root.setOnTouchListener(Dragger(root, panelParams, pinch = true, onTap = { act(prefs.panelTap, true) }, onLong = { stopSelf() }) { prefs.panelX = panelParams.x; prefs.panelY = panelParams.y; separate() })
+        wm.addView(root, panelParams)
+        if (prefs.iconVisible) {
+            val v = SpecialistsIcon(this, prefs); val p = overlayParams(dpi(prefs.iconSize), dpi(prefs.iconSize), prefs.iconX, prefs.iconY)
+            v.setOnTouchListener(Dragger(v, p, pinch = false, onTap = { act(prefs.iconTap, false) }, onLong = {}) { prefs.iconX = p.x; prefs.iconY = p.y; separate() })
+            wm.addView(v, p); icon = v; iconParams = p
+        }
+        render()
+    }
+
+    private fun removeWindows() {
+        for (v in listOfNotNull(if (::root.isInitialized) root else null, icon, spec)) runCatching { wm.removeView(v) }
+        icon = null; iconParams = null; spec = null
+    }
+
+    /** Keeps the specialists icon from sitting on top of the main panel: it is moved just above or below it. */
+    private fun separate() {
+        val iv = icon ?: return; val ip = iconParams ?: return
+        if (root.visibility != View.VISIBLE || root.width == 0) return
+        val a = Rect(panelParams.x, panelParams.y, panelParams.x + root.width, panelParams.y + root.height); val b = Rect(ip.x, ip.y, ip.x + iv.width, ip.y + iv.height)
+        if (!Rect.intersects(a, b)) return
+        ip.y = if (a.top - iv.height - dpi(6) >= 0) a.top - iv.height - dpi(6) else a.bottom + dpi(6)
+        runCatching { wm.updateViewLayout(iv, ip) }; prefs.iconX = ip.x; prefs.iconY = ip.y
+    }
+
+    private fun act(a: TapAction, fromPanel: Boolean) {
+        when (a) {
+            TapAction.ALTERNAR -> if (fromPanel) {
+                panel.restyle(if (panel.mode == PanelMode.COMPACTO) (prefs.mode.takeIf { it != PanelMode.COMPACTO } ?: PanelMode.DETALHADO) else PanelMode.COMPACTO)
+                panelParams.width = panelWidth(); wm.updateViewLayout(root, panelParams); root.post { separate() }
+            } else toggleSpecialists()
+            TapAction.ESPECIALISTAS -> toggleSpecialists()
+            TapAction.INDICADORES -> startActivity(Intent(this, IndicatorsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            TapAction.CONFIGURAR -> startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            TapAction.NADA -> {}
+        }
+    }
+
+    private fun toggleSpecialists() {
+        spec?.let { runCatching { wm.removeView(it) }; spec = null; return }
+        val dm = resources.displayMetrics; val w = minOf(dpi(320), dm.widthPixels - dpi(24))
+        val p = overlayParams(w, (dm.heightPixels * 0.62f).toInt(), prefs.specX.coerceIn(0, maxOf(0, dm.widthPixels - w)), prefs.specY.coerceIn(0, (dm.heightPixels * 0.35f).toInt()))
+        val v = SpecialistsWindow(this, prefs) { toggleSpecialists() }
+        v.handle.setOnTouchListener(Dragger(v, p, pinch = false, onTap = {}, onLong = {}) { prefs.specX = p.x; prefs.specY = p.y })
+        wm.addView(v, p); spec = v; render()
+    }
 
     private fun render() {
-        val stale = feed?.isStale() ?: true
-        val o = out
+        if (!::panel.isInitialized) return
+        val sym = prefs.symbol; val gold = sym == "XAUUSD"
+        val up = if (gold) this.gold else btc; val desk = if (gold) goldDesk else btcDesk
         val secs = (60 - (System.currentTimeMillis() / 1000) % 60).toInt()
-        val ro = RobotHub.output
-        panel.apply(PanelState(o, conn, secs, stale, feed?.sources(), ro))
-        if (panel.isAttachedToWindow) { val loc = IntArray(2); panel.getLocationOnScreen(loc); RobotHub.panelBox = btc.engine.Box(loc[0], loc[1], loc[0] + panel.width, loc[1] + panel.height) }
-        // the robot asks for attention: approval needed, or leave the trade
+        val alert = lastAlert.takeIf { System.currentTimeMillis() - lastAlertAt < 10_000 } ?: ""
+        panel.apply(PanelData(up?.signal, if (gold) null else conn, secs, if (gold) "Corretora (tela do MetaTrader)" else "Binance", alert))
+        icon?.set(up?.panel); spec?.set(up?.panel, desk.timeline.changes)
+        LiveState.conn = conn; LiveState.stale = feed?.isStale() ?: true
+        val ro = RobotHub.output; strip?.apply(ro)
+        if (root.isAttachedToWindow) { val loc = IntArray(2); root.getLocationOnScreen(loc); RobotHub.panelBox = Box(loc[0], loc[1], loc[0] + root.width, loc[1] + root.height) }
         val rs = ro?.state
-        if (rs != lastRobotState) {
-            if (settings.vibrate && (rs == RobotState.SAIA || rs == RobotState.PREPARANDO))
-                getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createWaveform(if (rs == RobotState.SAIA) longArrayOf(0, 250, 100, 250, 100, 250) else longArrayOf(0, 120, 80, 120), -1))
-            if (settings.sound && rs == RobotState.SAIA) tone?.startTone(ToneGenerator.TONE_PROP_BEEP2, 180)
+        if (strip != null && rs != lastRobotState) {
+            if (prefs.vibrate && (rs == RobotState.SAIA || rs == RobotState.PREPARANDO)) runCatching { getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 120, 80, 120), -1)) }
             lastRobotState = rs
         }
-        LiveState.conn = conn; LiveState.stale = stale
-        // exit level 1 (ATENÇÃO): one short vibration when it starts; risk is evaluated in real time on the forming candle
-        val att = o != null && !stale && o.attention
-        if (att && !attentionShown && settings.vibrate) getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createOneShot(70, VibrationEffect.DEFAULT_AMPLITUDE))
-        attentionShown = att
-        val d = if (o == null || stale) null else o.display
-        if (d != null && d != lastAlerted && d != Display.AGUARDANDO) {
-            if (lastAlerted != null) alert(d)
-            lastAlerted = d
-        }
-    }
-
-    private fun alert(d: Display) {
-        if (settings.vibrate) {
-            val pattern = when (d) {
-                Display.SAIA -> longArrayOf(0, 250, 100, 250, 100, 250)
-                Display.REVERSAO -> longArrayOf(0, 60, 60, 60)
-                else -> longArrayOf(0, 90, 70, 90)
-            }
-            getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createWaveform(pattern, -1))
-        }
-        if (settings.sound) tone?.startTone(if (d == Display.SAIA) ToneGenerator.TONE_PROP_BEEP2 else ToneGenerator.TONE_PROP_BEEP, 180)
-    }
-
-    private fun buildOverlay() {
-        wm = getSystemService(WindowManager::class.java)
-        panel = OverlayPanel(this, settings.symbol, robotListener) {
-            startActivity(Intent(this, IndicatorsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }
-        params = WindowManager.LayoutParams(
-            dpi(PANEL_W), WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSLUCENT,
-        ).apply { gravity = Gravity.TOP or Gravity.START; x = dpi(12); y = dpi(180) }
-        panel.setOnTouchListener(DragListener())
-        wm.addView(panel, params)
-        render()
     }
 
     private fun toast(s: String) { if (s.isNotEmpty()) Toast.makeText(this, s, Toast.LENGTH_LONG).show() }
 
-    /** Buttons of the robot section of the panel. */
+    /** Buttons of the optional assisted-execution strip. Every order still needs the user's approval. */
     private val robotListener = object : RobotStrip.Listener {
         override fun startPause() { val c = RobotHub.controller ?: return; val o = RobotHub.output
             if (o == null || o.state == RobotState.PAUSADO) { if (o?.blocks?.any { "EMERGÊNCIA" in it } == true) c.clearEmergency(); c.start() } else c.pause() }
-        override fun auto() { val c = RobotHub.controller ?: return; val on = RobotHub.output?.autoEnabled != true
-            c.setAuto(on) { why -> toast(if (why != null) "Execução automática não ativada: $why" else if (on) "Execução automática LIGADA" else "Modo manual") } }
+        override fun auto() { toast("A execução automática foi removida na versão 5.0: cada ordem precisa da sua aprovação.") }
         override fun approve() { RobotHub.controller?.approve { toast(it.message) } }
         override fun close() { RobotHub.controller?.closePosition { toast(it) } }
         override fun emergency() { RobotHub.controller?.emergency { toast("EMERGÊNCIA: " + it.joinToString("; ")) } }
-        override fun warRoom() { startActivity(Intent(this@OverlayService, WarRoomActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        override fun warRoom() { toggleSpecialists() }
     }
 
-    /** Drag to move; pinch with two fingers to resize; tap toggles compact mode; long-press (1.5 s) closes the overlay. */
-    private inner class DragListener : View.OnTouchListener {
-        private var sx = 0f; private var sy = 0f; private var px = 0; private var py = 0
-        private var downAt = 0L; private var moved = false
-        private val longPress = Runnable { stopSelf() }
-        private var pinch = 0f; private var pinchW = 0
+    /** Drag to move; two-finger pinch resizes the main panel; a short tap and a 1.5 s press are reported. */
+    private inner class Dragger(private val view: View, private val p: WindowManager.LayoutParams, private val pinch: Boolean,
+                                private val onTap: () -> Unit, private val onLong: () -> Unit, private val onEnd: () -> Unit) : View.OnTouchListener {
+        private var sx = 0f; private var sy = 0f; private var px = 0; private var py = 0; private var downAt = 0L; private var moved = false
+        private val longPress = Runnable { moved = true; onLong() }
+        private var span = 0f; private var spanW = 0
         private fun spread(e: MotionEvent) = kotlin.math.hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1))
         override fun onTouch(v: View, e: MotionEvent): Boolean {
-            if (e.pointerCount >= 2) {                      // pinch: resize between 220 and 360 dp
+            if (pinch && e.pointerCount >= 2) {
                 main.removeCallbacks(longPress); moved = true
-                if (e.actionMasked == MotionEvent.ACTION_POINTER_DOWN || pinch == 0f) { pinch = spread(e); pinchW = panel.width }
-                else if (e.actionMasked == MotionEvent.ACTION_MOVE && pinch > 0f && !panel.compact) {
-                    params.width = (pinchW * spread(e) / pinch).toInt().coerceIn(dpi(220), dpi(360)); wm.updateViewLayout(panel, params)
+                if (e.actionMasked == MotionEvent.ACTION_POINTER_DOWN || span == 0f) { span = spread(e); spanW = view.width }
+                else if (e.actionMasked == MotionEvent.ACTION_MOVE && span > 0f && panel.mode != PanelMode.COMPACTO) {
+                    p.width = (spanW * spread(e) / span).toInt().coerceIn(dpi(200), dpi(380)); wm.updateViewLayout(view, p)
+                    prefs.panelWidth = (p.width / resources.displayMetrics.density).toInt()
                 }
                 return true
             }
-            pinch = 0f
+            span = 0f
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    sx = e.rawX; sy = e.rawY; px = params.x; py = params.y; downAt = e.eventTime; moved = false
-                    main.postDelayed(longPress, 1500)
-                }
+                MotionEvent.ACTION_DOWN -> { sx = e.rawX; sy = e.rawY; px = p.x; py = p.y; downAt = e.eventTime; moved = false; main.postDelayed(longPress, 1500) }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = e.rawX - sx; val dy = e.rawY - sy
                     if (abs(dx) > 12 || abs(dy) > 12) { moved = true; main.removeCallbacks(longPress) }
-                    if (moved) { params.x = px + dx.toInt(); params.y = py + dy.toInt(); wm.updateViewLayout(panel, params) }
+                    if (moved) { p.x = px + dx.toInt(); p.y = py + dy.toInt(); runCatching { wm.updateViewLayout(view, p) } }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     main.removeCallbacks(longPress)
-                    if (!moved && e.eventTime - downAt < 400) {
-                        panel.compact = !panel.compact
-                        params.width = if (panel.compact) WindowManager.LayoutParams.WRAP_CONTENT else dpi(PANEL_W)
-                        wm.updateViewLayout(panel, params)
-                    }
+                    if (!moved && e.eventTime - downAt < 400) onTap() else if (view.isAttachedToWindow) onEnd()
                 }
             }
             return true
@@ -228,13 +335,10 @@ class OverlayService : Service() {
     private fun startInForeground() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("overlay", "Sinal flutuante", NotificationManager.IMPORTANCE_LOW))
-        val n = Notification.Builder(this, "overlay")
-            .setContentTitle("BTC Signal 4.0 ativo")
-            .setContentText("Segure o painel por 1,5 s para fechar")
+        val n = Notification.Builder(this, "overlay").setContentTitle("BTC Signal 5.0 ativo").setContentText("Segure o painel por 1,5 s para fechar")
             .setSmallIcon(android.R.drawable.ic_menu_compass).setOngoing(true).build()
-        if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        else startForeground(1, n)
+        if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) else startForeground(1, n)
     }
 
-    companion object { const val PANEL_W = 272 }
+    companion object { const val ACTION_RELOAD = "btc.overlay.RELOAD" }
 }

@@ -26,7 +26,7 @@ import java.util.concurrent.Executors
  * the robot runs on the service's worker thread; the screens talk to it through [RobotController].
  */
 class RobotRunner(private val ctx: Context, private val worker: Handler, private val main: Handler, private val onChange: () -> Unit) : RobotController {
-    private val settings = RobotSettings(ctx); private val engineSettings = Settings(ctx)
+    private val settings = RobotSettings(ctx); private val engineSettings = Prefs(ctx)
     private val pool = Executors.newFixedThreadPool(4)
     private val paper = PaperBroker()
     private val screenBroker = ScreenBroker({ settings.venue }) { readScreen(System.currentTimeMillis()) }
@@ -40,6 +40,9 @@ class RobotRunner(private val ctx: Context, private val worker: Handler, private
     private var lastQuote: Quote? = null
     private var savedProtection: ProtectionState? = null; private var savedReadiness: Readiness? = null; private var bars = 0L
 
+    /** false = assisted execution is switched off: the runner only reads the platform's screen (quotes for gold, open position). */
+    @Volatile var active = false
+
     init { build(paused = true); RobotHub.controller = this }
 
     private fun build(paused: Boolean) {
@@ -47,20 +50,21 @@ class RobotRunner(private val ctx: Context, private val worker: Handler, private
         protection = CapitalProtection(settings.limits, settings.protection)
         exec = ExecutionEngine(if (settings.venue == Venue.PAPER) paper else screenBroker, protection, settings.mode, settings.readiness)
         perf = settings.loadPerformance(); RobotHub.perf = perf
-        robot = Robot(instrument, engineSettings.engineConfig(), Council(pool = pool, performance = { a, i -> perf.forWeights(a, i) }), exec, perf)
+        robot = Robot(instrument, engineSettings.engineConfig(), Council(btc.engine.CouncilConfig(requireEngineSignal = true), pool = pool, performance = { a, i -> perf.forWeights(a, i) }), exec, perf)
         robot.paused = paused; goldCandles.reset(); screenBroker.forget()
     }
 
     /** Binance candles (worker thread). Used only when the robot's instrument is BTCUSDT. */
     fun onBtcCandles(cs: List<Candle>, lastClosed: Boolean, stale: Boolean) {
         candles = cs; closed = lastClosed; feedAt = System.currentTimeMillis(); feedOk = !stale
-        if (instrument == Instrument.BTCUSDT) step()
+        if (active && instrument == Instrument.BTCUSDT) step()
     }
 
     /** Once a second (worker thread): refresh the screen reading and, for gold, advance the robot on broker quotes. */
     fun tick() {
         val now = System.currentTimeMillis()
         val s = readScreen(now)
+        if (!active) return
         if (instrument == Instrument.XAUUSD) {
             val q = s?.takeIf { it.confident && it.instrument == Instrument.XAUUSD }?.quote?.copy(time = now)
             if (q != null) { goldCandles.onQuote(q); lastQuote = q }
