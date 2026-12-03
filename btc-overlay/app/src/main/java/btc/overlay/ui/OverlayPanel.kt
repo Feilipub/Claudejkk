@@ -87,7 +87,7 @@ class OverlayPanel(ctx: Context, private val symbol: String) : LinearLayout(ctx)
         if (st.signal != shown) { animateTint(colorOf(st.signal)); shown = st.signal }
         badge.signal = st.signal
         title.text = when (st.signal) { Signal.COMPRA -> "COMPRA"; Signal.VENDA -> "VENDA"; Signal.NEUTRO -> "AGUARDE" }
-        subtitle.text = st.price?.let { "$symbol  ·  ${priceFmt.format(it)}" } ?: symbol
+        subtitle.text = st.price?.let { "US$ ${priceFmt.format(it)}" } ?: symbol
 
         ring.progress = st.secondsToClose / 60f
         ring.label = "${st.secondsToClose}"
