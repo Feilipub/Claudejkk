@@ -50,11 +50,15 @@ class RobotAccessibilityService : AccessibilityService() {
      * Presses the element that was read at [box] in the current window. It first asks the element itself
      * (accessibility action on the node with exactly those bounds, or its nearest pressable parent), which
      * cannot land on another window; only when the platform exposes no such node does it send a gesture.
+     * [strict] (order buttons): a parent is only pressed when it is no wider than 60% of the window, so a big
+     * container that merely holds the button is never pressed in its place.
      */
-    fun press(box: Box, long: Boolean): Boolean {
+    fun press(box: Box, long: Boolean, strict: Boolean = false): Boolean {
         val node = find(box)
-        var n = node; var up = 0
+        var n = node; var up = 0; val r = Rect()
+        val maxW = if (strict) (runCatching { rootInActiveWindow }.getOrNull()?.let { it.getBoundsInScreen(r); r.width() } ?: 0) * 0.6 else Double.MAX_VALUE
         while (n != null && up < 5) {
+            if (strict && n !== node) { n.getBoundsInScreen(r); if (r.width() > maxW) break }
             if (long && n.isLongClickable) return n.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)
             if (!long && n.isClickable) return n.performAction(AccessibilityNodeInfo.ACTION_CLICK)
             n = runCatching { n?.parent }.getOrNull(); up++

@@ -250,6 +250,12 @@ Lado = vantagem de 4 votos ou mais. Sinal = candle em que o lado muda. A equipe 
 | 2 min | 59384 | 41.6% | -5.39 | 1.01 |
 | 5 min | 59384 | 44.3% | -5.58 | 0.82 |
 
+Mesmos sinais com o plano da tela (alvo de 2.0 ATR, stop de 1.0 ATR, saída na virada da equipe ou em 5 min; candle fechado, stop e alvo sem derrapagem):
+
+| Sinais | Acerto líquido | Expectativa | Antes do custo | No alvo | No stop | Na virada |
+|---|---|---|---|---|---|---|
+| 59384 | 33.9% | -4.43 | 1.97 | 22.7% | 32.8% | 29.9% |
+
 ## 5. Swing trade: a mesma equipe em candles de 1 hora, período de teste
 
 Candles de 1 hora montados dos mesmos dados. Nenhuma escolha de parâmetro foi feita para o swing. A equipe teve lado em 93.1% das leituras.

@@ -56,9 +56,9 @@ class RobotSettings(private val ctx: Context) {
 
     var protection: ProtectionState
         get() = ProtectionState(p.getLong("pDay", -1), p.getFloat("pPnl", 0f).toDouble(), p.getInt("pTrades", 0), p.getInt("pLosses", 0), p.getLong("pLast", 0),
-            p.getFloat("pLots", 0f).toDouble(), p.getBoolean("pLoss", false), p.getBoolean("pEmergency", false), null)
+            p.getFloat("pLots", 0f).toDouble(), p.getBoolean("pLoss", false), p.getBoolean("pEmergency", false), p.getString("pSafe", null))      // the safe state survives a restart
         set(v) = p.edit().putLong("pDay", v.day).putFloat("pPnl", v.dayPnl.toFloat()).putInt("pTrades", v.dayTrades).putInt("pLosses", v.consecutiveLosses)
-            .putLong("pLast", v.lastTradeAt).putFloat("pLots", v.lastLots.toFloat()).putBoolean("pLoss", v.lastWasLoss).putBoolean("pEmergency", v.emergency).apply()
+            .putLong("pLast", v.lastTradeAt).putFloat("pLots", v.lastLots.toFloat()).putBoolean("pLoss", v.lastWasLoss).putBoolean("pEmergency", v.emergency).putString("pSafe", v.safeReason).apply()
 
     /** Privacy bands, in percent of the screen height hidden at the top and at the bottom before any reading. */
     var hideTopPct: Int

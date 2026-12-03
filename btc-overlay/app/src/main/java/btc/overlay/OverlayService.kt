@@ -120,14 +120,17 @@ class OverlayService : Service() {
     /** Once a second: with the feed silent no update arrives, so the rooms' clock is run from here and the time exit is still announced. */
     private fun silentClock() { val now = System.currentTimeMillis(); val dead = feed?.isStale() == true
         // the feed went silent with an operation open: one buzz, because nothing else will speak until data returns
-        if (!dead) staleWarned = false else if (!staleWarned && now - staleAt > 30_000 && (roomsDesk.op != null || btcOracle.op != null)) { staleWarned = true; staleAt = now
+        if (!dead) staleWarned = false else if (!staleWarned && now - staleAt > 30_000 && (roomsDesk.op != null || btcOracle.op != null || runner?.hasOpenPosition() == true)) { staleWarned = true; staleAt = now
             main.post { lastAlert = "DADOS ATRASADOS com operação aberta: gerencie pela corretora"; lastAlertAt = System.currentTimeMillis(); log.event("STALE_WITH_OP", lastAlertAt, "")
                 alert(4, FEED_OP); renderSoon() } }
+        // the robot's own position is in trouble (close failed, safe state, close by hand): the exit buzz, repeated every 20 s until it is resolved
+        val tr = runCatching { runner?.trouble() }.getOrNull(); if (tr == null) troubleAt = 0L else if (now - troubleAt > 20_000) { troubleAt = now
+            main.post { lastAlert = "ROBÔ: $tr"; lastAlertAt = System.currentTimeMillis(); alert(4, EXIT); renderSoon() } }
         val o = roomsDesk.op ?: return; if (!dead && now < o.end) return          // a flat tape publishes nothing: the time exit does not wait for the next price change
         val ra = roomsDesk.update(null, btc?.signal?.price ?: o.entry, now, blind = dead); if (ra.isEmpty()) return
         lastRoomAlert = ra.last(); ra.forEach { a -> main.post { deliverRoom(a) } }; val prev = LiveState.rooms["BTCUSDT"]
         LiveState.rooms["BTCUSDT"] = RoomsLive(prev?.view, roomsDesk.op, lastRoomAlert, prev?.team); main.post(::render); val sv = roomsDesk.save(); savedRoom = sv; prefs.roomOp = sv }
-    private var staleWarned = false
+    private var staleWarned = false; private var troubleAt = 0L
     private val tick = object : Runnable { override fun run() { val now = System.currentTimeMillis(); if (now - aliveAt > 15_000) { aliveAt = now; prefs.alive = now }          // proves the worker loop is alive, with or without feed
         runCatching { runner?.tick() }.onFailure { err("ROBOT_TICK", it) }; runCatching { goldTick() }.onFailure { err("GOLD_TICK", it) }; runCatching { silentClock() }.onFailure { err("CLOCK", it) }; workerH.postDelayed(this, 1000) } }
     private var errAt = 0L
@@ -531,7 +534,9 @@ class OverlayService : Service() {
         icon?.set(up?.panel); spec?.set(up?.panel, desk.timeline.changes); oracleWin?.set(oracleViews[sym], mindViews[sym], if (gold) "" else roomTag(false)); roomsWin?.set(LiveState.rooms[sym])
         LiveState.conn = conn; LiveState.stale = feed?.isStale() ?: true
         val ro = RobotHub.output; strip?.apply(ro)
-        if (root.isAttachedToWindow) { val loc = IntArray(2); root.getLocationOnScreen(loc); RobotHub.panelBox = Box(loc[0], loc[1], loc[0] + root.width, loc[1] + root.height) }
+        if (root.isAttachedToWindow) { val loc = IntArray(2); root.getLocationOnScreen(loc); RobotHub.panelBox = Box(loc[0], loc[1], loc[0] + root.width, loc[1] + root.height) } else RobotHub.panelBox = null
+        // every other floating window too: the robot refuses to tap a MetaTrader button that one of them covers
+        RobotHub.overlayBoxes = listOfNotNull<View>(roomsWin, oracleWin, spec, icon).filter { it.isAttachedToWindow && it.width > 0 }.map { v -> val l = IntArray(2); v.getLocationOnScreen(l); Box(l[0], l[1], l[0] + v.width, l[1] + v.height) }
         val rs = ro?.state
         if (strip != null && rs != lastRobotState) {
             if (rs == RobotState.SAIA) alert(4, EXIT) else if (rs == RobotState.PREPARANDO) alert(1, WARN)

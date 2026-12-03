@@ -95,18 +95,32 @@ class CapitalProtection(var limits: RiskLimits?, state: ProtectionState = Protec
 
     /** [pnl] is the real result in account currency, costs included. */
     fun onClose(now: Long, pnl: Double) {
+        if (pnl.isNaN()) { onCloseUnknown(now); return }
         roll(now)
         state = state.copy(dayPnl = state.dayPnl + pnl, consecutiveLosses = if (pnl < 0) state.consecutiveLosses + 1 else 0, lastWasLoss = pnl < 0, lastTradeAt = now)
         note(now, "fechou com ${fmt(pnl)}")
     }
 
+    /** A trade closed with an unknown result: the day's result and the loss streak are left untouched (never fed with NaN, never reset). */
+    fun onCloseUnknown(now: Long) { roll(now); state = state.copy(lastTradeAt = now); note(now, "fechou com resultado desconhecido") }
+
     /** EMERGÊNCIA / STOP ALL: blocks entries until the user clears it by hand. */
     fun emergencyStop(now: Long, why: String = "acionada pelo usuário") { state = state.copy(emergency = true); note(now, "EMERGÊNCIA: $why") }
     fun clearEmergency(now: Long) { state = state.copy(emergency = false); note(now, "emergência liberada pelo usuário") }
-    fun enterSafeState(now: Long, reason: String) { if (state.safeReason == null) note(now, "estado seguro: $reason"); state = state.copy(safeReason = reason) }
+    /**
+     * The first reason is kept: a later one never overwrites it. The only exception is [CONNECTION_LOST], the one
+     * reason that clears itself, which gives way to any other so that a reconnection cannot erase a real problem.
+     */
+    fun enterSafeState(now: Long, reason: String) {
+        val cur = state.safeReason
+        if (cur == null || (cur == CONNECTION_LOST && reason != CONNECTION_LOST)) { note(now, "estado seguro: $reason"); state = state.copy(safeReason = reason) }
+        else if (cur != reason) note(now, "estado seguro mantido ($cur); também: $reason")
+    }
     fun leaveSafeState(now: Long) { if (state.safeReason != null) note(now, "estado seguro encerrado"); state = state.copy(safeReason = null) }
     /** The user acknowledges the consecutive-loss pause. */
     fun resetLossStreak(now: Long) { state = state.copy(consecutiveLosses = 0); note(now, "sequência de perdas zerada pelo usuário") }
 
     private fun fmt(x: Double) = String.format(java.util.Locale.US, "%.2f", x)
+
+    companion object { /** The only safe-state reason that a reconnection may clear by itself. */ const val CONNECTION_LOST = "conexão perdida" }
 }

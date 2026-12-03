@@ -34,6 +34,10 @@ class Robot(val instrument: Instrument, var config: EngineConfig, val council: C
     private var decision: Decision? = null; private var plan: Plan? = null; private var outcome: ExecOutcome? = null
     private var pos: PositionInfo? = null; private var posLots = 0.0; private var stop = Double.NaN; private var target = Double.NaN
     private var exitAsked = false; private var attention = false
+    /** Last quote seen by [update]: the fallback exit price when the platform does not give one. */
+    private var lastQuote: Quote? = null
+    /** true while the last attempt to close the open position did not succeed (cleared when the position is settled). */
+    var closeFailed = false; private set
     private class Call(val bar: Long, val price: Double, val dirs: List<Pair<Int, Int>>, val hour: Int, val vol: VolBucket)
     private val calls = ArrayDeque<Call>()
     /** Trades closed by this robot, real result included (for statistics and the readiness gate). */
@@ -43,7 +47,9 @@ class Robot(val instrument: Instrument, var config: EngineConfig, val council: C
 
     fun update(candles: List<Candle>, lastClosed: Boolean, quote: Quote?, now: Long, dataAgeMs: Long, connected: Boolean = true): RobotOutput {
         val p = exec.protection; var message = ""
-        if (!connected) p.enterSafeState(now, "conexão perdida") else if (p.state.safeReason == "conexão perdida") p.leaveSafeState(now)
+        if (quote != null && !quote.bid.isNaN() && !quote.ask.isNaN()) lastQuote = quote
+        // only the safe state that the lost connection itself set is cleared by the reconnection; any other reason waits for the user
+        if (!connected) p.enterSafeState(now, CapitalProtection.CONNECTION_LOST) else if (p.state.safeReason == CapitalProtection.CONNECTION_LOST) p.leaveSafeState(now)
         exec.expire(now)
         val snap = exec.broker.snapshot(instrument)
         syncPosition(snap, quote, now)
@@ -138,6 +144,7 @@ class Robot(val instrument: Instrument, var config: EngineConfig, val council: C
         val c = pos ?: return null
         val o = if (exec.broker is PaperBroker) exec.broker.close(instrument, reason).let { r -> if (r.state == OrderState.EXECUTADA) ExecOutcome(ExecStatus.EXECUTADA, price = r.price) else ExecOutcome(ExecStatus.RECUSADA, message = r.message) } else exec.close(instrument, now)
         if (o.status != ExecStatus.EXECUTADA) {
+            closeFailed = true
             // an automatic close that failed must never be retried in silence: stop the automation and block new entries until the user looks
             if (exec.broker !is PaperBroker && exec.autoEnabled) { exec.disableAuto(); exec.protection.enterSafeState(now, "fechamento automático falhou") }
             return "fechamento ($reason) falhou: ${o.message}"
@@ -146,11 +153,24 @@ class Robot(val instrument: Instrument, var config: EngineConfig, val council: C
     }
 
     private fun settle(c: PositionInfo, exit: Double, reason: String, now: Long) {
-        val pnl = (exit - c.entryPrice) * c.dir * posLots * instrument.contractSize
-        closed += Fill(instrument.symbol, c.dir, posLots, c.entryPrice, exit, c.entryTime, now, pnl, reason, exec.broker.venue)
-        exec.protection.onClose(now, pnl)
-        exec.readiness = when (exec.broker.venue) { Venue.PAPER -> exec.readiness.copy(paperTrades = exec.readiness.paperTrades + 1); Venue.DEMO -> exec.readiness.copy(demoTrades = exec.readiness.demoTrades + 1); else -> exec.readiness }
-        pos = null; posLots = 0.0; stop = Double.NaN; target = Double.NaN; exitAsked = false; attention = false
+        // the platform did not give the exit price: use the last known quote and say the result is approximate
+        var px = exit; var why = reason
+        if (px.isNaN()) { px = lastQuote?.let { if (c.dir > 0) it.bid else it.ask } ?: Double.NaN; if (!px.isNaN() && "aproximad" !in why) why += " (resultado aproximado pela cotação)" }
+        val unread = exec.broker.positionUnverified
+        if (unread) why += " (abertura confirmada por mensagem, posição não lida)"
+        val pnl = (px - c.entryPrice) * c.dir * posLots * instrument.contractSize
+        if (pnl.isNaN()) {
+            // no price at all: the result is unknown. It must never reach the daily loss or the loss streak as NaN
+            // (NaN compares false against every limit), so entries stay blocked until the user checks the platform.
+            closed += Fill(instrument.symbol, c.dir, posLots, c.entryPrice, Double.NaN, c.entryTime, now, Double.NaN, "$why (resultado desconhecido: sem preço de saída)", exec.broker.venue)
+            exec.protection.onCloseUnknown(now); exec.disableAuto(); exec.protection.enterSafeState(now, "resultado da última operação desconhecido: confira a plataforma")
+        } else {
+            closed += Fill(instrument.symbol, c.dir, posLots, c.entryPrice, px, c.entryTime, now, pnl, why, exec.broker.venue)
+            exec.protection.onClose(now, pnl)
+            // a trade whose opening was never read back on the platform is not evidence for the readiness counters
+            if (!unread) exec.readiness = when (exec.broker.venue) { Venue.PAPER -> exec.readiness.copy(paperTrades = exec.readiness.paperTrades + 1); Venue.DEMO -> exec.readiness.copy(demoTrades = exec.readiness.demoTrades + 1); else -> exec.readiness }
+        }
+        pos = null; posLots = 0.0; stop = Double.NaN; target = Double.NaN; exitAsked = false; attention = false; closeFailed = false
     }
 
     /** The broker is the truth about the position: adopt what it shows, notice what disappeared. */
@@ -160,6 +180,8 @@ class Robot(val instrument: Instrument, var config: EngineConfig, val council: C
         if (c != null && bp == null && exec.broker !is PaperBroker) {
             val px = quote?.let { if (c.dir > 0) it.bid else it.ask } ?: c.entryPrice
             settle(c, px, "fechada fora do robô (resultado aproximado pela cotação)", now)
+            // a position that vanished without the robot closing it is never settled in silence with the automation still armed
+            if (exec.autoEnabled) { exec.disableAuto(); exec.protection.enterSafeState(now, "a posição sumiu da plataforma sem o robô fechar: confira a plataforma") }
         } else if (c != null && bp != null && bp.dir != c.dir) {
             exec.protection.enterSafeState(now, "posição na plataforma diferente da registrada"); exec.disableAuto()
         }

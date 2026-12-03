@@ -51,6 +51,7 @@ class RobotSetupActivity : Activity() {
             addView(text("Configurar o robô", 22f, Theme.TEXT, Theme.BOLD))
             addView(text("O robô começa sempre em paper trading: analisa com dados reais e simula as ordens dentro do aparelho. Nada é enviado à corretora até você mudar isso aqui, de propósito.", 13f, Theme.MUTED, Theme.REGULAR).apply { maxLines = 5 }, lp(top = 4))
             addView(permissionsCard(), lp(top = 14))
+            addView(checkedCard(), lp(top = 12))
             addView(instrumentCard(), lp(top = 12))
             addView(modeCard(), lp(top = 12))
             addView(limitsCard(), lp(top = 12))
@@ -63,6 +64,11 @@ class RobotSetupActivity : Activity() {
     private fun para(t: String) = text(t, 12.5f, Theme.MUTED, Theme.REGULAR).apply { maxLines = 12 }
     private fun say(m: String) = Toast.makeText(this, m, Toast.LENGTH_LONG).show()
     private fun applyNow() { RobotHub.controller?.reload() }
+    /** The configuration cannot change under an open position: says why, redraws the untouched choices and returns true. */
+    private fun locked(): Boolean {
+        val why = RobotHub.controller?.configLock() ?: return false
+        say(why.replaceFirstChar { it.uppercase() } + "."); window.decorView.post { build(); refreshStatus() }; return true
+    }
 
     // ---- permissions ----
     private fun permissionsCard() = card().apply {
@@ -97,18 +103,31 @@ class RobotSetupActivity : Activity() {
             "Destino atual: ${s.venue.label}" + (r.advice(Venue.REAL)?.let { "\nAviso: $it." } ?: "")
     }
 
+    // ---- after a problem: the user checks the platform and says so ----
+    private fun checkedCard() = card(stroke = Theme.EXIT).apply {
+        addView(text("Depois de um problema", 16f, Theme.TEXT, Theme.MEDIUM))
+        addView(para("Quando o painel mostra “estado seguro” (ordem sem confirmação, fechamento que falhou, posição que sumiu, erro interno) ou a pausa por perdas consecutivas, o robô não abre novas entradas até você conferir a plataforma e tocar aqui. Perda de conexão é o único caso que se libera sozinho quando a conexão volta."), lp(top = 4))
+        addView(button("CONFERI", Theme.EXIT, Theme.TEXT, false) {
+            val c = RobotHub.controller
+            if (c == null) say("O painel não está ligado: não há nada para liberar.")
+            else AlertDialog.Builder(this@RobotSetupActivity).setTitle("Conferiu a plataforma?")
+                .setMessage("Antes de confirmar, abra o MetaTrader e olhe a aba Negociação:\n\n• Há posição aberta que o painel não mostra? Feche-a à mão antes: o robô não adota posição que ele não registrou e não vai cuidar do stop dela.\n• O painel mostra posição que não existe mais? Toque em FECHAR no painel ou deixe a aba Negociação aberta por alguns segundos.\n• Veja o resultado real do dia: uma operação com resultado aproximado ou desconhecido pode não estar na perda diária do robô.\n\nConfirmar libera o estado seguro, a ordem sem confirmação e a pausa por perdas consecutivas. Os demais limites continuam valendo e o AUTO fica desligado até você tocar nele.")
+                .setPositiveButton("CONFERI") { _, _ -> c.conferi { say(it) } }.setNegativeButton("Cancelar", null).show()
+        }, lp(top = 10, h = 44))
+    }
+
     // ---- instrument / mode ----
     private fun instrumentCard() = card().apply {
         addView(text("Ativo (sempre M1)", 16f, Theme.TEXT, Theme.MEDIUM))
-        addView(segmented(Instrument.all.map { it.symbol }, Instrument.all.indexOf(s.instrument)) { s.instrument = Instrument.all[it]; applyNow() }, lp(top = 10))
+        addView(segmented(Instrument.all.map { it.symbol }, Instrument.all.indexOf(s.instrument)) { if (!locked()) { s.instrument = Instrument.all[it]; applyNow() } }, lp(top = 10))
         addView(para("BTCUSDT: dados reais da Binance (velas, negócios, livro, open interest, liquidações).\nXAUUSD: não existe fonte pública gratuita equivalente; o preço e o spread vêm da tela da sua corretora (permissão 3, mais a 4 se preciso, com o gráfico XAUUSD M1 aberto). Sem volume, livro nem derivativos, 4 especialistas ficam indisponíveis para o ouro, e o robô precisa de cerca de 80 minutos de velas contínuas antes da primeira decisão. O ouro nunca passou por backtest neste aplicativo."), lp(top = 8))
     }
 
     private fun modeCard() = card().apply {
         addView(text("Modo de execução", 16f, Theme.TEXT, Theme.MEDIUM))
         val modes = Mode.entries.toList()
-        addView(segmented(modes.map { it.label }, modes.indexOf(s.mode)) { s.mode = modes[it]; applyNow(); if (modes[it] == Mode.AUTONOMO) warnAuto() }, lp(top = 10))
-        addView(para("Observador: só analisa e avisa. Nenhuma ordem.\nCopiloto: prepara a entrada e espera você tocar em APROVAR; a aprovação vale 20 segundos.\nAutônomo: abre e fecha sozinho, mas só depois de você tocar em AUTO no painel e com todos os limites abaixo preenchidos. Em paper trading funciona por completo. No MetaTrader ele abre pelo botão BUY/SELL de um clique e fecha pela aba Negociação (toque longo na posição › Fechar posição › Fechar com lucro/prejuízo), identificando cada item pelo texto antes de tocar; se algo não for reconhecido ele para e pede que você feche. Na conta real o Autônomo só liga depois de ${ScreenBroker.NEED_CLOSES} fechamentos automáticos confirmados em conta demo neste aparelho (feitos: ${s.autoCloses}). O lote nunca é alterado pelo robô."), lp(top = 8))
+        addView(segmented(modes.map { it.label }, modes.indexOf(s.mode)) { if (!locked()) { s.mode = modes[it]; applyNow(); if (modes[it] == Mode.AUTONOMO) warnAuto() } }, lp(top = 10))
+        addView(para("Observador: só analisa e avisa. Nenhuma ordem.\nCopiloto: prepara a entrada e espera você tocar em APROVAR; a aprovação vale 20 segundos. Depois de aberta, a posição é vigiada: quando o preço toca o stop ou o alvo técnico o robô tenta fechar sozinho, mesmo no Copiloto ou pausado.\nAutônomo: abre e fecha sozinho, mas só depois de você tocar em AUTO no painel e com todos os limites abaixo preenchidos. Em paper trading funciona por completo. No MetaTrader ele abre pelo botão BUY/SELL de um clique e fecha pela aba Negociação (toque longo na posição › Fechar posição › Fechar com lucro/prejuízo), identificando cada item pelo texto antes de tocar; se algo não for reconhecido ele para e pede que você feche. Na conta real o Autônomo só liga depois de ${ScreenBroker.NEED_CLOSES} fechamentos automáticos confirmados em conta demo neste aparelho (feitos: ${s.autoCloses}). O lote nunca é alterado pelo robô."), lp(top = 8))
     }
 
     private fun warnAuto() {
@@ -144,13 +163,14 @@ class RobotSetupActivity : Activity() {
         addView(button("Salvar limites", Theme.BUY, Color.parseColor("#052E16"), true) { saveLimits() }, lp(top = 14, h = 48))
         addView(text("Parada de emergência", 14f, Theme.TEXT, Theme.MEDIUM), lp(top = 16))
         addView(segmented(listOf("Fechar posições", "Manter posições"), if (s.closeOnEmergency) 0 else 1) { s.closeOnEmergency = it == 0 }, lp(top = 8))
-        addView(para("A emergência sempre bloqueia novas entradas, desliga a execução automática e guarda o registro. Fechar posições só é automático em paper trading; no MetaTrader você fecha à mão."), lp(top = 6))
+        addView(para("A emergência sempre bloqueia novas entradas, desliga a execução automática e guarda o registro. Com “Fechar posições”, a emergência fecha na hora em paper trading; no MetaTrader ela tenta fechar pela aba Negociação (na conta real, só depois dos ${ScreenBroker.NEED_CLOSES} fechamentos comprovados em demo) e, se não conseguir, avisa para você fechar à mão. Confira sempre a plataforma depois de uma emergência."), lp(top = 6))
     }
 
     private fun saveLimits() {
         fun d(k: String) = fields[k]!!.text.toString().replace(',', '.').toDoubleOrNull()
         fun i(k: String) = fields[k]!!.text.toString().toIntOrNull()
         val from = i("from"); val to = i("to")
+        if (locked()) return
         val missing = fields.filter { it.value.text.isNullOrBlank() }.keys
         if (missing.isNotEmpty()) { say("Falta preencher: " + missing.joinToString { labels[it] ?: it }); fields[missing.first()]?.requestFocus(); return }
         if (from == null || to == null || from !in 0..23 || to !in 0..23 || from > to) { say("Horas entre 0 e 23, e a hora inicial não pode ser maior que a final (para o dia inteiro: 0 até 23)."); return }
@@ -167,18 +187,19 @@ class RobotSetupActivity : Activity() {
         addView(text("Para onde vão as ordens", 16f, Theme.TEXT, Theme.MEDIUM))
         venueStatus = text("", 12.5f, Theme.TEXT, Theme.REGULAR).apply { maxLines = 6; setLineSpacing(dpi(3).toFloat(), 1f) }
         addView(venueStatus, lp(top = 8))
-        addView(button("Paper trading (padrão)", Theme.BUY, Theme.BUY, false) { s.venue = Venue.PAPER; applyNow(); say("Paper trading: nenhuma ordem sai do aparelho.") }, lp(top = 10, h = 44))
+        addView(button("Paper trading (padrão)", Theme.BUY, Theme.BUY, false) { if (!locked()) { s.venue = Venue.PAPER; applyNow(); say("Paper trading: nenhuma ordem sai do aparelho.") } }, lp(top = 10, h = 44))
         addView(button("Conta demo no MetaTrader", Theme.STROKE, Theme.TEXT, false) { confirmVenue(Venue.DEMO, "DEMO") }, lp(top = 8, h = 44))
         addView(button("Conta real no MetaTrader", Theme.SELL, Theme.SELL, false) { confirmVenue(Venue.REAL, "CONTA REAL") }, lp(top = 8, h = 44))
-        addView(para("Recomendado: ${Readiness.MIN_PAPER} operações em paper trading e ${Readiness.MIN_DEMO} em conta demo antes da conta real. Não é mais obrigatório: a conta real só exige que você digite a confirmação. O aplicativo não consegue verificar pela tela se a conta aberta no MetaTrader é demo ou real: é você quem declara. Nestes dois destinos o robô toca no botão BUY/SELL do painel de um clique com o lote que estiver na tela (ele não altera o lote), nunca repete o toque se a plataforma não confirmar, e NÃO coloca stop no MetaTrader. No Copiloto é você quem fecha a posição; no Autônomo ele fecha pela aba Negociação. Exige a permissão de acessibilidade ligada."), lp(top = 8))
+        addView(para("Recomendado: ${Readiness.MIN_PAPER} operações em paper trading e ${Readiness.MIN_DEMO} em conta demo antes da conta real. Não é mais obrigatório: a conta real só exige que você digite a confirmação. O aplicativo não consegue verificar pela tela se a conta aberta no MetaTrader é demo ou real: é você quem declara. Nestes dois destinos o robô toca no botão BUY/SELL do painel de um clique com o lote que estiver na tela (ele não altera o lote), nunca repete o toque se a plataforma não confirmar, e NÃO coloca stop no MetaTrader. Quando o preço toca o stop ou o alvo técnico, o robô tenta fechar a posição pela aba Negociação em qualquer modo (Copiloto, Autônomo com AUTO desligado e também pausado), desde que a posição esteja registrada no painel; na conta real isso só acontece depois de ${ScreenBroker.NEED_CLOSES} fechamentos automáticos comprovados em demo, e até lá é você quem fecha. Só a saída pedida pelos especialistas (SAIA DA OPERAÇÃO) depende do AUTO ligado: sem ele o painel avisa e você fecha. Exige a permissão de acessibilidade ligada."), lp(top = 8))
     }
 
     private fun confirmVenue(v: Venue, word: String) {
+        if (locked()) return
         if (RobotHub.accessibility == null) { say("Ligue primeiro a permissão de acessibilidade (item 3): sem ela o robô não consegue tocar nos botões do MetaTrader."); return }
         val advice = s.readiness.advice(v)?.let { "\n\nAVISO: $it. Você está pulando a etapa de teste." } ?: ""
         val input = EditText(this).apply { hint = word; setSingleLine() }
         AlertDialog.Builder(this).setTitle("Enviar ordens para ${v.label.lowercase()}?")
-            .setMessage("As ordens passarão a ser toques reais no MetaTrader. Esta integração nunca foi testada pelo desenvolvedor em um aparelho real: acompanhe as primeiras ordens olhando a plataforma. O robô não coloca stop no MetaTrader; no Copiloto é você quem fecha, no Autônomo ele tenta fechar pela aba Negociação e avisa quando não conseguir.$advice\n\nPara confirmar, digite $word.")
+            .setMessage("As ordens passarão a ser toques reais no MetaTrader. Esta integração nunca foi testada pelo desenvolvedor em um aparelho real: acompanhe as primeiras ordens olhando a plataforma. O robô não coloca stop no MetaTrader; no stop ou no alvo técnico ele tenta fechar pela aba Negociação em qualquer modo (na conta real, só depois dos fechamentos comprovados em demo) e avisa quando não conseguir; fora disso, no Copiloto é você quem fecha.$advice\n\nPara confirmar, digite $word.")
             .setView(input).setNegativeButton("Cancelar", null)
             .setPositiveButton("Confirmar") { _, _ ->
                 if (input.text.toString().trim().uppercase() != word) { say("Texto diferente: nada foi alterado."); return@setPositiveButton }

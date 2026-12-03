@@ -54,4 +54,16 @@ class ProtectionTest {
         p.enterSafeState(t, "conexão perdida"); assertTrue(ok(p).any { "conexão perdida" in it }); p.leaveSafeState(t); assertEquals(emptyList(), ok(p))
         assertTrue(p.log().any { "EMERGÊNCIA" in it }, "the log survives the emergency")
     }
+    @Test fun unknownResultNeverReachesTheDailyLossOrTheStreak() {
+        val p = CapitalProtection(RF.limits); p.onClose(t, -100.0); p.onClose(t, Double.NaN); p.onCloseUnknown(t)
+        assertEquals(-100.0, p.state.dayPnl); assertEquals(1, p.state.consecutiveLosses); assertTrue(p.state.lastWasLoss)
+        p.onClose(t, -60.0); assertTrue(ok(p, t + 120_000).any { "perda diária" in it }, "the daily loss limit must still work after an unknown result")
+    }
+    @Test fun theFirstSafeReasonIsKeptAndOnlyConnectionLossGivesWay() {
+        val p = CapitalProtection(RF.limits)
+        p.enterSafeState(t, "fechamento automático falhou"); p.enterSafeState(t, CapitalProtection.CONNECTION_LOST); p.enterSafeState(t, "outra")
+        assertEquals("fechamento automático falhou", p.state.safeReason)
+        val q = CapitalProtection(RF.limits); q.enterSafeState(t, CapitalProtection.CONNECTION_LOST); q.enterSafeState(t, "fechamento sem confirmação")
+        assertEquals("fechamento sem confirmação", q.state.safeReason, "a real problem replaces the self-clearing reason")
+    }
 }

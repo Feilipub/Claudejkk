@@ -16,6 +16,10 @@ interface RobotController {
     fun closePosition(done: (String) -> Unit)
     fun emergency(done: (List<String>) -> Unit); fun clearEmergency()
     fun reconcile(); fun reload()
+    /** CONFERI: the user checked the platform. Clears the safe state, the unconfirmed order and the loss-streak pause; AUTO stays off. */
+    fun conferi(done: (String) -> Unit)
+    /** Non-null = the configuration cannot change now (position open or order unconfirmed); the text says why. Safe to call from any thread. */
+    fun configLock(): String?
 }
 
 /** In-process meeting point of the overlay service, the capture service, the accessibility service and the screens. */
@@ -26,6 +30,8 @@ object RobotHub {
     /** Last reading of the trading platform's screen and when it was taken. */
     @Volatile var screen: ScreenState? = null
     @Volatile var screenAt: Long = 0
+    /** When the data behind [screen] was captured: equal to [screenAt] for the accessibility tree, older when it came from OCR. */
+    @Volatile var screenDataAt: Long = 0
     @Volatile var accessibility: RobotAccessibilityService? = null
     @Volatile var captureActive = false
     /** Text recognised in the last captured frame (never the image itself). */
@@ -33,6 +39,8 @@ object RobotHub {
     @Volatile var ocrAt: Long = 0
     /** Where our own floating panel is, so it is blacked out before OCR and never read as part of the platform. */
     @Volatile var panelBox: Box? = null
+    /** Any other window of this app drawn over the platform (rooms, oracle...): the robot refuses to tap under them too. */
+    @Volatile var overlayBoxes: List<Box> = emptyList()
     @Volatile var lastMessage: String = ""
-    fun clear() { output = null; controller = null; screen = null; screenAt = 0; panelBox = null }
+    fun clear() { output = null; controller = null; screen = null; screenAt = 0; screenDataAt = 0; panelBox = null; overlayBoxes = emptyList() }
 }

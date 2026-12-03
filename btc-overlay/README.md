@@ -1,6 +1,37 @@
-# FRC Trader · BTC Signal 6.3 — central de scalping M1 com painéis flutuantes, 50 especialistas, 3 salas de operação e Oráculo de uma só voz
+# FRC Trader · BTC Signal 6.4 — central de scalping M1 com painéis flutuantes, 50 especialistas, 3 salas de operação e Oráculo de uma só voz
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
+
+## 6.4.0 — Ciclo 4: alertas com uma só forma, faixa das salas que cabe e segurança do robô
+
+Três auditores (agentes de revisão que leram o código; nada foi rodado em aparelho) revisaram a 6.3.
+
+**Alertas**
+- Uma tabela única para painel, Oráculo e salas: COMPRA = 2 pulsos curtos, VENDA = 3 curtos, SAÍDA = 3 longos, aviso = 1 longo + 1 curto, dados/conexão = 1 longo, dados parados com operação aberta = 2 longos. A entrada das salas vibrava pela duração, não pelo lado.
+- Uma entrada cortada por uma saída, ou que chega durante outra entrada do lado oposto, é tocada em seguida; depois de 2,5 s é descartada.
+- "Entrada bloqueada" do Oráculo: no máximo uma vibração por minuto. Esconder a faixa das salas silencia os avisos dela.
+- Rótulos: "SAIA DA OPERAÇÃO (saída do painel)" e "Oráculo: entradas, saídas e voz".
+
+**Tela**
+- Faixa das salas: lado e tempo numa linha, ALVO e STOP na outra (o STOP podia ser cortado); largura limitada; volta para dentro da tela ao girar; estatística em até duas linhas.
+- Oráculo: a frase encurta em vez de sumir. Painel: o último aviso não é mais o primeiro texto a ser cortado.
+
+**Robô (Autônomo) — só correções que o deixam mais cauteloso**
+- Preço de saída desconhecido não entra mais na conta do dia (antes podia desligar o limite de perda diária).
+- A posição só é dada como fechada depois de 3 leituras seguidas da aba de negociação sem ela; ao sumir, o AUTO desliga.
+- Fechamento automático: só conta como falha a tentativa que tocou a tela; o botão FECHAR libera nova tentativa.
+- Estado seguro não é mais apagado por uma reconexão; botão "CONFERI" para liberar depois de conferir a plataforma.
+- Erro interno desliga o AUTO. O robô se recusa a tocar com leitura de tela velha (mais de 1,5 s), com mensagem de ordem já na tela ou com uma janela do próprio app por cima do botão.
+- Confirmação só por mensagem é rotulada "posição não lida" e não conta para liberar a conta real.
+- Configuração travada com posição aberta. Posição do robô em apuros (fechamento falhou, estado seguro) vibra como SAÍDA a cada 20 s.
+- Textos corrigidos: no Copiloto o robô também fecha no stop/alvo pela tela.
+
+**Medido**
+- O plano da equipe mostrado na tela Criptomoedas (alvo 2 ATR, stop 1 ATR, virada ou 5 min; BTC M1, teste): 59.384 sinais, 33,9% no lucro, −US$ 4,43 por operação a 1 BTC; antes do custo +US$ 1,97. Continua perdendo depois do spread (`docs/rooms-lab.md` §4).
+
+**Não feito:** a posição do robô ainda não sobrevive a reinício do aplicativo; o limite de repetição de entradas (60 s) foi mantido como estava, porque é comportamento testado.
+
+**Não verificado:** nada foi executado em aparelho. O modo robô nunca foi testado no MetaTrader real.
 
 ## 6.3.0 — Ciclo 3: correções da 6.2 e números conferidos
 

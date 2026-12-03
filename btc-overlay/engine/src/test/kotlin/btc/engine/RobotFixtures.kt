@@ -22,9 +22,11 @@ object RF {
         var snap: BrokerSnapshot? = null; var opens = 0; var closes = 0; var result = OrderResult(OrderState.EXECUTADA, 100.0)
         /** What the platform shows after an order is sent (null = nothing changes: no confirmation). */
         var afterOpen: BrokerPosition? = null; var cancelOk = true
+        /** What close() answers, and whether the screen is read with certainty afterwards. */
+        var closeResult = OrderResult(OrderState.EXECUTADA, 100.0); var confidentAfterClose = true
         override fun snapshot(inst: Instrument) = snap
         override fun open(req: OrderRequest): OrderResult { opens++; if (result.state != OrderState.RECUSADA) afterOpen?.let { p -> snap = snap?.copy(position = p) }; return result }
-        override fun close(inst: Instrument): OrderResult { closes++; snap = snap?.copy(position = null); return OrderResult(OrderState.EXECUTADA, 100.0) }
+        override fun close(inst: Instrument): OrderResult { closes++; snap = snap?.copy(position = null, confident = confidentAfterClose); return closeResult }
         override fun cancelPending() = cancelOk
     }
     fun snapshot(inst: Instrument = Instrument.BTCUSDT, bid: Double = 60_000.0, ask: Double = 60_002.0, tf: String? = "M1", symbol: String? = inst.symbol + "m",

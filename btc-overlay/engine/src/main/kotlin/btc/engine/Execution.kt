@@ -30,6 +30,8 @@ interface Broker {
     val canClose: Boolean get() = true
     /** Shown when automatic execution is refused because of [canClose]. */
     val cannotCloseWhy: String get() = "esta integração não consegue fechar posições sozinha: use o modo Copiloto"
+    /** true = the current/last position was only inferred from a platform message and never read back on the screen. */
+    val positionUnverified: Boolean get() = false
     /** Current, freshly read state; null = could not be read at all. */
     fun snapshot(inst: Instrument): BrokerSnapshot?
     fun open(req: OrderRequest): OrderResult
@@ -129,6 +131,8 @@ class ExecutionEngine(val broker: Broker, val protection: CapitalProtection, var
     var pending: OrderRequest? = null; private set
     private val sent = HashSet<String>()
     private var unconfirmed: OrderRequest? = null
+    /** An order was sent and the platform never confirmed it: the user has to check ([reconcile]). */
+    val hasUnconfirmed get() = unconfirmed != null
 
     fun enableAuto(now: Long): String? {
         if (mode != Mode.AUTONOMO) return "selecione o modo Autônomo"
@@ -195,7 +199,9 @@ class ExecutionEngine(val broker: Broker, val protection: CapitalProtection, var
         for (k in 0 until confirmReads) { seen = broker.snapshot(req.instrument)?.position; if (seen != null) break }
         if (seen != null && seen.dir == req.dir) {
             protection.onOpen(now, seen.lots)
-            return ExecOutcome(ExecStatus.EXECUTADA, v, "posição confirmada pela plataforma", seen.entryPrice, req)
+            return ExecOutcome(ExecStatus.EXECUTADA, v, if (broker.positionUnverified) "confirmada por mensagem, posição não lida" else "posição confirmada pela plataforma",
+                // a position listed without its entry price must not reach the robot as NaN (stop and target would never trigger)
+                if (!seen.entryPrice.isNaN()) seen.entryPrice else if (!r.price.isNaN()) r.price else req.refPrice, req)
         }
         unconfirmed = req; autoEnabled = false
         protection.enterSafeState(now, if (seen != null) "posição diferente da ordem enviada" else "ordem enviada sem confirmação da plataforma")
@@ -207,7 +213,8 @@ class ExecutionEngine(val broker: Broker, val protection: CapitalProtection, var
         val r = broker.close(inst)
         if (r.state == OrderState.RECUSADA) return ExecOutcome(ExecStatus.RECUSADA, message = r.message)
         val snap = broker.snapshot(inst)
-        if (snap == null || snap.position != null) { protection.enterSafeState(now, "fechamento sem confirmação"); return ExecOutcome(ExecStatus.SEM_CONFIRMACAO, message = "fechamento não confirmado: confira a plataforma") }
+        // the read-back only counts when the screen was read with certainty: a doubtful frame showing no position proves nothing
+        if (snap == null || !snap.confident || snap.position != null) { protection.enterSafeState(now, "fechamento sem confirmação"); return ExecOutcome(ExecStatus.SEM_CONFIRMACAO, message = "fechamento não confirmado: confira a plataforma") }
         return ExecOutcome(ExecStatus.EXECUTADA, message = "posição fechada", price = r.price)
     }
 

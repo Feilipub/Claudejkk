@@ -105,4 +105,54 @@ class RobotTest {
         for (k in listOf(3, 8, 10, 11)) assertEquals(Stance.INDISPONIVEL, by[k]!!.stance)
         assertNotEquals(Stance.INDISPONIVEL, by[12]!!.stance); assertNotEquals(Stance.INDISPONIVEL, by[1]!!.stance); assertEquals(4, o.decision!!.unavailable)
     }
+    /** A demo robot holding a long position opened through the scripted broker, with a wide stop and target. */
+    private class Held(limits: RiskLimits = RF.limits.copy(minSecondsBetweenTrades = 0)) {
+        val broker = RF.FakeBroker().apply { snap = RF.snapshot(); afterOpen = BrokerPosition("BTCUSDT", 1, 0.01, 60_002.0) }
+        val prot = CapitalProtection(limits); val exec = ExecutionEngine(broker, prot, Mode.AUTONOMO, Readiness(30, 0, false, true))
+        val robot = Robot(Instrument.BTCUSDT, EngineConfig(), Council(), exec); val t = RF.NOON
+        val quote = Quote("BTCUSDT", 59_900.0, 59_902.0, t)
+        init {
+            assertNull(exec.enableAuto(t))
+            // entry through the public Copiloto path of the engine: plan -> approve
+            val plan = Robot::class.java.getDeclaredField("plan").apply { isAccessible = true }
+            plan.set(robot, Plan(1, 60_002.0, 56_002.0, 66_002.0, 0.01, 40.0, 60.0, 0.02))
+            exec.mode = Mode.COPILOTO; assertEquals(ExecStatus.AGUARDANDO_APROVACAO, exec.onPlan(RF.request("h", lots = 0.01, dist = 4_000.0), t, 100).status)
+            assertEquals(ExecStatus.EXECUTADA, robot.approve(t + 1_000, 100).status); exec.mode = Mode.AUTONOMO; assertNotNull(robot.position)
+        }
+        fun update(q: Quote?, connected: Boolean = true, at: Long = t + 2_000) = robot.update(emptyList(), true, q, at, 100, connected)
+    }
+    @Test fun exitWithoutPriceUsesTheLastQuoteAndIsLabelledApproximate() {
+        val h = Held(); h.update(h.quote)                                        // the robot has seen a quote
+        h.broker.closeResult = OrderResult(OrderState.EXECUTADA, Double.NaN)
+        assertTrue("fechada" in h.robot.closeByUser(h.t + 3_000))
+        val f = h.robot.closed.single(); assertEquals(59_900.0, f.exit); assertFalse(f.pnl.isNaN()); assertTrue("aproximado" in f.reason)
+        assertEquals((59_900.0 - 60_002.0) * 0.01 * Instrument.BTCUSDT.contractSize, h.prot.state.dayPnl, 1e-9); assertEquals(1, h.prot.state.consecutiveLosses); assertNull(h.prot.state.safeReason)
+    }
+    @Test fun exitWithNoPriceAtAllBlocksEntriesAndNeverPoisonsTheDailyLoss() {
+        val h = Held(); h.prot.onClose(h.t, -40.0)                                // one loss already counted today
+        h.broker.closeResult = OrderResult(OrderState.EXECUTADA, Double.NaN)
+        h.robot.closeByUser(h.t + 3_000)                                          // no quote was ever seen
+        assertNull(h.robot.position); assertTrue(h.robot.closed.single().pnl.isNaN()); assertTrue("desconhecido" in h.robot.closed.single().reason)
+        assertEquals(-40.0, h.prot.state.dayPnl); assertEquals(1, h.prot.state.consecutiveLosses, "an unknown result must not reset the streak")
+        assertFalse(h.exec.autoEnabled); assertEquals(0, h.exec.readiness.demoTrades)
+        assertTrue(h.update(h.quote).blocks.any { "resultado da última operação desconhecido" in it })
+    }
+    @Test fun aDoubtfulReadBackDoesNotConfirmTheClose() {
+        val h = Held(); h.update(h.quote); h.broker.confidentAfterClose = false
+        assertTrue("falhou" in h.robot.closeByUser(h.t + 3_000)); assertNotNull(h.robot.position); assertTrue(h.robot.closeFailed)
+        assertFalse(h.exec.autoEnabled); assertTrue(h.robot.closed.isEmpty()); assertEquals(0.0, h.prot.state.dayPnl)
+    }
+    @Test fun reconnectionOnlyClearsTheSafeStateItSet() {
+        val h = Held(); h.prot.enterSafeState(h.t, "fechamento automático falhou")
+        h.update(h.quote, connected = false); assertEquals("fechamento automático falhou", h.prot.state.safeReason)
+        assertTrue(h.update(h.quote, connected = true).blocks.any { "fechamento automático falhou" in it }, "a reconnection must not clear a more serious reason")
+        h.exec.reconcile(h.t); assertNull(h.prot.state.safeReason)
+        h.update(h.quote, connected = false); assertEquals(CapitalProtection.CONNECTION_LOST, h.prot.state.safeReason)
+        h.update(h.quote, connected = true); assertNull(h.prot.state.safeReason)
+    }
+    @Test fun aPositionThatVanishesDisarmsTheAutomation() {
+        val h = Held(); h.update(h.quote); h.broker.snap = RF.snapshot()            // the platform no longer lists it
+        val o = h.update(h.quote)
+        assertNull(o.position); assertFalse(h.exec.autoEnabled); assertTrue(o.blocks.any { "sumiu da plataforma" in it }); assertTrue("fora do robô" in h.robot.closed.single().reason)
+    }
 }
