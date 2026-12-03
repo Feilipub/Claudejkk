@@ -7,105 +7,161 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.view.Gravity
-import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
-import btc.engine.Signal
+import btc.engine.ConnStatus
+import btc.engine.Display
+import btc.engine.Output
 import btc.overlay.ui.Theme.dp
 import btc.overlay.ui.Theme.dpi
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.util.Locale
 
-/** What the floating panel displays; built by the service on every update. */
-data class PanelState(
-    val signal: Signal,
-    val votes: IntArray,
-    val threshold: Double,
-    val price: Double?,
-    val secondsToClose: Int,
-    val forming: Signal?,
-    val status: String?,
-)
+/** What the floating panel displays. [out] is null until the first computation. */
+data class PanelState(val out: Output?, val conn: ConnStatus?, val secondsToClose: Int, val stale: Boolean)
 
-/** The floating glass card: badge + signal word, price, per-indicator gauge, countdown. */
+/** The floating glass card: state badge, price, quality chips, vote gauge, consensus, risk, countdown. */
 class OverlayPanel(ctx: Context, private val symbol: String) : LinearLayout(ctx) {
     private val card = GradientDrawable().apply { cornerRadius = ctx.dp(22f); setColor(Theme.SURFACE) }
     private val badge = SignalBadge(ctx)
-    private val title = text(22f, Theme.TEXT, Theme.BOLD).apply { letterSpacing = 0.04f }
+    private val title = text(20f, Theme.TEXT, Theme.BOLD).apply { letterSpacing = 0.03f }
     private val subtitle = text(12f, Theme.MUTED, Theme.REGULAR).apply { fontFeatureSettings = Theme.TNUM }
     private val ring = CountdownRing(ctx)
+    private val gradeChip = chip(); private val regimeChip = chip(); private val connChip = chip()
     private val gauge = VoteGauge(ctx)
-    private val buyCount = text(12f, Theme.BUY, Theme.MEDIUM).apply { fontFeatureSettings = Theme.TNUM }
-    private val sellCount = text(12f, Theme.SELL, Theme.MEDIUM).apply { fontFeatureSettings = Theme.TNUM }
-    private val pct = text(12f, Theme.MUTED, Theme.REGULAR).apply { fontFeatureSettings = Theme.TNUM; gravity = Gravity.END }
-    private val hint = text(11f, Theme.MUTED, Theme.MEDIUM)
+    private val raw = text(11.5f, Theme.TEXT, Theme.MEDIUM).apply { fontFeatureSettings = Theme.TNUM }
+    private val weighted = text(11.5f, Theme.MUTED, Theme.REGULAR).apply { fontFeatureSettings = Theme.TNUM; gravity = Gravity.END }
+    private val riskLabel = text(11.5f, Theme.MUTED, Theme.MEDIUM).apply { fontFeatureSettings = Theme.TNUM }
+    private val riskBar = RiskBar(ctx)
+    private val posLine = text(11f, Theme.MUTED, Theme.REGULAR).apply { fontFeatureSettings = Theme.TNUM; maxLines = 2 }
+    private val hint = text(11f, Theme.MUTED, Theme.MEDIUM).apply { maxLines = 2 }
     private val details = LinearLayout(ctx).apply { orientation = VERTICAL }
-    private var shown = Signal.NEUTRO
+    private var shown: Display? = null
     private var tint = Theme.IDLE
     private val priceFmt = DecimalFormat("#,##0.00", DecimalFormatSymbols(Locale("pt", "BR")))
 
     var compact = false
-        set(v) { field = v; details.visibility = if (v) GONE else VISIBLE; ring.visibility = if (v) GONE else VISIBLE; subtitle.visibility = if (v) GONE else VISIBLE }
+        set(v) { field = v; listOf(details, ring, subtitle).forEach { it.visibility = if (v) GONE else VISIBLE } }
 
     init {
         orientation = VERTICAL; background = card; elevation = ctx.dp(12f)
         setPadding(ctx.dpi(14), ctx.dpi(12), ctx.dpi(14), ctx.dpi(12))
-
-        val words = LinearLayout(ctx).apply {
-            orientation = VERTICAL; gravity = Gravity.CENTER_VERTICAL
-            addView(title); addView(subtitle)
-        }
+        val words = LinearLayout(ctx).apply { orientation = VERTICAL; gravity = Gravity.CENTER_VERTICAL; addView(title); addView(subtitle) }
         val header = LinearLayout(ctx).apply {
             orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            addView(badge, LayoutParams(ctx.dpi(48), ctx.dpi(48)))
+            addView(badge, LayoutParams(ctx.dpi(46), ctx.dpi(46)))
             addView(words, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = ctx.dpi(10) })
             addView(ring, LayoutParams(ctx.dpi(34), ctx.dpi(34)).apply { marginStart = ctx.dpi(8) })
         }
-        val counts = LinearLayout(ctx).apply {
-            orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            addView(buyCount); addView(sellCount, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = ctx.dpi(10) })
-            addView(pct, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        val chips = LinearLayout(ctx).apply {
+            orientation = HORIZONTAL
+            addView(gradeChip); addView(regimeChip, lp(start = 6)); addView(connChip, lp(start = 6))
         }
+        val consensus = LinearLayout(ctx).apply {
+            orientation = HORIZONTAL; addView(raw); addView(weighted, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        }
+        val risk = LinearLayout(ctx).apply {
+            orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            addView(riskLabel, LayoutParams(ctx.dpi(104), LayoutParams.WRAP_CONTENT))
+            addView(riskBar, LayoutParams(0, ctx.dpi(5), 1f))
+        }
+        details.addView(chips, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dpi(10) })
         details.addView(FrameLayout(ctx).apply { addView(gauge, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, ctx.dpi(8))) },
-            LayoutParams(LayoutParams.MATCH_PARENT, ctx.dpi(12)).apply { topMargin = ctx.dpi(12) })
-        details.addView(counts, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dpi(6) })
+            LayoutParams(LayoutParams.MATCH_PARENT, ctx.dpi(12)).apply { topMargin = ctx.dpi(10) })
+        details.addView(consensus, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dpi(6) })
+        details.addView(risk, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dpi(6) })
+        details.addView(posLine, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dpi(5) })
         details.addView(hint, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dpi(4) })
-
         addView(header); addView(details)
-        apply(PanelState(Signal.NEUTRO, IntArray(0), 0.8, null, 60, null, "Conectando…"))
+        apply(PanelState(null, null, 60, true))
     }
+
+    private fun lp(start: Int) = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginStart = context.dpi(start) }
 
     private fun text(size: Float, color: Int, face: android.graphics.Typeface) = TextView(context).apply {
         textSize = size; setTextColor(color); typeface = face; maxLines = 1; ellipsize = TextUtils.TruncateAt.END; includeFontPadding = false
     }
 
-    private fun colorOf(s: Signal) = when (s) { Signal.COMPRA -> Theme.BUY; Signal.VENDA -> Theme.SELL; Signal.NEUTRO -> Theme.IDLE }
+    private fun chip() = text(10.5f, Theme.TEXT, Theme.MEDIUM).apply {
+        setPadding(context.dpi(7), context.dpi(3), context.dpi(7), context.dpi(3))
+        background = GradientDrawable().apply { cornerRadius = context.dp(8f); setColor(Theme.CARD); setStroke(context.dpi(1), Theme.STROKE) }
+    }
+
+    private fun setChip(v: TextView, label: String, color: Int) {
+        v.text = label; v.setTextColor(color)
+        (v.background as GradientDrawable).setStroke(context.dpi(1), Color.argb(110, Color.red(color), Color.green(color), Color.blue(color)))
+    }
 
     fun apply(st: PanelState) {
-        if (st.signal != shown) { animateTint(colorOf(st.signal)); shown = st.signal }
-        badge.signal = st.signal
-        title.text = when (st.signal) { Signal.COMPRA -> "COMPRA"; Signal.VENDA -> "VENDA"; Signal.NEUTRO -> "AGUARDE" }
-        subtitle.text = st.price?.let { "US$ ${priceFmt.format(it)}" } ?: symbol
+        val o = st.out
+        val display = if (o == null || st.stale) Display.AGUARDANDO else o.display
+        if (display != shown) { animateTint(Theme.colorOf(display)); shown = display }
+        badge.signal = display
+        title.text = when (display) {
+            Display.COMPRA -> "COMPRA"; Display.VENDA -> "VENDA"; Display.SAIA -> "SAIA DA OPERAÇÃO"
+            Display.REVERSAO -> "POSSÍVEL REVERSÃO"; Display.AGUARDANDO -> "AGUARDANDO"
+        }
+        val direction = display == Display.COMPRA || display == Display.VENDA
+        title.textSize = if (direction) 22f else 15f
+        title.maxLines = if (direction) 1 else 2
+        subtitle.text = o?.let { "US$ ${priceFmt.format(it.price)}" } ?: symbol
 
-        ring.progress = st.secondsToClose / 60f
-        ring.label = "${st.secondsToClose}"
+        ring.progress = st.secondsToClose / 60f; ring.label = "${st.secondsToClose}"
         ring.color = if (st.secondsToClose <= 5) Theme.ACCENT else Theme.MUTED
 
-        val buy = st.votes.count { it > 0 }; val sell = st.votes.count { it < 0 }; val n = st.votes.size
-        gauge.set(st.votes, st.threshold)
-        buyCount.text = "▲ $buy"; sellCount.text = "▼ $sell"
-        val lead = if (n == 0) 0 else maxOf(buy, sell) * 100 / n
-        pct.text = if (n == 0) "" else "$lead% · alvo ${(st.threshold * 100).toInt()}%"
-
-        hint.text = when {
-            st.status != null -> st.status
-            st.forming != null && st.forming != st.signal && st.forming != Signal.NEUTRO -> "Virando para ${st.forming.name} no fechamento"
-            else -> "Mantendo ${st.signal.name.lowercase()} · $n indicadores M1"
+        // connection
+        val c = st.conn
+        val (connText, connColor) = when {
+            c == null -> "● conectando" to Theme.MUTED
+            st.stale && c.state == ConnStatus.State.AO_VIVO -> "● atrasado" to Theme.EXIT
+            c.state == ConnStatus.State.AO_VIVO -> "● ${c.latencyMs ?: "–"} ms" to Theme.BUY
+            c.state == ConnStatus.State.ATRASADO -> "● atrasado" to Theme.EXIT
+            c.state == ConnStatus.State.RECONECTANDO -> "● reconectando" to Theme.REVERSAL
+            else -> "● conectando" to Theme.MUTED
         }
-        hint.setTextColor(if (st.forming != null && st.forming != st.signal && st.status == null) colorOf(st.forming) else Theme.MUTED)
+        setChip(connChip, connText, connColor)
+        if (o == null) {
+            setChip(gradeChip, "Nota –", Theme.MUTED); setChip(regimeChip, "Regime –", Theme.MUTED)
+            raw.text = ""; weighted.text = ""; riskLabel.text = ""; riskBar.value = 0; posLine.text = ""
+            hint.text = c?.note?.ifEmpty { null } ?: "Carregando histórico da Binance…"; return
+        }
+        setChip(gradeChip, "Nota ${o.grade.label}", when (o.grade) { btc.engine.Grade.A_PLUS, btc.engine.Grade.A -> Theme.BUY; btc.engine.Grade.B -> Theme.REVERSAL; else -> Theme.MUTED })
+        setChip(regimeChip, o.regime.label, Theme.TEXT)
+
+        val votes = IntArray(o.tally.total) { i -> if (i < o.tally.buy) 1 else if (i < o.tally.buy + o.tally.sell) -1 else 0 }
+        gauge.set(votes, o.effectiveThreshold)
+        val lead = if (o.tally.buy >= o.tally.sell) o.tally.buyPct else o.tally.sellPct
+        val wLead = maxOf(o.weightedBuy, o.weightedSell)
+        raw.text = "▲${o.tally.buy} ▼${o.tally.sell} · bruto ${(lead * 100).toInt()}%"
+        weighted.text = "pond. ${(wLead * 100).toInt()}% / ${(o.effectiveThreshold * 100).toInt()}%"
+
+        val p = o.position
+        if (p != null) {
+            riskBar.value = o.risk
+            riskLabel.text = "Risco ${o.risk} · ${shortLevel(o.risk)}"
+            riskLabel.setTextColor(Theme.riskColor(o.risk))
+            val pnl = p.pnl(o.price, 0.0)
+            posLine.text = String.format(Locale("pt", "BR"), "%s %s · %+.2f%% · %+,.0f US$/BTC simulado",
+                if (p.dir > 0) "Compra" else "Venda", priceFmt.format(p.entryPrice), p.pct(o.price), pnl)
+        } else {
+            riskBar.value = 0; riskLabel.text = "Sem posição"; riskLabel.setTextColor(Theme.MUTED)
+            posLine.text = "Nota da próxima entrada: ${o.grade.label} (${o.entryScore}/100)"
+        }
+        val hit = o.calibratedHitRate?.let { " · acerto histórico ${o.grade.label}: ${(it * 100).toInt()}%" } ?: ""
+        hint.text = when {
+            st.stale -> "Dados atrasados: sinais pausados"
+            display == Display.SAIA -> "Motivo: " + o.riskReasons.take(3).joinToString(", ")
+            display == Display.REVERSAO -> "Sinais: " + o.reversalReasons.take(3).joinToString(", ")
+            p == null && o.entryNotes.isNotEmpty() -> "Aguardando: " + o.entryNotes.take(2).joinToString(", ")
+            else -> "Consenso ≠ probabilidade$hit"
+        }
+        hint.setTextColor(if (display == Display.SAIA) Theme.EXIT else if (display == Display.REVERSAO) Theme.REVERSAL else Theme.MUTED)
     }
+
+    /** Compact risk band names for the panel (full names: [ExitIntelligence.level]). */
+    private fun shortLevel(r: Int) = when { r >= 75 -> "sair"; r >= 60 -> "elevado"; r >= 40 -> "atenção"; else -> "normal" }
 
     private fun animateTint(to: Int) {
         ValueAnimator.ofObject(ArgbEvaluator(), tint, to).apply {
@@ -114,7 +170,6 @@ class OverlayPanel(ctx: Context, private val symbol: String) : LinearLayout(ctx)
                 tint = it.animatedValue as Int
                 badge.color = tint
                 card.setStroke(context.dpi(1), Color.argb(150, Color.red(tint), Color.green(tint), Color.blue(tint)))
-                title.setTextColor(Theme.TEXT)
             }
             start()
         }

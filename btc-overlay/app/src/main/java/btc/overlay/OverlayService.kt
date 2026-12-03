@@ -20,17 +20,19 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import btc.engine.BinanceFeed
 import btc.engine.Candle
-import btc.engine.Consensus
-import btc.engine.Signal
-import btc.engine.Tally
+import btc.engine.ConnStatus
+import btc.engine.Display
+import btc.engine.LiveEngine
+import btc.engine.Output
 import btc.overlay.ui.OverlayPanel
 import btc.overlay.ui.PanelState
 import btc.overlay.ui.Theme.dpi
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 
-/** Foreground service that keeps the floating COMPRA/VENDA panel above other apps. */
+/** Foreground service that keeps the floating panel above other apps. */
 class OverlayService : Service() {
 
     private lateinit var wm: WindowManager
@@ -38,35 +40,32 @@ class OverlayService : Service() {
     private lateinit var params: WindowManager.LayoutParams
 
     private val main = Handler(Looper.getMainLooper())
-    private val worker = HandlerThread("consensus").apply { start() }
+    private val worker = HandlerThread("engine").apply { start() }
     private val workerH = Handler(worker.looper)
     private val pending = AtomicReference<Pair<List<Candle>, Boolean>?>(null)
 
     private lateinit var settings: Settings
-    private lateinit var consensus: Consensus
+    private lateinit var engine: LiveEngine
+    private lateinit var log: TradeLog
     private var feed: BinanceFeed? = null
-    private var warmedUp = false
-    private var alerted = Signal.NEUTRO
     private var tone: ToneGenerator? = null
 
-    // last computed values, read on the main thread
-    @Volatile private var status: String? = "Conectando…"
-    @Volatile private var votes = IntArray(0)
-    @Volatile private var price: Double? = null
-    @Volatile private var forming: Signal? = null
+    @Volatile private var out: Output? = null
+    @Volatile private var conn: ConnStatus? = null
+    private var lastAlerted: Display? = null
+    private var lastPosDir = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
-        settings = Settings(this)
-        consensus = Consensus(settings.threshold)
+        settings = Settings(this); log = TradeLog(this)
+        engine = LiveEngine(settings.engineConfig())
         startInForeground()
         buildOverlay()
         tone = runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90) }.getOrNull()
-        feed = BinanceFeed(settings.symbol, ::onCandles) { s ->
-            status = if (s == "Ao vivo") null else s; main.post(::render)
-        }.also { it.start() }
+        feed = BinanceFeed(settings.symbol, ::onCandles, { s -> conn = s; main.post(::render) },
+            staleMs = engine.config.staleMs).also { it.start() }
         main.post(clock)
     }
 
@@ -76,59 +75,61 @@ class OverlayService : Service() {
         super.onDestroy()
     }
 
-    // ---- data path: feed thread -> worker thread (latest update wins) -> main thread ----
+    // ---- feed thread -> worker thread (latest wins, closes never dropped) -> main thread ----
 
-    private fun onCandles(candles: List<Candle>, closed: Boolean) {
-        // A candle-close event is never dropped; ticks in between may be coalesced.
-        val prev = pending.getAndSet(candles to (closed || pending.get()?.second == true))
+    private fun onCandles(candles: List<Candle>, lastClosed: Boolean) {
+        val prev = pending.getAndSet(candles to (lastClosed || pending.get()?.second == true))
         if (prev == null) workerH.post(::compute)
     }
 
     private fun compute() {
         val (candles, closed) = pending.getAndSet(null) ?: return
-        if (!warmedUp) { warmUp(candles); warmedUp = true }
-        val v = consensus.lastVotes(candles)
-        val tally = consensus.tally(v)
-        if (settings.liveTicks || closed) consensus.update(tally)
-        votes = v; price = candles.last().close; forming = consensus.peek(tally)
-        main.post(::render)
-    }
-
-    /** Replays closed history so the panel opens with the position the rule holds right now. */
-    private fun warmUp(candles: List<Candle>) {
-        val closedBars = candles.dropLast(1)
-        val m = Consensus.voteMatrix(closedBars, consensus.indicators)
-        for (i in 50 until closedBars.size) {
-            var b = 0; var s = 0
-            for (k in m.indices) { val x = m[k][i]; if (x > 0) b++ else if (x < 0) s++ }
-            consensus.update(Tally(b, s, m.size))
+        if (feed?.isStale() == true) { main.post(::render); return }      // never decide on stale data
+        val u = engine.updateDetailed(candles, closed, settings.liveTicks)
+        u.trades.forEach(log::trade)
+        for (o in u.committed) {
+            if (o.positionDir != 0 && o.positionDir != lastPosDir) log.event("ENTRY", candles.last().openTime, "${o.positionDir} ${o.grade.name} ${o.regime.name}")
+            if (o.exitFired) log.event("EXIT_ALERT", candles.last().openTime, o.riskReasons.joinToString(" / "))
+            if (o.reversalFired) log.event("REVERSAL", candles.last().openTime, o.reversalReasons.joinToString(" / "))
+            lastPosDir = o.positionDir
         }
-        alerted = consensus.signal
+        out = u.display
+        main.post(::render)
     }
 
     // ---- UI ----
 
-    private val clock = object : Runnable {
-        override fun run() { render(); main.postDelayed(this, 1000) }
-    }
+    private val clock = object : Runnable { override fun run() { render(); main.postDelayed(this, 1000) } }
 
     private fun render() {
-        val sig = consensus.signal
-        if (sig != alerted && sig != Signal.NEUTRO) { alert(); alerted = sig }
+        val stale = feed?.isStale() ?: true
+        val o = out
         val secs = (60 - (System.currentTimeMillis() / 1000) % 60).toInt()
-        panel.apply(PanelState(sig, votes, consensus.threshold, price, secs, if (settings.liveTicks) null else forming, status))
+        panel.apply(PanelState(o, conn, secs, stale))
+        val d = if (o == null || stale) null else o.display
+        if (d != null && d != lastAlerted && d != Display.AGUARDANDO) {
+            if (lastAlerted != null) alert(d)
+            lastAlerted = d
+        }
     }
 
-    private fun alert() {
-        getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 90, 70, 90), -1))
-        tone?.startTone(ToneGenerator.TONE_PROP_BEEP2, 180)
+    private fun alert(d: Display) {
+        if (settings.vibrate) {
+            val pattern = when (d) {
+                Display.SAIA -> longArrayOf(0, 250, 100, 250, 100, 250)
+                Display.REVERSAO -> longArrayOf(0, 60, 60, 60)
+                else -> longArrayOf(0, 90, 70, 90)
+            }
+            getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createWaveform(pattern, -1))
+        }
+        if (settings.sound) tone?.startTone(if (d == Display.SAIA) ToneGenerator.TONE_PROP_BEEP2 else ToneGenerator.TONE_PROP_BEEP, 180)
     }
 
     private fun buildOverlay() {
         wm = getSystemService(WindowManager::class.java)
         panel = OverlayPanel(this, settings.symbol)
         params = WindowManager.LayoutParams(
-            dpi(232), WindowManager.LayoutParams.WRAP_CONTENT,
+            dpi(PANEL_W), WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT,
@@ -158,7 +159,7 @@ class OverlayService : Service() {
                     main.removeCallbacks(longPress)
                     if (!moved && e.eventTime - downAt < 400) {
                         panel.compact = !panel.compact
-                        params.width = if (panel.compact) WindowManager.LayoutParams.WRAP_CONTENT else dpi(232)
+                        params.width = if (panel.compact) WindowManager.LayoutParams.WRAP_CONTENT else dpi(PANEL_W)
                         wm.updateViewLayout(panel, params)
                     }
                 }
@@ -171,10 +172,12 @@ class OverlayService : Service() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("overlay", "Sinal flutuante", NotificationManager.IMPORTANCE_LOW))
         val n = Notification.Builder(this, "overlay")
-            .setContentTitle("BTC Sinal ativo")
+            .setContentTitle("BTC Sinal 2.0 ativo")
             .setContentText("Segure o painel por 1,5 s para fechar")
             .setSmallIcon(android.R.drawable.ic_menu_compass).setOngoing(true).build()
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         else startForeground(1, n)
     }
+
+    companion object { const val PANEL_W = 256 }
 }

@@ -8,12 +8,12 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.view.View
-import btc.engine.Signal
+import btc.engine.Display
 import btc.overlay.ui.Theme.dp
 
 /** Round badge with a drawn arrow; glows in the signal colour and pulses on change. */
 class SignalBadge(ctx: Context) : View(ctx) {
-    var signal: Signal = Signal.NEUTRO
+    var signal: Display = Display.AGUARDANDO
         set(v) { if (field != v) { field = v; pulse() }; invalidate() }
     var color: Int = Theme.IDLE
         set(v) { field = v; invalidate() }
@@ -40,9 +40,19 @@ class SignalBadge(ctx: Context) : View(ctx) {
         val a = r * 0.46f
         path.reset()
         when (signal) {
-            Signal.COMPRA -> { path.moveTo(cx, cy - a); path.lineTo(cx + a, cy + a * 0.6f); path.lineTo(cx - a, cy + a * 0.6f) }
-            Signal.VENDA -> { path.moveTo(cx, cy + a); path.lineTo(cx + a, cy - a * 0.6f); path.lineTo(cx - a, cy - a * 0.6f) }
-            Signal.NEUTRO -> { val w = a * 0.9f; path.addRoundRect(RectF(cx - w, cy - a * 0.18f, cx + w, cy + a * 0.18f), a, a, Path.Direction.CW) }
+            Display.COMPRA -> { path.moveTo(cx, cy - a); path.lineTo(cx + a, cy + a * 0.6f); path.lineTo(cx - a, cy + a * 0.6f) }
+            Display.VENDA -> { path.moveTo(cx, cy + a); path.lineTo(cx + a, cy - a * 0.6f); path.lineTo(cx - a, cy - a * 0.6f) }
+            Display.SAIA -> {   // exclamation mark
+                val w = a * 0.22f
+                path.addRoundRect(RectF(cx - w, cy - a, cx + w, cy + a * 0.25f), w, w, Path.Direction.CW)
+                path.addCircle(cx, cy + a * 0.72f, w * 1.1f, Path.Direction.CW)
+            }
+            Display.REVERSAO -> {  // two opposing triangles
+                val h = a * 0.55f
+                path.moveTo(cx - a * 0.5f, cy - a); path.lineTo(cx - a * 0.5f + h, cy - a + h * 1.3f); path.lineTo(cx - a * 0.5f - h, cy - a + h * 1.3f); path.close()
+                path.moveTo(cx + a * 0.5f, cy + a); path.lineTo(cx + a * 0.5f + h, cy + a - h * 1.3f); path.lineTo(cx + a * 0.5f - h, cy + a - h * 1.3f)
+            }
+            Display.AGUARDANDO -> { val w = a * 0.9f; path.addRoundRect(RectF(cx - w, cy - a * 0.18f, cx + w, cy + a * 0.18f), a, a, Path.Direction.CW) }
         }
         path.close(); c.drawPath(path, arrow)
     }
@@ -89,5 +99,20 @@ class CountdownRing(ctx: Context) : View(ctx) {
         c.drawOval(r, track); arc.color = color; c.drawArc(r, -90f, 360f * progress, false, arc)
         text.textSize = height * 0.34f
         c.drawText(label, width / 2f, height / 2f - (text.descent() + text.ascent()) / 2, text)
+    }
+}
+
+/** Thin horizontal 0..100 bar for the position risk. */
+class RiskBar(ctx: Context) : View(ctx) {
+    var value = 0
+        set(v) { field = v.coerceIn(0, 100); invalidate() }
+    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Theme.STROKE }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val r = RectF()
+    override fun onDraw(c: Canvas) {
+        val rad = height / 2f
+        r.set(0f, 0f, width.toFloat(), height.toFloat()); c.drawRoundRect(r, rad, rad, track)
+        if (value <= 0) return
+        fill.color = Theme.riskColor(value); r.set(0f, 0f, width * value / 100f, height.toFloat()); c.drawRoundRect(r, rad, rad, fill)
     }
 }

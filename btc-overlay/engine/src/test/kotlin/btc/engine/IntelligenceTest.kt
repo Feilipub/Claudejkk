@@ -138,3 +138,16 @@ class IntelligenceTest {
         assertTrue(mismatches * 10 <= checked, "mismatches=$mismatches of $checked")
     }
 }
+
+class PerformanceTest {
+    @Test fun live_update_over_400_bars_is_fast() {
+        val all = Fixtures.wave(1400); val live = LiveEngine(EngineConfig())
+        live.update(all.subList(0, 400), true, false)               // warm-up + JIT
+        repeat(200) { live.update(all.subList(400 + it - 399, 401 + it), false, false) }
+        val n = 500; val t0 = System.nanoTime()
+        for (k in 0 until n) { val e = 900 + k; live.update(all.subList(e - 400, e), k % 60 == 0, false) }
+        val ms = (System.nanoTime() - t0) / 1e6 / n
+        println("LIVE_UPDATE_MS=%.2f".format(ms))
+        kotlin.test.assertTrue(ms < 50.0, "live update took $ms ms")
+    }
+}

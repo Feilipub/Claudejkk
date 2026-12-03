@@ -149,10 +149,16 @@ class LiveEngine(var config: EngineConfig, val indicators: List<Indicator> = Ind
      * @param candles window ending with the latest candle; [lastClosed] says whether that last candle is final.
      * @return the output to display and any trades closed by committed bars.
      */
-    fun update(candles: List<Candle>, lastClosed: Boolean, commitTicks: Boolean): Pair<Output, List<Trade>> {
+    fun update(candles: List<Candle>, lastClosed: Boolean, commitTicks: Boolean): Pair<Output, List<Trade>> =
+        updateDetailed(candles, lastClosed, commitTicks).let { it.display to it.trades }
+
+    /** Result of one live update. [committed] holds outputs of bars that changed the state (for statistics). */
+    data class Update(val display: Output, val trades: List<Trade>, val committed: List<Output>)
+
+    fun updateDetailed(candles: List<Candle>, lastClosed: Boolean, commitTicks: Boolean): Update {
         val f = Features(Series(candles), indicators)
         val times = LongArray(candles.size) { candles[it].openTime }
-        val trades = ArrayList<Trade>()
+        val trades = ArrayList<Trade>(); val committed = ArrayList<Output>()
         val lastClosedIdx = if (lastClosed) candles.size - 1 else candles.size - 2
         if (!warmed) {
             for (i in WARMUP until lastClosedIdx) state = Decider.step(state, f, i, times, config).state
@@ -164,17 +170,17 @@ class LiveEngine(var config: EngineConfig, val indicators: List<Indicator> = Ind
             val bar = times[i] / 60_000
             if (bar <= lastCommittedBar) continue
             val s = Decider.step(state, f, i, times, config); state = s.state; s.closed?.let { trades += it }
-            lastCommittedBar = bar
+            lastCommittedBar = bar; committed += s.out
             if (i == candles.size - 1) committedOut = s.out
         }
         val last = candles.size - 1
         val out = committedOut ?: run {
             // forming bar (or an already-committed closed bar): preview from committed state
             val s = Decider.step(state, f, last, times, config)
-            if (commitTicks && !lastClosed) { state = s.state; s.closed?.let { trades += it } }
+            if (commitTicks && !lastClosed) { state = s.state; s.closed?.let { trades += it }; committed += s.out }
             s.out
         }
-        return out to trades
+        return Update(out, trades, committed)
     }
 
     companion object { const val WARMUP = 60 }

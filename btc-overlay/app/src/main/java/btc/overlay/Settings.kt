@@ -1,22 +1,44 @@
 package btc.overlay
 
 import android.content.Context
+import btc.engine.EngineConfig
+import btc.engine.Grade
 
-/** User-tunable values, persisted in SharedPreferences (data-driven, not hardcoded). */
+/** User-tunable values persisted in SharedPreferences. Defaults come from the validated [EngineConfig]. */
 class Settings(ctx: Context) {
     private val p = ctx.getSharedPreferences("btc_overlay", Context.MODE_PRIVATE)
+    private val d = EngineConfig()
 
-    /** Share of indicators (0..1) that must agree before the signal flips. */
     var threshold: Double
-        get() = p.getFloat("threshold", 0.80f).toDouble()
-        set(v) = p.edit().putFloat("threshold", v.toFloat()).apply()
+        get() = p.getFloat("threshold2", d.threshold.toFloat()).toDouble()
+        set(v) = p.edit().putFloat("threshold2", v.toFloat()).apply()
+
+    var minGrade: Grade
+        get() = runCatching { Grade.valueOf(p.getString("minGrade", d.minGrade.name)!!) }.getOrDefault(d.minGrade)
+        set(v) = p.edit().putString("minGrade", v.name).apply()
+
+    /** Close the virtual position when SAIA DA OPERAÇÃO fires (validated default: advisory only). */
+    var exitClosesPosition: Boolean
+        get() = p.getBoolean("exitCloses", d.exitEnabled)
+        set(v) = p.edit().putBoolean("exitCloses", v).apply()
 
     /** true = decide on every tick of the forming candle; false = only on closed candles. */
     var liveTicks: Boolean
         get() = p.getBoolean("live", false)
         set(v) = p.edit().putBoolean("live", v).apply()
 
-    var symbol: String
-        get() = p.getString("symbol", "BTCUSDT")!!
-        set(v) = p.edit().putString("symbol", v).apply()
+    var vibrate: Boolean
+        get() = p.getBoolean("vibrate", true)
+        set(v) = p.edit().putBoolean("vibrate", v).apply()
+
+    var sound: Boolean
+        get() = p.getBoolean("sound", true)
+        set(v) = p.edit().putBoolean("sound", v).apply()
+
+    val symbol: String get() = p.getString("symbol", "BTCUSDT")!!
+
+    fun engineConfig() = d.copy(threshold = threshold, minGrade = minGrade, exitEnabled = exitClosesPosition)
+
+    /** Rollback to the validated production values. */
+    fun resetToValidated() = p.edit().remove("threshold2").remove("minGrade").remove("exitCloses").remove("live").apply()
 }

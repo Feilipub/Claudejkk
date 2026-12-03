@@ -1,29 +1,45 @@
-# BTC Sinal — painel flutuante de consenso (M1)
+# BTC Sinal 2.0 — inteligência de scalping BTCUSDT M1
 
-App Android que fica flutuando sobre o MetaTrader e mostra só **▲ COMPRA** ou **▼ VENDA**.
+App Android que flutua sobre o MetaTrader. **Nunca envia ordens**: mostra o estado e você decide.
 
-## Regra
-- 36 indicadores com períodos curtíssimos para M1 (SMMA 3, EMA 3/8, MACD 5/13/4, RSI 7,
-  Estocástico 5/3, StochRSI, CCI 7, Williams %R, Momentum, ROC, Awesome, Parabolic SAR,
-  Supertrend 7/2, Bollinger, Keltner, Donchian, Ichimoku 5/13, DMI, Aroon, TRIX, Ultimate,
-  MFI, OBV, VWAP, Heikin-Ashi, Chaikin MF, Vortex, Regressão linear, Elder Ray, HMA, DEMA,
-  TEMA, KAMA, WMA, SMA, vela atual). Cada um vota compra (+1) ou venda (−1).
-- O sinal **só vira** quando ≥ 80% (ajustável) votam no lado oposto; senão mantém a posição.
-  Sempre há uma posição aberta depois do primeiro consenso.
-- Padrão: decide no fechamento de cada vela de 1 min (mostra "virando p/ …" durante a vela).
-  Opção "tick a tick": decide a cada atualização de preço (várias por segundo).
-- Preço: WebSocket da Binance (BTCUSDT), cálculo dos 36 indicadores em ~1–2 ms.
+| Estado | Cor | Quando |
+|---|---|---|
+| ▲ COMPRA / ▼ VENDA | verde / vermelho | posição virtual aberta pelo consenso confirmado |
+| ⚠ SAIA DA OPERAÇÃO | laranja | risco da posição ≥ 75 (Exit Intelligence). Não inverte a posição |
+| POSSÍVEL REVERSÃO | amarelo | evidência de virada ≥ 50 (Reversal Intelligence). Não inverte |
+| AGUARDANDO | cinza | sem posição, sem confirmação, ou dados atrasados |
 
-## Backtest (set–dez/2026, 93 dias, velas fechadas, spread US$ 6,40)
-| Consenso | Operações/dia | Acerto | Resultado (1 BTC) |
-|---|---|---|---|
-| 80% | 114 | 30,5% | −US$ 77.933 |
-| 90% | 74 | 32,0% | −US$ 67.782 |
+## Arquitetura
+- `engine/` (Kotlin puro, testável no JVM, usado pelo app e pelo backtest):
+  - `Indicators.kt` — 36 indicadores M1, cada um num grupo (médias, osciladores, momentum, tendência, canais, volume, velas).
+  - `Features.kt` — contexto sem dados futuros: ADX, ATR e largura de Bollinger em percentil, volume relativo, topos/fundos confirmados 3 velas depois, divergências RSI/MACD, rompimentos falsos, rejeições.
+  - `Intelligence.kt` — Market Regime Engine, Sideways Detector, consenso ponderado, Entry Confirmation (A+/A/B/C), Reversal Intelligence, Exit Intelligence (risco 0–100), Position Management (stop por ATR, trailing, MFE/MAE).
+  - `SignalEngine.kt` — `Decider` (decisor único) e `LiveEngine`.
+  - `CandleBook.kt`, `BinanceFeed.kt` — vela em formação × fechada, buracos, eventos fora de ordem, backoff exponencial, latência, relógio do servidor, vigia de dados atrasados.
+  - `EngineConfig.kt` — todos os parâmetros; os padrões são os validados.
+  - `Backtest.kt` — treino 2025 / validação 2026-S1 / teste 2026-S2 → `docs/backtest-report.md`.
+- `app/` — painel flutuante, tela inicial, estatísticas (24 h / 7 d / 30 d), registro local dos sinais simulados.
 
-Sem spread, 80% acerta 32,8% e ainda fica negativo. **Use em conta demo.**
-Rodar: `./gradlew :engine:installDist && engine/build/install/engine/bin/engine dados.csv 6.4 0.8`
+## Regras de decisão
+1. Entrar ou inverter: consenso bruto **e** ponderado ≥ alvo (85% validado; +5 pontos em mercado lateral) **e** nota ≥ mínima (A validado).
+2. SAIA DA OPERAÇÃO: risco ≥ 75; rearma abaixo de 60; por padrão só avisa (opção de fechar a posição virtual, com 3 velas de espera).
+3. POSSÍVEL REVERSÃO: só aviso, fica visível por 2 velas.
+4. Sem decisões com dados atrasados (mais de 5 s sem mensagem).
 
-## Instalar
-APK gerado pelo GitHub Actions (workflow "btc-overlay APK", artefato `btc-sinal-apk`).
-Abrir → "Iniciar painel flutuante" → permitir "Sobrepor a outros apps".
-Toque: detalhes · Arrastar: mover · Segurar 1,5 s: fechar.
+## Resultados (ver `docs/backtest-report.md`)
+Teste fora da amostra, jul–dez/2026, custo de US$ 6,40 por operação, por 1 BTC:
+
+| Configuração | Operações | Acerto | Profit factor | Resultado |
+|---|---|---|---|---|
+| Validada: 85%, nota ≥ A, saída só aviso | 1.557 | 36,5% | 0,82 | −US$ 45.012 |
+| Mesma, fechando no alerta SAIA | 2.862 | 25,8% | 0,86 | −US$ 23.651 |
+| v1 (36 votos iguais, 80%) | 17.661 | 30,1% | 0,83 | −US$ 131.343 |
+
+Nenhuma configuração foi lucrativa depois do custo. Use em conta demo.
+
+## Comandos
+```
+./gradlew :engine:test                       # 32 testes (unidade, integração, reconexão, sem look-ahead, desempenho)
+./gradlew :engine:installDist && engine/build/install/engine/bin/engine dados.csv docs/backtest-report.md 6.4
+./gradlew :app:assembleRelease               # exige Android SDK (o CI gera o APK)
+```
