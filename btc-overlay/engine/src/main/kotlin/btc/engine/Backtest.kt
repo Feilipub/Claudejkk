@@ -86,6 +86,7 @@ fun main(args: Array<String>) {
     if (args[0] == "scalp") { scalpLab(args); return }
     if (args[0] == "rapid") { rapidLab(args); return }
     if (args[0] == "rooms") { roomsLab(args); return }
+    if (args[0] == "coins") { coinsLab(args); return }
     val t0 = System.currentTimeMillis()
     val candles = loadCsv(args[1])
     val times = LongArray(candles.size) { candles[it].openTime }

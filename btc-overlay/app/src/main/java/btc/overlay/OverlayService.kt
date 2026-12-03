@@ -25,6 +25,8 @@ import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.Toast
 import btc.engine.Alert
+import btc.engine.MindView
+import btc.engine.OracleMind
 import btc.engine.AlertEngine
 import btc.engine.AlertSnapshot
 import btc.engine.AlertType
@@ -97,9 +99,15 @@ class OverlayService : Service() {
     // Oráculo: one desk per instrument, never mixed
     private val btcOracle = OracleDesk(Instrument.BTCUSDT, clock = System::currentTimeMillis) { engine.config }; private val goldOracle = OracleDesk(Instrument.XAUUSD, clock = System::currentTimeMillis) { engine.config }
     private val oracleViews = java.util.concurrent.ConcurrentHashMap<String, OracleView>()
+    // the Oráculo's single voice: one mind per instrument, fed with everything the app reads
+    private val btcMind = OracleMind(Instrument.BTCUSDT.defaultCost) { String.format(java.util.Locale("pt", "BR"), "%,.0f", it) }
+    private val goldMind = OracleMind(Instrument.XAUUSD.defaultCost) { String.format(java.util.Locale("pt", "BR"), "%,.2f", it) }
+    private val mindViews = java.util.concurrent.ConcurrentHashMap<String, MindView>(); private var savedRoom: String? = null; private var aliveAt = 0L
     private var oracleWin: OracleWindow? = null; private var oracleParams: WindowManager.LayoutParams? = null; private var goldBars = 0
     private var feed: BinanceFeed? = null
     private var tone: ToneGenerator? = null
+    // the phone's own speech engine reads the Oráculo's sentence; silent when the engine or the Portuguese voice is missing
+    private var tts: android.speech.tts.TextToSpeech? = null; @Volatile private var ttsOk = false; private var spokenAt = 0L
     private var runner: RobotRunner? = null
 
     @Volatile private var btc: ScalpDesk.Update? = null
@@ -117,9 +125,14 @@ class OverlayService : Service() {
         prefs = Prefs(this); log = TradeLog(this); wm = getSystemService(WindowManager::class.java)
         if (!android.provider.Settings.canDrawOverlays(this) || runCatching { startInForeground() }.isFailure) { dead = true; stopSelf(); return }
         buildEngines()
+        // an unexpected death is noticed by the flag that stayed up: say so now, then keep the flag and the alarm while running
+        if (prefs.runFlag && prefs.alive > 0 && System.currentTimeMillis() - prefs.alive > 60_000) WatchdogReceiver.notifyKilled(this, prefs.alive)
+        prefs.runFlag = true; prefs.alive = System.currentTimeMillis(); WatchdogReceiver.schedule(this)
+        savedRoom = prefs.roomOp; if (savedRoom!!.isNotEmpty()) roomsDesk.restore(savedRoom!!)          // the rooms' open operation survives a restart: its FECHE is still announced
         runner = RobotRunner(this, workerH, main) { render() }.also { it.active = prefs.execEnabled }
         buildWindows()
         tone = runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, prefs.soundVolume) }.getOrNull()
+        tts = runCatching { android.speech.tts.TextToSpeech(this) { st -> ttsOk = st == android.speech.tts.TextToSpeech.SUCCESS && runCatching { (tts?.setLanguage(java.util.Locale("pt", "BR")) ?: -2) >= 0 }.getOrDefault(false); runCatching { tts?.setSpeechRate(1.15f) } } }.getOrNull()
         feed = BinanceFeed("BTCUSDT", ::onCandles, { s -> conn = s; main.post(::render) }, staleMs = engine.config.staleMs).also { it.start() }
         workerH.postDelayed(tick, 1000); main.post(clock); LiveState.running = true
     }
@@ -134,9 +147,10 @@ class OverlayService : Service() {
 
     override fun onDestroy() {
         if (dead) { super.onDestroy(); return }
+        if (!dead) { prefs.runFlag = false; WatchdogReceiver.cancel(this) }
         // each step guarded: a failure in one must not leave the floating windows orphaned on the screen
         runCatching { feed?.stop() }; LiveState.clear(); runCatching { workerH.removeCallbacksAndMessages(null) }; runCatching { runner?.stop() }; RobotHub.clear(); runCatching { worker.quitSafely() }; main.removeCallbacksAndMessages(null)
-        runCatching { removeWindows() }; runCatching { tone?.release() }
+        runCatching { removeWindows() }; runCatching { tone?.release() }; runCatching { tts?.shutdown() }
         super.onDestroy()
     }
 
@@ -253,18 +267,30 @@ class OverlayService : Service() {
             set.second, set.third))
         if (fired.isNotEmpty()) main.post { fired.forEach(::deliver) }
         val od = if (sym == "XAUUSD") goldOracle else btcOracle
-        val (ov, said) = od.update(g, up.panel, up.features, OracleInput(closedCandle, now, eventMs, receivedMs, spreadHigh, feedLatency, roomViews[sym])); oracleViews[sym] = ov
+        val audible = prefs.alertOn(AlertType.ORACULO) && (if (sym == "XAUUSD") prefs.alertGold else prefs.alertBtc)
+        val ex = if (sym == "BTCUSDT") feed?.book?.drainExtremes() else null          // trades between two updates: a touch of the target or stop is not lost
+        val (ov, said) = od.update(g, up.panel, up.features, OracleInput(closedCandle, now, eventMs, receivedMs, spreadHigh, feedLatency, roomViews[sym], ex?.first ?: Double.NaN, ex?.second ?: Double.NaN)); oracleViews[sym] = ov
+        mindViews[sym] = (if (sym == "XAUUSD") goldMind else btcMind).update(ov, roomViews[sym], if (sym == "BTCUSDT") roomsDesk.op else null, g.pos?.dir ?: g.early, said, od.wisdom, now)
+        if (now - aliveAt > 15_000) { aliveAt = now; prefs.alive = now }
+        // spoken only for the sentences that answer a real event (entry, exit, warning) of the symbol on the panel
+        if (said.isNotEmpty() && audible && sym == prefs.symbol && prefs.oracleVoice && ttsOk) mindViews[sym]?.talk?.firstOrNull { it.tone != 0 }?.let { l -> if (l.time > spokenAt) { spokenAt = l.time
+            runCatching { tts?.speak(l.text, if (l.tone == 3) android.speech.tts.TextToSpeech.QUEUE_FLUSH else android.speech.tts.TextToSpeech.QUEUE_ADD, null, "o" + l.time) } } }
         for (t in od.drainTrades()) log.event("ORACLE_TRADE", t.exitTime, "$sym ${t.level.name} ${t.dir} ${t.why} ${t.kind} entry=${t.entry} exit=${t.exit} net=${"%.2f".format(java.util.Locale.US, t.net)} bars=${t.bars} sec=${t.second}")
         if (closedCandle && up.panel != null) prefs.saveOracleMemory(sym, od.memory.serialize())
-        val audible = prefs.alertOn(AlertType.ORACULO) && (if (sym == "XAUUSD") prefs.alertGold else prefs.alertBtc)
         if (said.isNotEmpty()) main.post { said.forEach { deliverOracle(it, audible) } }
         val rv = roomViews[sym]
         if (sym == "BTCUSDT") {
-            val ra = roomsDesk.update(if (stale || !connected) null else rv, g.price, now)      // without data only the clock runs: the time exit is still announced
+            val ra = roomsDesk.update(if (stale || !connected) null else rv, g.price, now, maxOf(g.price, ex?.first ?: g.price), minOf(g.price, ex?.second ?: g.price))      // without data only the clock runs: the time exit is still announced
             if (ra.isNotEmpty()) { lastRoomAlert = ra.last(); ra.forEachIndexed { k, a -> main.postDelayed({ deliverRoom(a) }, k * 700L) } }       // FECHE first, the new entry a moment later: two buzzes, not one
+            val sv = roomsDesk.save(); if (sv != savedRoom) { savedRoom = sv; prefs.roomOp = sv }
             LiveState.rooms[sym] = RoomsLive(rv, roomsDesk.op, lastRoomAlert, rv?.team(pn?.buyers?.size ?: 0, pn?.sellers?.size ?: 0))
         } else LiveState.rooms[sym] = RoomsLive(rv, null, null, rv?.team(pn?.buyers?.size ?: 0, pn?.sellers?.size ?: 0))
     }
+
+    /** The one tag every window shows while the rooms are in an operation: side and time left, with the levels on the long form. */
+    private fun roomTag(long: Boolean): String { val o = roomsDesk.op ?: return ""; val left = ((o.end - System.currentTimeMillis()) / 1000).coerceAtLeast(0)
+        val t = "SALA EM OPERAÇÃO: " + (if (o.dir > 0) "COMPRA" else "VENDA") + " · faltam " + left / 60 + ":" + String.format(java.util.Locale.US, "%02d", left % 60)
+        return if (long && !o.target.isNaN()) t + String.format(java.util.Locale("pt", "BR"), " · alvo %,.0f · stop %,.0f", o.target, o.stop) else t }
 
     private fun toTrade(t: ScalpTrade) = Trade(t.dir, t.entryTime, t.exitTime, t.entry, t.exit, t.pnlNet, t.bars, Grade.entries[minOf(t.quality.ordinal, 3)], t.regime, t.reason.replace(',', ' '), 0.0, 0.0)
 
@@ -458,8 +484,8 @@ class OverlayService : Service() {
         val up = if (gold) this.gold else btc; val desk = if (gold) goldDesk else btcDesk
         val secs = (60 - (System.currentTimeMillis() / 1000) % 60).toInt()
         val alert = lastAlert.takeIf { System.currentTimeMillis() - lastAlertAt < 10_000 } ?: ""
-        panel.apply(PanelData(up?.signal, if (gold) null else conn, secs, if (gold) "Corretora (tela do MetaTrader)" else "Binance", alert, if (gold) goldRecent else btcRecent))
-        icon?.set(up?.panel); spec?.set(up?.panel, desk.timeline.changes); oracleWin?.set(oracleViews[sym]); roomsWin?.set(LiveState.rooms[sym])
+        panel.apply(PanelData(up?.signal, if (gold) null else conn, secs, if (gold) "Corretora (tela do MetaTrader)" else "Binance", alert, if (gold) goldRecent else btcRecent, if (gold) "" else roomTag(true)))
+        icon?.set(up?.panel); spec?.set(up?.panel, desk.timeline.changes); oracleWin?.set(oracleViews[sym], mindViews[sym], if (gold) "" else roomTag(false)); roomsWin?.set(LiveState.rooms[sym])
         LiveState.conn = conn; LiveState.stale = feed?.isStale() ?: true
         val ro = RobotHub.output; strip?.apply(ro)
         if (root.isAttachedToWindow) { val loc = IntArray(2); root.getLocationOnScreen(loc); RobotHub.panelBox = Box(loc[0], loc[1], loc[0] + root.width, loc[1] + root.height) }

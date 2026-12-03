@@ -43,7 +43,7 @@ class IntroActivity : Activity() {
         const val PREF = "intro"
 
         private const val PREFS_FILE = "btc_overlay"
-        private const val DURATION_MS = 6400L
+        private const val DURATION_MS = 7600L
         private const val BG = 0xFF050305.toInt()
     }
 
@@ -53,7 +53,10 @@ class IntroActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        if (!getSharedPreferences(PREFS_FILE, MODE_PRIVATE).getBoolean(PREF, true)) {
+        // shown when enabled, and always once after an update so a new opening is never missed
+        val sp = getSharedPreferences(PREFS_FILE, MODE_PRIVATE); val ver = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: ""
+        val fresh = sp.getString("intro_ver", "") != ver; if (fresh) sp.edit().putString("intro_ver", ver).apply()
+        if (!fresh && !sp.getBoolean(PREF, true)) {
             openMain(false)
             return
         }
@@ -161,6 +164,13 @@ class IntroActivity : Activity() {
             val pk = seg(0.10f, 0.36f)
             palm(c, w * 0.13f, horizon + d * 2, h * 0.30f, w * 0.07f, pk); palm(c, w * 0.26f, horizon + d * 2, h * 0.20f, -w * 0.03f, pk)
             palm(c, w * 0.88f, horizon + d * 2, h * 0.33f, -w * 0.08f, pk); palm(c, w * 0.74f, horizon + d * 2, h * 0.18f, w * 0.03f, pk)
+            // 2b. gold wire globe rising in front of the sun
+            val gk = seg(0.26f, 0.50f)
+            if (gk > 0f) { val gr = w * 0.115f; val gy = horizon - gr * 1.2f + (1f - gk) * gr * 2.4f
+                c.save(); c.clipRect(0f, 0f, w, horizon); fill.color = BG; c.drawCircle(cx, gy, gr, fill); line.color = alpha(gold, gk); line.strokeWidth = d * 2f; c.drawCircle(cx, gy, gr, line); line.strokeWidth = d
+                for (k in floatArrayOf(0.35f, 0.72f)) c.drawOval(cx - gr * k, gy - gr, cx + gr * k, gy + gr, line)
+                c.drawLine(cx - gr, gy, cx + gr, gy, line); for (k in floatArrayOf(-0.5f, 0.5f)) c.drawLine(cx - gr * 0.866f, gy + gr * k, cx + gr * 0.866f, gy + gr * k, line)
+                c.restore() }
             // 3. gold candle skyline growing under the horizon, mirrored like a reflection
             val grow = seg(0.22f, 0.56f); val bw = w * 0.88f / bars.size
             for (i in bars.indices) { val k = ease(grow * 1.6f - i.toFloat() / bars.size * 0.6f); if (k <= 0f) continue
@@ -186,9 +196,10 @@ class IntroActivity : Activity() {
             c.drawText("FRC", cx, ty, txt); txt.shader = null
             val word = "T R A D E R"; val shown = word.substring(0, (word.length * title).toInt().coerceIn(0, word.length))
             txt.typeface = sans; txt.letterSpacing = 0.12f; txt.textSize = w * 0.062f; txt.color = alpha(white, 1f); c.drawText(shown, cx, ty + w * 0.105f, txt)
-            line.color = alpha(red, title); line.strokeWidth = d * 2.5f; val half = w * 0.27f * title; c.drawLine(cx - half, ty + w * 0.135f, cx + half, ty + w * 0.135f, line)
+            line.color = alpha(red, title * (if (progress > 0.76f && progress < 0.80f && ((progress * 400).toInt() % 2 == 0)) 0.35f else 1f)); line.strokeWidth = d * 2.5f;        // one neon flicker
+             val half = w * 0.27f * title; c.drawLine(cx - half, ty + w * 0.135f, cx + half, ty + w * 0.135f, line)
             txt.typeface = serif; txt.letterSpacing = 0.30f; txt.textSize = w * 0.034f; txt.color = alpha(goldHi, tag); c.drawText("O MERCADO É SEU", cx, ty + w * 0.20f, txt)
-            txt.typeface = sans; txt.letterSpacing = 0.22f; txt.textSize = w * 0.024f; txt.color = alpha(0xFF94A3B8.toInt(), tag); c.drawText("BTC SIGNAL 5.9 · SCALP M1 · SWING", cx, ty + w * 0.25f, txt)
+            txt.typeface = sans; txt.letterSpacing = 0.22f; txt.textSize = w * 0.024f; txt.color = alpha(0xFF94A3B8.toInt(), tag); c.drawText("BTC SIGNAL 6.0 · SCALP M1 · SWING", cx, ty + w * 0.25f, txt)
             // 7. creator credit
             val cr = seg(0.78f, 0.90f)
             txt.letterSpacing = 0.2f; txt.textSize = w * 0.022f; txt.color = alpha(0xFF94A3B8.toInt(), cr); c.drawText(CREDIT_1, cx, h - m - d * 44, txt)

@@ -52,9 +52,14 @@ class CandleBook(private val max: Int = 400) {
      */
     fun onTrade(time: Long, price: Double): Boolean = synchronized(bars) {
         val last = bars.lastOrNull() ?: return false
+        if (price > 0) { if (exHigh.isNaN() || price > exHigh) exHigh = price; if (exLow.isNaN() || price < exLow) exLow = price }
         if (lastFinal || time < last.openTime || time >= last.openTime + MINUTE || price <= 0 || price == last.close) return false
         bars[bars.size - 1] = last.copy(close = price, high = maxOf(last.high, price), low = minOf(last.low, price)); true
     }
+
+    private var exHigh = Double.NaN; private var exLow = Double.NaN
+    /** Highest and lowest trade since the last call (null = no trade): a target or stop touched between two screen updates is not lost. */
+    fun drainExtremes(): Pair<Double, Double>? = synchronized(bars) { if (exHigh.isNaN()) null else (exHigh to exLow).also { exHigh = Double.NaN; exLow = Double.NaN } }
 
     fun snapshot(): List<Candle> = synchronized(bars) { ArrayList(bars) }
 

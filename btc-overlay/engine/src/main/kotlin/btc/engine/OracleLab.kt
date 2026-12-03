@@ -27,14 +27,14 @@ internal class OracleMetrics(val t: List<OracleTrade>, days: Double, extra: Doub
  * against the 5.2 reference. Each candle is one tick with its real high and low (the stop is checked first).
  */
 internal fun oracleSupreme(f: Features, times: LongArray, spec: Array<ByteArray>, core: ByteArray, bucket: ByteArray, cfg: EngineConfig, inst: Instrument,
-                           valA: Int, testA: Int, n: Int, cost: Double, ctxTable: Map<Int, DoubleArray>, out: (String) -> Unit): Pair<Boolean, Map<OracleLevel, DoubleArray>> {
+                           valA: Int, testA: Int, n: Int, cost: Double, ctxTable: Map<Int, DoubleArray>, roomsDir: (Int) -> Int, out: (String) -> Unit): Triple<Boolean, Map<OracleLevel, DoubleArray>, BooleanArray> {
     out(""); out("## 9. Oráculo Supreme (5.3): motor de decisão rápida, por nível de agressividade")
     out(""); out("Cada operação começa no comando ENTRE NO SCALP e termina no SAIA DO SCALP: alvo projetado (mediana histórica da condição), stop técnico de ${Oracle.INVALID_ATR} ATR, leitura virando para o lado oposto ou ${Oracle.HORIZON} candles sem chegar ao alvo. Custo de US\$ $cost por operação. Nesta seção cada candle fechado é uma leitura (máxima e mínima reais, stop conferido antes do alvo), então a espera intravela não aparece aqui: ela é medida na seção 10 com dados de 1 segundo.")
-    fun run(lv: OracleLevel, a: Int, b: Int, weightOf: ((Int, Int) -> Double)? = null): Triple<List<OracleTrade>, Int, Int> {
-        val desk = OracleDesk(inst, lv) { cfg }; val all = ArrayList<OracleTrade>(); var cmds = 0; var warns = 0
+    fun run(lv: OracleLevel, a: Int, b: Int, weightOf: ((Int, Int) -> Double)? = null, wise: BooleanArray = booleanArrayOf(false, false, false)): Triple<List<OracleTrade>, Int, Int> {
+        val desk = OracleDesk(inst, lv, wisdom = OracleWisdom(wise[0], wise[1], wise[2])) { cfg }; val all = ArrayList<OracleTrade>(); var cmds = 0; var warns = 0
         for (i in a until b) { if (f.atr[i].isNaN()) continue; val ctx = bucket[i].toInt() / 4
             val c = Oracle.consensus(lv.activeOnly, -1, weightOf?.let { w -> { id: Int -> w(id, ctx) } }) { id -> spec[id - 1][i].toInt() }
-            val msgs = desk.step(OracleTick(times[i], times[i] / 60_000, f.close[i], f.s.h[i], f.s.l[i], true, f.atr[i], c, core[i].toInt())) { d, strong -> Oracle.project(inst.symbol, f, i, d, strong, cfg) }
+            val msgs = desk.step(OracleTick(times[i], times[i] / 60_000, f.close[i], f.s.h[i], f.s.l[i], true, f.atr[i], c, core[i].toInt(), rooms = { roomsDir(i) })) { d, strong -> Oracle.project(inst.symbol, f, i, d, strong, cfg) }
             cmds += msgs.count { it.command != OracleCommand.NENHUM }; warns += msgs.count { it.command == OracleCommand.ATENCAO }; all += desk.drainTrades() }
         return Triple(all, cmds, warns)
     }
@@ -74,7 +74,18 @@ internal fun oracleSupreme(f: Features, times: LongArray, spec: Array<ByteArray>
     out(OracleMetrics(run(lv, testA, n).first, days(testA, n)).row("Teste · fixos")); out(OracleMetrics(run(lv, testA, n, ::w).first, days(testA, n)).row("Teste · por contexto"))
     val use = vc.exp - vs.exp >= 0.10           // a real difference, not rounding noise: at least US$ 0.10 per operation
     out(""); out(if (use) "Na validação os pesos por contexto foram melhores por margem real: ficam LIGADOS no aplicativo." else "Na validação os pesos por contexto não foram melhores que os fixos por margem real: ficam DESLIGADOS no aplicativo (a tabela é mantida só para consulta).")
-    return use to levelStats
+    // ---- the Oráculo's own rules: each one chosen on validation, shown on test ----
+    out(""); out("### Núcleo do Oráculo: regras próprias de veto")
+    out(""); out("Três regras sobre o próprio comportamento, sem olhar o futuro: (1) não entrar contra o lado das três salas; (2) não entrar depois de ${OracleWisdom.CHOP} entradas em 10 minutos (serrote); (3) não repetir o lado depois de ${OracleWisdom.STREAK} perdas seguidas nele. Cada regra só é ligada no aplicativo se melhorar a expectativa na validação em pelo menos US\$ 0,10 por operação; o teste mostra o que aconteceu depois.")
+    out(""); out("| Agressivo · regra " + OracleMetrics.HEAD.replace("\n|", "\n|---|"))
+    val names = listOf("contra as salas", "serrote", "perdas seguidas"); val wise = BooleanArray(3)
+    out(vs.row("Validação · sem regras")); val ts = OracleMetrics(run(lv, testA, n).first, days(testA, n)); out(ts.row("Teste · sem regras"))
+    for (k in 0..2) { val one = BooleanArray(3) { it == k }
+        val v1 = OracleMetrics(run(lv, valA, testA, null, one).first, days(valA, testA)); val t1 = OracleMetrics(run(lv, testA, n, null, one).first, days(testA, n))
+        out(v1.row("Validação · " + names[k])); out(t1.row("Teste · " + names[k])); wise[k] = v1.exp - vs.exp >= 0.10 }
+    if (wise.any { it }) out(OracleMetrics(run(lv, testA, n, null, wise).first, days(testA, n)).row("Teste · regras ligadas juntas"))
+    out(""); out("Ligadas no aplicativo: " + (names.filterIndexed { k, _ -> wise[k] }.joinToString(", ").ifEmpty { "nenhuma (nenhuma melhorou a validação por margem real)" }) + ". As outras continuam só como comentário do Oráculo, sem vetar entrada.")
+    return Triple(use, levelStats, wise)
 }
 
 /**

@@ -38,6 +38,10 @@ class MainActivity : Activity() {
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dpi(20), dpi(28), dpi(20), dpi(28))
             addView(header())
+            if (prefs.runFlag && !LiveState.running) addView(card().apply {          // the panel died without being stopped by the user
+                addView(text("O painel foi encerrado pelo sistema", 15f, Theme.SELL, Theme.BOLD))
+                addView(text("Último sinal de vida às " + java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(prefs.alive)) + ". Nenhum alerta foi entregue desde então; se você está em uma operação, confira no MetaTrader. Para evitar isso, tire o aplicativo da otimização de bateria nas configurações do telefone.", 13f, Theme.MUTED, Theme.REGULAR), lp(top = 4))
+                addView(button("Religar a central", Theme.BUY, Color.parseColor("#052E16"), filled = true) { start() }, lp(top = 12, h = 46)) }, lp(top = 14))
             addView(startCard(), lp(top = 22))
             addView(toolsCard(), lp(top = 14))
             addView(gesturesCard(), lp(top = 14))
@@ -47,21 +51,7 @@ class MainActivity : Activity() {
         setContentView(ScrollView(this).apply { setBackgroundColor(Theme.BG); addView(col) })
     }
 
-    private fun header() = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-        addView(View(context).apply {
-            background = getDrawable(R.drawable.ic_launcher)
-            outlineProvider = object : android.view.ViewOutlineProvider() {
-                override fun getOutline(v: View, o: android.graphics.Outline) = o.setRoundRect(0, 0, v.width, v.height, dp(14f))
-            }
-            clipToOutline = true
-        }, LinearLayout.LayoutParams(dpi(52), dpi(52)))
-        addView(LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dpi(14), 0, 0, 0)
-            addView(text("FRC Trader", 24f, Theme.TEXT, Theme.BOLD))
-            addView(text("BTC Signal ${runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: ""} · scalp M1 · swing · 3 salas · Oráculo", 13f, Theme.MUTED, Theme.REGULAR))
-        })
-    }
+    private fun header() = btc.overlay.ui.NoirBanner(this, "BTC Signal ${runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: ""} · scalp M1 · swing · 3 salas · Oráculo")
 
     private fun startCard() = card().apply {
         addView(text("Central flutuante", 16f, Theme.TEXT, Theme.MEDIUM))

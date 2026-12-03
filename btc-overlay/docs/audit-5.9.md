@@ -54,13 +54,13 @@ Tudo continua perdendo depois do spread. Tabelas completas em `rooms-lab.md`.
 - Encerramento do serviço protegido passo a passo, para não deixar janelas presas na tela.
 - Painel inicia sozinho ao voltar da tela de permissão de sobreposição.
 
-## Não feito
+## Feito depois, na 6.0.0
 
-- Etiqueta única "sala em operação" no painel e no Oráculo.
-- Máxima e mínima entre duas publicações de preço (alvo/stop tocados por um instante podem passar).
-- Notificação quando o sistema mata o serviço.
-- Operação das salas não sobrevive a reinício do aplicativo.
-- Outras moedas e o swing H4/D1 continuam sem medição.
+- Etiqueta única "SALA EM OPERAÇÃO" no painel e no Oráculo.
+- Máxima e mínima dos negócios entre duas atualizações de preço.
+- Aviso quando o sistema encerra o painel (notificação e cartão na tela inicial).
+- Operação das salas sobrevive a reinício do aplicativo.
+- Outras moedas e swing H1/H4/D1 medidos: `coins-lab.md`.
 
 ## Não verificado
 

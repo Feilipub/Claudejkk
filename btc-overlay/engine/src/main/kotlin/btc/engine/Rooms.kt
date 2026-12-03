@@ -226,6 +226,13 @@ class RoomsDesk(private val holdMs: Long = 3000, /** The opposite side must stan
 
     fun reset() { op = null; lastDir = 0; seenDir = 0; seenSince = 0; trades.clear() }
 
+    /** The open operation as text, so the app can keep it across a restart ("" = none). */
+    fun save(): String = op?.let { o -> listOf(o.dir, o.entry, o.start, o.minutes, o.plan.minutes, o.plan.n, o.plan.win, o.plan.exp, o.target, o.stop, o.atr, o.strong).joinToString(";") } ?: ""
+    /** Puts back an operation written by [save]. One whose time already ran out is still restored, so the next update announces the FECHE. Bad text is ignored. */
+    fun restore(s: String): Boolean = runCatching { val p = s.split(';'); if (p.size != 12) return false
+        op = RoomOp(p[0].toInt(), p[1].toDouble(), p[2].toLong(), p[3].toInt(), RoomPlan(p[4].toInt(), p[5].toInt(), p[6].toDouble(), p[7].toDouble()), p[8].toDouble(), p[9].toDouble(), p[10].toDouble(), p[11].toBoolean())
+        lastDir = op!!.dir; true }.getOrDefault(false)
+
     /** [high] and [low] are the extremes since the last call (the lab passes the candle's; live they are the price itself). */
     fun update(v: RoomsView?, price: Double, now: Long, high: Double = price, low: Double = price): List<RoomAlert> {
         if (v == null) {                                    // no reading (feed late or down): the clock still runs, so the time exit is never lost

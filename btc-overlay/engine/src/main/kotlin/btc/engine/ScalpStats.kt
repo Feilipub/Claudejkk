@@ -105,30 +105,31 @@ object ScalpStats {
         50 to intArrayOf(1568,3616,4770,5061,5063,4761,4484,4132,3791,3533,3140,2862,2631,2377,2266,1975,1875,1689,1575,1445,1355,1222,1098,1036,980,858,769,728,682,9169))
     /** Oráculo: symbol -> cell -> [samples, MFE q25, q50, q75 (ATR), P(target before invalidation), bars to target q25, q75]. Training period only. */
     val oracle: Map<String, Map<Int, DoubleArray>> = mapOf("BTCUSDT" to mapOf(
-        0 to doubleArrayOf(26675.0, 0.042, 1.138, 2.955, 0.500, 1.0, 4.0),
-        2 to doubleArrayOf(19376.0, 0.000, 1.020, 2.889, 0.500, 1.0, 3.0),
-        3 to doubleArrayOf(3450.0, 0.000, 1.148, 3.144, 0.500, 1.0, 3.0),
-        4 to doubleArrayOf(14472.0, 0.154, 1.018, 2.417, 0.500, 1.0, 4.0),
-        6 to doubleArrayOf(10367.0, 0.022, 0.944, 2.443, 0.500, 1.0, 3.0),
-        7 to doubleArrayOf(2534.0, 0.000, 0.917, 2.664, 0.500, 1.0, 3.0),
-        8 to doubleArrayOf(27234.0, 0.001, 1.058, 2.865, 0.500, 1.0, 3.0),
-        9 to doubleArrayOf(423.0, 0.001, 1.136, 2.990, 0.501, 1.0, 3.0),
-        10 to doubleArrayOf(19518.0, 0.000, 0.963, 2.821, 0.500, 1.0, 3.0),
-        11 to doubleArrayOf(4556.0, 0.000, 1.056, 3.057, 0.500, 1.0, 3.0),
-        12 to doubleArrayOf(20077.0, 0.112, 0.960, 2.364, 0.500, 1.0, 4.0),
-        13 to doubleArrayOf(302.0, 0.009, 1.150, 2.952, 0.503, 1.0, 3.0),
-        14 to doubleArrayOf(14788.0, 0.001, 0.927, 2.460, 0.500, 1.0, 3.0),
-        15 to doubleArrayOf(4494.0, 0.000, 0.867, 2.645, 0.500, 1.0, 2.0),
-        16 to doubleArrayOf(12404.0, 0.000, 1.083, 3.136, 0.500, 1.0, 3.0),
-        18 to doubleArrayOf(9055.0, 0.000, 0.933, 3.049, 0.500, 1.0, 3.0),
-        19 to doubleArrayOf(2475.0, 0.000, 0.884, 3.141, 0.500, 1.0, 2.0),
-        20 to doubleArrayOf(15614.0, 0.098, 0.967, 2.344, 0.500, 1.0, 3.0),
-        22 to doubleArrayOf(11953.0, 0.000, 0.866, 2.426, 0.500, 1.0, 3.0),
-        23 to doubleArrayOf(3923.0, 0.000, 0.711, 2.732, 0.500, 1.0, 2.0)))
+        0 to doubleArrayOf(26641.0, 0.042, 1.138, 2.953, 0.500, 1.0, 4.0),
+        2 to doubleArrayOf(19434.0, 0.000, 1.022, 2.892, 0.500, 1.0, 3.0),
+        3 to doubleArrayOf(3362.0, 0.000, 1.146, 3.143, 0.500, 1.0, 3.0),
+        4 to doubleArrayOf(14452.0, 0.155, 1.018, 2.418, 0.500, 1.0, 4.0),
+        6 to doubleArrayOf(10415.0, 0.022, 0.944, 2.442, 0.500, 1.0, 3.0),
+        7 to doubleArrayOf(2467.0, 0.000, 0.926, 2.686, 0.500, 1.0, 3.0),
+        8 to doubleArrayOf(27193.0, 0.001, 1.059, 2.866, 0.500, 1.0, 3.0),
+        9 to doubleArrayOf(413.0, 0.001, 1.162, 3.044, 0.501, 1.0, 3.0),
+        10 to doubleArrayOf(19602.0, 0.000, 0.960, 2.821, 0.500, 1.0, 3.0),
+        11 to doubleArrayOf(4463.0, 0.000, 1.055, 3.056, 0.500, 1.0, 3.0),
+        12 to doubleArrayOf(20050.0, 0.112, 0.961, 2.368, 0.500, 1.0, 4.0),
+        14 to doubleArrayOf(14866.0, 0.001, 0.927, 2.464, 0.500, 1.0, 3.0),
+        15 to doubleArrayOf(4409.0, 0.000, 0.858, 2.651, 0.500, 1.0, 2.0),
+        16 to doubleArrayOf(12385.0, 0.000, 1.086, 3.143, 0.500, 1.0, 3.0),
+        18 to doubleArrayOf(9080.0, 0.000, 0.926, 3.044, 0.500, 1.0, 3.0),
+        19 to doubleArrayOf(2436.0, 0.000, 0.884, 3.123, 0.500, 1.0, 2.0),
+        20 to doubleArrayOf(15591.0, 0.097, 0.966, 2.344, 0.500, 1.0, 3.0),
+        22 to doubleArrayOf(11993.0, 0.000, 0.866, 2.428, 0.500, 1.0, 3.0),
+        23 to doubleArrayOf(3875.0, 0.000, 0.704, 2.728, 0.500, 1.0, 2.0)))
     /** Per-context weights were better than static ones on validation. */
     const val ctxWeights = false
+    /** The Oráculo's own veto rules that improved validation: against the rooms, chop, loss streak. */
+    const val mindRooms = false; const val mindChop = false; const val mindStreak = false
     /** Oráculo level -> [operations per day, share with net profit, profit factor, net result per operation in USD per 1 BTC]. TEST period (out of sample), closed candles. */
-    val oracleLevels: Map<String, DoubleArray> = mapOf("REFERENCIA" to doubleArrayOf(196.2, 0.495, 0.74, -6.48), "AGRESSIVO" to doubleArrayOf(261.9, 0.462, 0.73, -6.45), "MUITO" to doubleArrayOf(281.9, 0.447, 0.73, -6.46), "ULTRA" to doubleArrayOf(297.0, 0.433, 0.72, -6.43))
+    val oracleLevels: Map<String, DoubleArray> = mapOf("REFERENCIA" to doubleArrayOf(197.6, 0.492, 0.75, -6.34), "AGRESSIVO" to doubleArrayOf(261.2, 0.461, 0.74, -6.44), "MUITO" to doubleArrayOf(281.4, 0.445, 0.73, -6.49), "ULTRA" to doubleArrayOf(297.4, 0.430, 0.72, -6.45))
     /** specialist id -> share right after cost by trend context (weak, moderate, strong; 0 = too few calls). Training period. */
     val specialistCtx: Map<Int, DoubleArray> = mapOf(1 to doubleArrayOf(0.365, 0.349, 0.338), 2 to doubleArrayOf(0.377, 0.358, 0.359), 3 to doubleArrayOf(0.365, 0.344, 0.336), 4 to doubleArrayOf(0.363, 0.354, 0.341), 5 to doubleArrayOf(0.360, 0.345, 0.339), 6 to doubleArrayOf(0.381, 0.379, 0.408), 7 to doubleArrayOf(0.365, 0.352, 0.348), 8 to doubleArrayOf(0.373, 0.367, 0.372), 9 to doubleArrayOf(0.365, 0.356, 0.352), 10 to doubleArrayOf(0.356, 0.350, 0.335), 11 to doubleArrayOf(0.371, 0.352, 0.345), 12 to doubleArrayOf(0.372, 0.356, 0.348), 13 to doubleArrayOf(0.387, 0.378, 0.381), 14 to doubleArrayOf(0.000, 0.000, 0.000), 16 to doubleArrayOf(0.371, 0.355, 0.345), 17 to doubleArrayOf(0.369, 0.358, 0.354), 18 to doubleArrayOf(0.372, 0.362, 0.361), 19 to doubleArrayOf(0.370, 0.359, 0.354), 20 to doubleArrayOf(0.373, 0.356, 0.347), 21 to doubleArrayOf(0.371, 0.357, 0.352), 22 to doubleArrayOf(0.368, 0.366, 0.365), 23 to doubleArrayOf(0.366, 0.358, 0.354), 24 to doubleArrayOf(0.360, 0.348, 0.343), 25 to doubleArrayOf(0.370, 0.363, 0.360), 26 to doubleArrayOf(0.371, 0.350, 0.346), 27 to doubleArrayOf(0.378, 0.357, 0.351), 28 to doubleArrayOf(0.369, 0.356, 0.350), 29 to doubleArrayOf(0.373, 0.375, 0.375), 30 to doubleArrayOf(0.368, 0.344, 0.330), 31 to doubleArrayOf(0.367, 0.353, 0.339), 32 to doubleArrayOf(0.361, 0.367, 0.382), 33 to doubleArrayOf(0.368, 0.349, 0.343), 34 to doubleArrayOf(0.364, 0.353, 0.351), 35 to doubleArrayOf(0.363, 0.349, 0.350), 36 to doubleArrayOf(0.371, 0.380, 0.388), 37 to doubleArrayOf(0.371, 0.350, 0.342), 38 to doubleArrayOf(0.373, 0.378, 0.388), 39 to doubleArrayOf(0.371, 0.376, 0.389), 40 to doubleArrayOf(0.372, 0.371, 0.375), 41 to doubleArrayOf(0.377, 0.371, 0.370), 42 to doubleArrayOf(0.390, 0.383, 0.396), 43 to doubleArrayOf(0.357, 0.350, 0.344), 44 to doubleArrayOf(0.358, 0.362, 0.373), 45 to doubleArrayOf(0.372, 0.361, 0.353), 46 to doubleArrayOf(0.360, 0.379, 0.376), 47 to doubleArrayOf(0.376, 0.374, 0.390), 48 to doubleArrayOf(0.389, 0.418, 0.000), 49 to doubleArrayOf(0.363, 0.374, 0.409), 50 to doubleArrayOf(0.369, 0.348, 0.337))
 }

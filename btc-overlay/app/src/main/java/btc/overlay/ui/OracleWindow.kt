@@ -401,14 +401,14 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
     private val grid = OracleGrid(ctx, th, sc)
     private val info = tv(10.5f, false, th.text).apply { maxLines = 4; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(ctx.dp(1.5f), 1f) }
     private val blockedTv = tv(10.5f, true, Theme.REVERSAL).apply { maxLines = 3; ellipsize = TextUtils.TruncateAt.END }
-    private val headTv = tv(11f, false, th.text).apply { maxLines = 3; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(ctx.dp(1.5f), 1f) }
+    private val headTv = tv(11.5f, false, th.text).apply { maxLines = 9; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(ctx.dp(1.5f), 1f) }
     private val chart = OracleChart(ctx, th, cols, sc)
     private val bar = OracleScoreBar(ctx, th, cols)
     private val meta = tv(9f, false, th.muted).apply { maxLines = 7; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(ctx.dp(1.5f), 1f) }
-    private val audit = tv(9f, false, th.muted).apply { maxLines = 6; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(ctx.dp(1.5f), 1f) }
+    private val audit = tv(9f, false, th.muted).apply { maxLines = 10; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(ctx.dp(1.5f), 1f) }
     private val histBox = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, ctx.dpi(12), ctx.dpi(16)) }
     private val scroll = ScrollView(ctx).apply { isVerticalScrollBarEnabled = false; addView(histBox, LayoutParams(MATCH, WRAP)) }
-    private val disclaimer = tv(8.5f, false, th.muted).apply { text = "Leitura estatística, não é garantia. O Oráculo nunca envia ordens."; maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+    private val disclaimer = tv(8.5f, false, th.muted).apply { text = "Frases montadas por regras a partir da leitura; não é garantia. O Oráculo nunca envia ordens."; maxLines = 2; ellipsize = TextUtils.TruncateAt.END
         setPadding(0, 0, ctx.dpi(16), 0) }
     private val column = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
     private val circuit = Path(); private val trace = Paint(O_AA).apply { style = Paint.Style.STROKE; strokeWidth = ctx.dp(1f); color = oa(th.accent, (70 * th.decor).toInt()) }
@@ -540,7 +540,9 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
     }
 
     /** Called about once a second and on every message, on the main thread. */
-    fun set(v: OracleView?) {
+    private var mind: btc.engine.MindView? = null; private var roomTag = ""
+    fun set(v: OracleView?, m: btc.engine.MindView? = null, room: String = "") {
+        mind = m; roomTag = room
         val al = prefs.oracleAlpha.coerceIn(30, 100) / 100f; if (alpha != al) alpha = al
         if (v == null && started && cur == null) return
         started = true; cur = v; render(v)
@@ -588,7 +590,7 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
         // ---- the command band ----
         if (cmd == OracleCommand.NENHUM) band.content(v.state.label, oa(th.muted, 46), if (v.state == OracleState.ANALISANDO) th.text else sCol, oa(sCol, 150), prog, sig(v.forming))
         else { val ink = oink(col); band.content(cmd.label, col, ink, 0, prog, ink) }
-        symbol.oput(v.symbol); tint(col)
+        symbol.oput(if (roomTag.isEmpty()) v.symbol else roomTag); tint(col)
         // real events only: a new command animates the band once, a new headline pulses the avatar
         val ck = if (cm == null) 0L else cm.time * 31 + cm.command.ordinal + 1
         if (ck != cmdKey) { cmdKey = ck
@@ -598,7 +600,9 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
         speed = if (c == null) 0f else 25f + 110f * abs(c.score).toFloat().coerceAtMost(1f)
 
         // ---- the one line of the tiny bar and of the pill ----
-        val head = h?.text?.takeIf { it.isNotEmpty() } ?: WAITING
+        // the Oráculo speaks as one: its own sentence first, then what the whole says; the raw message stays in the history
+        val mv = mind; val said = mv?.talk?.firstOrNull()?.text
+        val head = if (said != null) "“$said”\n${mv.verdict}" + mv.talk.drop(1).take(2).joinToString("") { "\n${clock(it.time)}  ${it.text}" } else h?.text?.takeIf { it.isNotEmpty() } ?: WAITING
         line.oput(if (o != null) "alvo ${px(o.target)} · ${px(abs(o.target - v.price))} · ${v.opBars} candles"
             else if (head.length > LINE_CHARS) head.substring(0, LINE_CHARS).trimEnd() + "…" else head)
         if (minimized) { updateLoop(); return }
@@ -645,8 +649,11 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
             mb.append(" · recebido ").append(delta(e, cm.receivedMs)).append(" · calculado ").append(delta(e, cm.computedMs))
                 .append(" · exibido ").append(delta(e, cm.emittedMs)).append(" · total ").append(if (tot >= 0L) "$tot ms" else "–") }
         metaHas = true; meta.oput(mb)
-        auditHas = v.audit.isNotEmpty()
-        if (auditHas) { val ab = StringBuilder(); for (i in v.audit.indices) { if (i > 0) ab.append('\n'); ab.append("Auditor: ").append(v.audit[i]) }; audit.oput(ab) } else audit.oput("")
+        val wis = mv?.wisdom ?: emptyList(); auditHas = v.audit.isNotEmpty() || wis.isNotEmpty() || mv != null
+        if (auditHas) { val ab = StringBuilder()
+            if (mv != null) ab.append("Partes: ").append(mv.voices.joinToString(" · ") { it.name + (if (it.dir > 0) " ▲" else if (it.dir < 0) " ▼" else " •") })
+            for (w in wis) { if (ab.isNotEmpty()) ab.append('\n'); ab.append("Núcleo: ").append(w) }
+            for (a in v.audit) { if (ab.isNotEmpty()) ab.append('\n'); ab.append("Auditor: ").append(a) }; audit.oput(ab) } else audit.oput("")
         history(v.history)
         blocks(1 or (if (hasOp) 2 else 0) or (if (blockHas) 4 else 0) or (if (chart.hasContent) 8 else 0) or (if (hasCons) 16 else 0) or (if (auditHas) 32 else 0) or (if (histN > 0) 64 else 0))
         updateLoop()
@@ -693,7 +700,7 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
         val full = t == FULL; val chartMin = context.dpi(52); val histMin = context.dpi(64)
         var sGrid = hasOp; var sInfo = infoHas; var sBlock = blockHas; var sDisc = true
         var sChart = full && chart.hasContent; var sBar = full && hasCons; var sMeta = full && metaHas; var sAudit = full && auditHas; var sHist = full && histN > 0
-        var sHead = !sHist                                    // with the history on screen its first row already is the last message
+        var sHead = true                                      // the Oráculo's own sentence: the last thing to go
         val hGrid = if (sGrid) mh(grid, 5) else 0; val hInfo = if (sInfo) mh(info, 5) else 0; val hBlock = if (sBlock) mh(blockedTv, 4) else 0
         val hHead = mh(headTv, 5); val hDisc = mh(disclaimer, 4); val hBar = context.dpi(8)
         val hMeta = if (sMeta) mh(meta, 5) else 0; val hAudit = if (sAudit) mh(audit, 4) else 0
@@ -701,16 +708,16 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
         fun need() = (if (sGrid) hGrid else 0) + (if (sInfo) hInfo else 0) + (if (sBlock) hBlock else 0) + (if (sHead) hHead else 0) + (if (sDisc) hDisc else 0) +
             (if (sChart) hChart else 0) + (if (sBar) hBar else 0) + (if (sMeta) hMeta else 0) + (if (sAudit) hAudit else 0) + (if (sHist) hHist else 0)
         if (need() > rest) sAudit = false
-        if (need() > rest) sHead = false
         if (need() > rest) sHist = false
         if (need() > rest) sBar = false
         if (need() > rest) sMeta = false
         if (need() > rest) sChart = false
+        if (need() > rest) sHead = false
         if (need() > rest) sDisc = false
         if (need() > rest) sBlock = false
         if (need() > rest) sInfo = false
         if (need() > rest) sGrid = false
-        if (!sHead && !sHist && need() + hHead <= rest) sHead = true
+        if (!sHead && need() + hHead <= rest) sHead = true
         line.oshow(false); grid.oshow(sGrid); info.oshow(sInfo); blockedTv.oshow(sBlock); headTv.oshow(sHead); chart.oshow(sChart); bar.oshow(sBar)
         meta.oshow(sMeta); audit.oshow(sAudit); scroll.oshow(sHist); disclaimer.oshow(sDisc)
         // chart and history share what is left; alone, either takes it all

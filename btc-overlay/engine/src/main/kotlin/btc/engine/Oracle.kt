@@ -105,6 +105,8 @@ class OracleTick(
     val block: String = "", val reversal: Boolean = false,
     /** Seconds elapsed inside the M1 candle (60 = at the close). */
     val second: Int = 60, val eventMs: Long = 0, val receivedMs: Long = 0,
+    /** Side of the three operation rooms right now, asked only when an entry is about to be called (null = not available). */
+    val rooms: (() -> Int)? = null,
 )
 
 /** Live facts the app adds to an update. */
@@ -112,7 +114,9 @@ data class OracleInput(val closed: Boolean, val now: Long, val eventMs: Long = 0
                        /** Exchange event -> app, ms (-1 = unknown). */
                        val feedLatencyMs: Long = -1,
                        /** Reading of the three operation rooms at this moment; null = not computed. Reported with the entry, never used to gate it. */
-                       val rooms: RoomsView? = null)
+                       val rooms: RoomsView? = null,
+                       /** Highest and lowest trade since the previous update (NaN = only the price is known). */
+                       val high: Double = Double.NaN, val low: Double = Double.NaN)
 
 data class OracleView(
     val symbol: String, val time: Long, val state: OracleState, val headline: OracleMessage?, val consensus: OracleConsensus?,
@@ -290,7 +294,9 @@ class SpecialistMemory(private val cost: Double) {
  * update, inside the open candle too; stage 2 (validation) checks risk, spread, data and the stop before the
  * command is given. It follows its own virtual operation to the target, the stop, a reversal or the time limit.
  */
-class OracleDesk(val inst: Instrument, var level: OracleLevel = OracleLevel.AGRESSIVO, private val clock: () -> Long = { 0L }, private val config: () -> EngineConfig) {
+class OracleDesk(val inst: Instrument, var level: OracleLevel = OracleLevel.AGRESSIVO, private val clock: () -> Long = { 0L },
+                 /** The Oráculo's own rules about its own behaviour; each one only vetoes when the lab switched it on. */
+                 val wisdom: OracleWisdom = OracleWisdom(), private val config: () -> EngineConfig) {
     private val history = ArrayDeque<OracleMessage>()
     var op: OracleOp? = null; private set
     val memory = SpecialistMemory(inst.defaultCost)
@@ -303,7 +309,7 @@ class OracleDesk(val inst: Instrument, var level: OracleLevel = OracleLevel.AGRE
     private var state = OracleState.ANALISANDO; private var command = OracleCommand.NENHUM; private var commandMsg: OracleMessage? = null
     private var tick: OracleTick? = null; private var memBar = Long.MIN_VALUE
 
-    fun reset() { history.clear(); op = null; done.clear(); record = OracleRecord(); formDir = 0; fresh = false; blockDir = 0; blockUntilBar = Long.MIN_VALUE; saidOnce.clear(); saidBlock = ""
+    fun reset() { wisdom.reset(); history.clear(); op = null; done.clear(); record = OracleRecord(); formDir = 0; fresh = false; blockDir = 0; blockUntilBar = Long.MIN_VALUE; saidOnce.clear(); saidBlock = ""
         state = OracleState.ANALISANDO; command = OracleCommand.NENHUM; commandMsg = null; tick = null }
     fun drainTrades(): List<OracleTrade> { val l = done.toList(); done.clear(); return l }
 
@@ -322,7 +328,7 @@ class OracleDesk(val inst: Instrument, var level: OracleLevel = OracleLevel.AGRE
         val t = tick!!; val net = (px - o.entry) * o.dir - inst.defaultCost; val bars = (t.bar - o.bar).toInt()
         done += OracleTrade(o.dir, o.time, t.time, o.entry, px, net, bars, kind, o.second, o.level, o.kind)
         record = OracleRecord(record.ops + 1, record.wins + (if (net > 0) 1 else 0), record.targets + (if (kind == "ALVO") 1 else 0), record.stops + (if (kind == "STOP") 1 else 0), record.net + net)
-        op = null; saidOnce.clear()
+        op = null; saidOnce.clear(); wisdom.onTrade(done.last())
         if (kind == "STOP" || kind == "TEMPO") { blockDir = o.dir; blockUntilBar = t.bar + o.level.blockBars }
         out += say(if (kind == "ALVO") OracleState.ALVO else if (kind == "STOP") OracleState.INVALIDADA else OracleState.ENCERRADA, OracleCommand.SAIA, "$name: SAIA DO SCALP. $why", o.dir, o.time)
     }
@@ -373,14 +379,14 @@ class OracleDesk(val inst: Instrument, var level: OracleLevel = OracleLevel.AGRE
                 t.atr.isNaN() || t.atr <= 0 -> "volatilidade não medida"
                 stopDist < 2 * inst.defaultCost -> "stop de ${fmt(stopDist)} ficaria dentro do custo"
                 abs(target - t.price) < Oracle.MIN_REWARD * inst.defaultCost -> "alvo a ${fmt(abs(target - t.price))} não paga o custo da operação"
-                else -> ""
+                else -> wisdom.veto(det, t.time, t.rooms?.invoke() ?: 0)
             }
             if (why.isNotEmpty()) {
                 if (saidBlock != why) { saidBlock = why; out += say(OracleState.BLOQUEADA, OracleCommand.ATENCAO, "$name: ATENÇÃO. Entrada de ${side(det)} bloqueada: $why.", det, 0) }
             } else {
                 val strength = (100 * minOf(1.0, maxOf(abs(c.score), abs(c.fast)) / 0.8)).roundToInt()
                 val o = OracleOp(det, t.price, t.time, t.bar, t.atr, t.price - det * stopDist, target, p != null, p, how, strength, maxOf(abs(c.score), 0.05), t.second, lv, kind)
-                op = o; saidOnce.clear(); fresh = false
+                op = o; saidOnce.clear(); fresh = false; wisdom.onEntry(t.time)
                 val tgt = if (p != null) "Alvo projetado ${fmt(target)} em ${p.barsLow} a ${p.barsHigh} candles (chance histórica ${(p.probability * 100).roundToInt()}%)" else "Alvo técnico ${fmt(target)} (1 ATR, sem histórico para projetar)"
                 out += say(OracleState.ATIVA, if (det > 0) OracleCommand.COMPRA else OracleCommand.VENDA,
                     "$name: ${side(det).uppercase()} VALIDADA a ${fmt(t.price)}. Entre no scalp. Motivo: $how. $tgt. Stop técnico ${fmt(o.stop)}. Força $strength.$roomsNote", det, o.time)
@@ -435,7 +441,7 @@ class OracleDesk(val inst: Instrument, var level: OracleLevel = OracleLevel.AGRE
         }
         val second = ((now - sig.time) / 1000).toInt().coerceIn(0, 60)
         var why = ""
-        val t = OracleTick(now, sig.time / 60_000, px, px, px, inp.closed, f.atr[i], cons, sig.pos?.dir ?: sig.early, block, sig.reversal && sig.pos?.dir == op?.dir, if (inp.closed) 60 else second, inp.eventMs, inp.receivedMs)
+        val t = OracleTick(now, sig.time / 60_000, px, if (inp.high.isNaN()) px else maxOf(px, inp.high), if (inp.low.isNaN()) px else minOf(px, inp.low), inp.closed, f.atr[i], cons, sig.pos?.dir ?: sig.early, block, sig.reversal && sig.pos?.dir == op?.dir, if (inp.closed) 60 else second, inp.eventMs, inp.receivedMs, inp.rooms?.let { r -> { r.dir } })
         val said = step(t) { d, strong -> Oracle.project(inst.symbol, f, i, d, strong, cfg) { why = it } }
         // what the window shows as projection: the operation's own, else the indicative one of the side being read
         val o = op; val look = if (o != null) 0 else if (formDir != 0) formDir else cons.dir

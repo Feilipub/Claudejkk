@@ -105,6 +105,9 @@ class CryptoActivity : Activity() {
         } finally { busy.set(false) } }
     }
     private var offlineSwing = false
+    /** What the lab measured for this coin and timeframe, in one honest line. */
+    private fun measured(iv: String): String { val sym = Crypto.coins[coin].first; val m = btc.engine.CoinStats.table["$sym/$iv"] ?: return "\nMedição: não há para $sym neste tempo gráfico."
+        return String.format(java.util.Locale("pt", "BR"), "\nMedido (%s, %s): %.0f operações, %.0f%% no lucro, média bruta %+.2f%%, líquida %+.2f%% com custo suposto de %.2f%%.%s", sym, iv, m[0], m[1] * 100, m[2], m[3], btc.engine.CoinStats.costPct, if (m[0] < 100) " Poucas operações: é ruído, não prova." else "") }
     private val busyScalp = java.util.concurrent.atomic.AtomicBoolean(false); private val busySwing = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /** Swing pane for the chosen timeframe, plus how the three timeframes line up. */
@@ -113,7 +116,7 @@ class CryptoActivity : Activity() {
         val teams = swingViews.map { it?.team() }
         val main = teams.getOrNull(tf)?.dir ?: 0; val same = teams.count { it != null && it.dir != 0 && it.dir == main }
         align.text = tfs.indices.joinToString("   ") { k -> tfs[k].second + " " + (teams[k]?.let { if (it.dir > 0) "▲ COMPRA" else if (it.dir < 0) "▼ VENDA" else "· NEUTRO" } ?: "–") } +
-            (if (main == 0) "\nSem lado no ${tfs[tf].second}." else "\n$same de 3 tempos gráficos a favor" + (if (same == 3) " — alinhados" else if (same == 1) " — só o ${tfs[tf].second}: cuidado" else "")) + "\nH4 e D1: sem medição nenhuma. Stop e alvo do swing: calculados, não medidos."
+            (if (main == 0) "\nSem lado no ${tfs[tf].second}." else "\n$same de 3 tempos gráficos a favor" + (if (same == 3) " — alinhados" else if (same == 1) " — só o ${tfs[tf].second}: cuidado" else "")) + measured(tfs[tf].first)
         if (v == null) { outlook.text = ""; ladder.set(Double.NaN, Double.NaN, Double.NaN, 0, emptyList(), emptyList()); return }
         val t = v.team(); val s = Crypto.swing(v, t)
         outlook.text = Crypto.outlook(v, t, s, tfs[tf].second).joinToString("\n") { "• $it" }

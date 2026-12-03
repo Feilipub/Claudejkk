@@ -18,6 +18,7 @@ enum class PanelMode(val label: String) { COMPACTO("Compacto"), DETALHADO("Detal
 
 /** Colour themes of the floating windows. [decor] = how much background artwork (circuit lines, grid, glow) the theme draws, 0..1. */
 enum class PanelTheme(val label: String, val surface: Int, val surface2: Int, val text: Int, val muted: Int, val accent: Int, val decor: Float) {
+    MIAMI("Miami noir (FRC)", Color.parseColor("#070506"), Color.parseColor("#170D10"), Color.parseColor("#FAF5E6"), Color.parseColor("#B8A88A"), Color.parseColor("#D4AF37"), 1f),
     FUTURISTA("Futurista escuro", Color.parseColor("#070D18"), Color.parseColor("#0E1A2E"), Color.parseColor("#F1F5F9"), Color.parseColor("#8DA2C0"), Color.parseColor("#F7931A"), 1f),
     NEON("Preto e neon", Color.parseColor("#000000"), Color.parseColor("#0A0A12"), Color.parseColor("#FFFFFF"), Color.parseColor("#A1A1AA"), Color.parseColor("#39FF14"), 1f),
     AZUL("Tecnológico azul", Color.parseColor("#04121F"), Color.parseColor("#082338"), Color.parseColor("#E0F2FE"), Color.parseColor("#7DD3FC"), Color.parseColor("#38BDF8"), 0.8f),
@@ -40,6 +41,8 @@ enum class TapAction(val label: String) { ALTERNAR("Alternar tamanho"), ESPECIAL
  */
 class Prefs(ctx: Context) {
     private val p = ctx.getSharedPreferences("btc_overlay", Context.MODE_PRIVATE)
+    // 6.0 turned the whole interface to the Miami noir look: applied once, the user can pick another theme afterwards
+    init { if (!p.getBoolean("noir60", false)) p.edit().putBoolean("noir60", true).putString("theme", PanelTheme.MIAMI.name).apply() }
     private fun b(k: String, d: Boolean) = p.getBoolean(k, d)
     private fun i(k: String, d: Int) = p.getInt(k, d)
     private fun set(k: String, v: Any) { val e = p.edit(); when (v) { is Boolean -> e.putBoolean(k, v); is Int -> e.putInt(k, v); is String -> e.putString(k, v); is Long -> e.putLong(k, v) }; e.apply() }
@@ -71,7 +74,7 @@ class Prefs(ctx: Context) {
 
     // ---- main panel ----
     var mode: PanelMode get() = en("mode", PanelMode.DETALHADO); set(v) = set("mode", v.name)
-    var theme: PanelTheme get() = en("theme", PanelTheme.FUTURISTA); set(v) = set("theme", v.name)
+    var theme: PanelTheme get() = en("theme", PanelTheme.MIAMI); set(v) = set("theme", v.name)
     var colors: SignalColors get() = en("colors", SignalColors.CLASSICO); set(v) = set("colors", v.name)
     var panelX: Int get() = i("px", 24); set(v) = set("px", v)
     var panelY: Int get() = i("py", 360); set(v) = set("py", v)
@@ -119,6 +122,11 @@ class Prefs(ctx: Context) {
     fun saveOracleMemory(sym: String, s: String) = set("omem_" + sym, s)
     var oracleVisible: Boolean get() = b("ovis", true); set(v) = set("ovis", v)
     var roomsVisible: Boolean get() = b("rvis", true); set(v) = set("rvis", v)
+    /** Open operation of the rooms, kept across a restart ("" = none). */
+    var roomOp: String get() = p.getString("rop", "") ?: ""; set(v) { p.edit().putString("rop", v).apply() }
+    /** True while the panel is supposed to be running, and the last moment it was seen alive: how an unexpected kill is noticed. */
+    var runFlag: Boolean get() = b("runflag", false); set(v) = set("runflag", v)
+    var alive: Long get() = p.getLong("alive", 0L); set(v) { p.edit().putLong("alive", v).apply() }
     var roomsMin: Boolean get() = b("rmin", false); set(v) = set("rmin", v)
     var roomsX: Int get() = i("rx", 24); set(v) = set("rx", v)
     var roomsY: Int get() = i("ry", 420); set(v) = set("ry", v)
@@ -137,6 +145,8 @@ class Prefs(ctx: Context) {
     var alertBtc: Boolean get() = b("alBtc", true); set(v) = set("alBtc", v)
     var alertGold: Boolean get() = b("alGold", true); set(v) = set("alGold", v)
     var alertRepeatSec: Int get() = i("alRep", 60); set(v) = set("alRep", v)
+    /** The Oráculo says its entry, exit and warning sentences aloud with the phone's own speech engine. */
+    var oracleVoice: Boolean get() = b("ovoice", true); set(v) = set("ovoice", v)
     var sound: Boolean get() = b("sound", true); set(v) = set("sound", v)
     /** 0 = short beeps, 1 = double tones, 2 = soft acknowledgement tones. */
     var soundStyle: Int get() = i("sStyle", 0); set(v) = set("sStyle", v)

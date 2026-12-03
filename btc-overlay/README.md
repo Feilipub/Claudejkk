@@ -1,6 +1,15 @@
-# FRC Trader · BTC Signal 5.9 — central de scalping M1 com painéis flutuantes, 50 especialistas e 3 salas de operação
+# FRC Trader · BTC Signal 6.0 — central de scalping M1 com painéis flutuantes, 50 especialistas, 3 salas de operação e Oráculo de uma só voz
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
+
+## 6.0.0 — Oráculo de uma só voz, pendências da auditoria e visual Miami noir
+
+- **Oráculo, uma só voz** (`OracleMind.kt`): especialistas, leitura rápida, motor de sinais, salas e equipe são contados como partes de uma mente. Ele fala em frases de gente ("Agora. Entra na COMPRA a…", "Está contra a gente…", "Alvo batido. Sai agora…"), mostra as partes e, se ligado, fala em voz alta pelo sintetizador do telefone. As frases são montadas por regras fixas a partir da leitura: não há modelo de linguagem e nenhum número é inventado.
+- **Núcleo próprio** (`OracleWisdom`): três regras sobre o próprio comportamento (contra as salas, serrote, perdas seguidas). Medidas no laboratório: nenhuma melhorou a validação por margem real, então **nenhuma veta entrada**; ficam como observação dita pelo Oráculo. Tabela em `docs/scalp-lab-report.md`, seção "Núcleo do Oráculo".
+- **Pendências da auditoria 5.9, todas feitas**: etiqueta "SALA EM OPERAÇÃO" no painel e no Oráculo; máxima e mínima dos negócios entre duas atualizações (alvo/stop tocados por um instante contam); aviso quando o sistema encerra o painel (notificação por alarme a cada ~3 min e cartão na tela inicial; o painel nunca é religado sozinho); a operação das salas sobrevive a reinício; outras moedas e swing H1/H4/D1 medidos em `docs/coins-lab.md`.
+- **Visual**: tema "Miami noir (FRC)" em todo o aplicativo e nas janelas (preto, ouro, vermelho), banner novo na tela inicial, abertura com globo dourado e néon; a abertura aparece sempre uma vez depois de cada atualização. Desenho original: nenhuma imagem, personagem ou fala de filme é reproduzida.
+
+Não verificado: nada foi executado em aparelho. A voz depende de o telefone ter voz em português instalada.
 
 ## 5.9.0 — Auditoria dos 15 traders e correções
 

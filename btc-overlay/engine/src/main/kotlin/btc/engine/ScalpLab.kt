@@ -186,7 +186,8 @@ fun scalpLab(args: Array<String>) {
     for (id in (1..Specialists.COUNT).filter { it != Specialists.RISK }) { val row = DoubleArray(3)
         for (cx in 0..2) { val v = calls(trainA, valA, chosen) { if (bucket[it].toInt() / 4 == cx) spec[id - 1][it].toInt() else 0 }; row[cx] = if (v.first >= 200) v.second else 0.0 }
         ctxTable[id] = row }
-    val (useCtx, levelStats) = oracleSupreme(f, times, spec, trigP[0], bucket, cfg, inst, valA, testA, n, cost, ctxTable) { out(it) }
+    val roomsMemo = java.util.concurrent.ConcurrentHashMap<Int, Int>()
+    val (useCtx, levelStats, wise) = oracleSupreme(f, times, spec, trigP[0], bucket, cfg, inst, valA, testA, n, cost, ctxTable, { i -> roomsMemo.getOrPut(i) { if (i < RoomCtx.WINDOW) 0 else Rooms.evaluate(candles.subList(i - RoomCtx.WINDOW + 1, i + 1), times[i])?.dir ?: 0 } }) { out(it) }
     File(args[2]).writeText(sb.toString())
 
     // ---- generated calibration tables ----
@@ -202,6 +203,7 @@ fun scalpLab(args: Array<String>) {
         oTable.keys.sorted().joinToString(",\n") { String.format(Locale.US, "        %d to doubleArrayOf(%.1f, %.3f, %.3f, %.3f, %.3f, %.1f, %.1f)", it, oTable[it]!![0], oTable[it]!![1], oTable[it]!![2], oTable[it]!![3], oTable[it]!![4], oTable[it]!![5], oTable[it]!![6]) } + "))\n}\n")
     g.setLength(g.length - 2)
     g.append("    /** Per-context weights were better than static ones on validation. */\n    const val ctxWeights = $useCtx\n")
+    g.append("    /** The Oráculo's own veto rules that improved validation: against the rooms, chop, loss streak. */\n    const val mindRooms = ${wise[0]}; const val mindChop = ${wise[1]}; const val mindStreak = ${wise[2]}\n")
     g.append("    /** Oráculo level -> [operations per day, share with net profit, profit factor, net result per operation in USD per 1 BTC]. TEST period (out of sample), closed candles. */\n    val oracleLevels: Map<String, DoubleArray> = mapOf(" + levelStats.keys.sorted().joinToString(", ") { String.format(Locale.US, "\"%s\" to doubleArrayOf(%.1f, %.3f, %.2f, %.2f)", it.name, levelStats[it]!![0], levelStats[it]!![1], levelStats[it]!![2], levelStats[it]!![3]) } + ")\n")
     g.append("    /** specialist id -> share right after cost by trend context (weak, moderate, strong; 0 = too few calls). Training period. */\n    val specialistCtx: Map<Int, DoubleArray> = mapOf(" + ctxTable.keys.sorted().joinToString(", ") { String.format(Locale.US, "%d to doubleArrayOf(%.3f, %.3f, %.3f)", it, ctxTable[it]!![0], ctxTable[it]!![1], ctxTable[it]!![2]) } + ")\n}\n")
     File(args[3]).writeText(g.toString())

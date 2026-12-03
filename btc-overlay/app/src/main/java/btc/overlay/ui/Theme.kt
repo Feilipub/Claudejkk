@@ -6,21 +6,21 @@ import android.graphics.Typeface
 
 /** Visual tokens shared by the overlay and the setup screen. */
 object Theme {
-    val BG = Color.parseColor("#0B1220")          // app background
-    val SURFACE = Color.parseColor("#EB0F172A")   // glass card (92% alpha)
-    val CARD = Color.parseColor("#111A2E")
-    val STROKE = Color.parseColor("#1E293B")
-    val TEXT = Color.parseColor("#F8FAFC")
-    val MUTED = Color.parseColor("#94A3B8")
+    val BG = Color.parseColor("#070506")          // app background: warm black (Miami noir)
+    val SURFACE = Color.parseColor("#EB120B0D")   // glass card (92% alpha)
+    val CARD = Color.parseColor("#150E10")
+    val STROKE = Color.parseColor("#4A3A1E")          // dark gold line
+    val TEXT = Color.parseColor("#FAF5E6")
+    val MUTED = Color.parseColor("#B8A88A")
     val BUY = Color.parseColor("#22C55E")
     val BUY_SOFT = Color.parseColor("#3322C55E")
     val SELL = Color.parseColor("#EF4444")
     val SELL_SOFT = Color.parseColor("#33EF4444")
-    val IDLE = Color.parseColor("#64748B")
+    val IDLE = Color.parseColor("#7A6E5C")
     val EXIT = Color.parseColor("#F97316")        // SAIA DA OPERAÇÃO
     val REVERSAL = Color.parseColor("#EAB308")    // POSSÍVEL REVERSÃO
     val WAIT = Color.parseColor("#CBD5E1")        // AGUARDANDO
-    val ACCENT = Color.parseColor("#F7931A")      // bitcoin orange
+    val ACCENT = Color.parseColor("#D4AF37")      // gold
 
     val BOLD: Typeface = Typeface.create("sans-serif", Typeface.BOLD)
     val MEDIUM: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)

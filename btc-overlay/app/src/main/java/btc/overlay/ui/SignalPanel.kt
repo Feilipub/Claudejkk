@@ -33,7 +33,9 @@ import kotlin.math.sin
 /** What the main floating panel displays. [signal] is null until the first analysis. */
 class PanelData(val signal: ScalpSignal?, val conn: ConnStatus?, val secondsToClose: Int, val source: String, val lastAlert: String = "",
                 /** Latest real M1 candles of the instrument (oldest first, the last one may still be open); empty when there is no data. */
-                val recent: List<btc.engine.Candle> = emptyList())
+                val recent: List<btc.engine.Candle> = emptyList(),
+                /** The operation the rooms are in right now, in one line ("" = none): the same tag is shown on every window. */
+                val room: String = "")
 
 /**
  * FLOATING CONTROL CENTER: one Canvas-drawn HUD that adapts to any window size. It holds no logic of
@@ -184,6 +186,7 @@ class SignalPanel(ctx: Context, private val prefs: Prefs) : FrameLayout(ctx), Fl
                 i2.line("Validade: ${g.validity}")
             }
         }
+        if (d.room.isNotEmpty()) i1.line(d.room)
         if (d.lastAlert.isNotEmpty()) i1.line("Aviso: ${d.lastAlert}")
         if (prefs.showConnection) {
             i2.line(listOf(d.source, d.conn?.let { conn(it) } ?: "", g?.let { "dados ${it.dataQuality}%" } ?: "").filter { it.isNotEmpty() }.joinToString("  ·  "))
