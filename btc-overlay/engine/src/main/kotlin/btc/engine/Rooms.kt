@@ -66,11 +66,40 @@ data class RoomView(val index: Int, val name: String, val focus: String, val vot
 /** What history showed for one combination of rooms ([Rooms.key]): the holding time that did best and how it did, after costs. */
 data class RoomPlan(val minutes: Int, val n: Int, val win: Double, val exp: Double)
 
-data class RoomsView(val time: Long, val rooms: List<RoomView>, val dir: Int, val key: Int, val plan: RoomPlan?) {
+/** The whole team counted together: every trader of the rooms plus, when given, the specialists. [story] says in one line what the market is doing. */
+data class TeamView(val buy: Int, val sell: Int, val dir: Int, val story: String, val target: Double) {
+    val label get() = if (dir > 0) "COMPRA" else if (dir < 0) "VENDA" else "NEUTRO"
+}
+
+data class RoomsView(val time: Long, val rooms: List<RoomView>, val dir: Int, val key: Int, val plan: RoomPlan?,
+                     val price: Double = Double.NaN, val atr: Double = Double.NaN,
+                     /** Nearest level above / below the price: a recent high or low (20, 60, 120 candles) or a round number, at least 0.3 ATR away. */
+                     val up: Double = Double.NaN, val down: Double = Double.NaN) {
+    /**
+     * One side wins with a lead of [Team.MIN_LEAD] votes, so the team is rarely neutral. The line of text is a
+     * description of real levels and votes, not a forecast: "buscando o alvo" names the nearest level on the team's side.
+     */
+    fun team(extraBuy: Int = 0, extraSell: Int = 0): TeamView {
+        val b = buy + extraBuy; val s = sell + extraSell
+        val d = if (b - s >= Team.MIN_LEAD) 1 else if (s - b >= Team.MIN_LEAD) -1 else 0
+        val rev = rooms.getOrNull(1)?.dir ?: 0
+        fun px(x: Double) = if (x.isNaN()) "–" else String.format(java.util.Locale("pt", "BR"), if (x >= 1000) "%,.0f" else "%,.2f", x)
+        val story = when {
+            d != 0 && rev == -d -> "Mercado preparando reversão para ${if (d > 0) "baixo" else "cima"}: sala Reversão contra a equipe · nível ${px(if (d > 0) down else up)}"
+            d > 0 -> "O preço está buscando o alvo ${px(up)}"
+            d < 0 -> "O preço está buscando o alvo ${px(down)}"
+            rev != 0 -> "Mercado preparando reversão para ${if (rev > 0) "cima" else "baixo"} · nível ${px(if (rev > 0) up else down)}"
+            else -> "Mercado sem direção entre ${px(down)} e ${px(up)}"
+        }
+        return TeamView(b, s, d, story, if (d > 0) up else if (d < 0) down else Double.NaN)
+    }
+
     val buy get() = rooms.sumOf { it.buy }; val sell get() = rooms.sumOf { it.sell }
     val agree get() = rooms.count { it.dir != 0 && it.dir == dir }; val against get() = rooms.count { it.dir != 0 && it.dir == -dir }
     val summary get() = rooms.joinToString(" · ") { "${it.name} ${it.buy}×${it.sell}" }
 }
+
+object Team { const val MIN_LEAD = 4 }
 
 object Rooms {
     const val SIZE = 50
@@ -153,7 +182,10 @@ object Rooms {
         }
         val dir = RoomCtx.sgn(rooms.sumOf { it.dir }.toDouble())
         val k = if (dir == 0) -1 else key(rooms.map { it.dir }, dir)
-        return RoomsView(time, rooms, dir, k, plans[k])
+        val p = x.c[x.i]; val gap = 0.3 * x.atr; val step = Math.pow(10.0, Math.floor(Math.log10(p))) / 20
+        val up = listOf(x.hi(20), x.hi(60), x.hi(120), (Math.floor(p / step) + 1) * step, (Math.floor(p / step) + 2) * step).filter { it > p + gap }.minOrNull() ?: Double.NaN
+        val down = listOf(x.lo(20), x.lo(60), x.lo(120), (Math.ceil(p / step) - 1) * step, (Math.ceil(p / step) - 2) * step).filter { it < p - gap }.maxOrNull() ?: Double.NaN
+        return RoomsView(time, rooms, dir, k, plans[k], p, x.atr, up, down)
     }
 }
 
@@ -174,7 +206,7 @@ data class RoomTrade(val dir: Int, val entry: Double, val exit: Double, val star
  * the one that did best in history for that combination of rooms ([RoomPlan]); a combination never
  * measured gives no instruction. One instruction per change of side: a standing reading is not repeated.
  */
-class RoomsDesk(private val holdMs: Long = 3000) {
+class RoomsDesk(private val holdMs: Long = 3000, /** The opposite side must stand this long before an early FECHE (avoids closing on a flicker). */ private val flipMs: Long = holdMs) {
     var op: RoomOp? = null; private set
     private var lastDir = 0; private var seenDir = 0; private var seenSince = 0L
     val trades = ArrayList<RoomTrade>()
@@ -188,7 +220,7 @@ class RoomsDesk(private val holdMs: Long = 3000) {
         val out = ArrayList<RoomAlert>(2)
         val cur = op
         if (cur != null) {
-            val flipped = steady && v.dir == -cur.dir
+            val flipped = v.dir == -cur.dir && now - seenSince >= flipMs
             if (now >= cur.end || flipped) {
                 val why = if (flipped) "as salas viraram para ${if (v.dir > 0) "COMPRA" else "VENDA"}" else "tempo do scalp de ${cur.minutes} min encerrado"
                 out += RoomAlert(now, RoomAlertKind.FECHE, cur.dir, cur.minutes, "FECHE A OPERAÇÃO", why)

@@ -189,3 +189,23 @@ Chamada = candle em que o trader toma um lado que não tinha no candle anterior.
 | T-48 | Tendência | Momentum longo | 20 candles, acima de 0,5 ATR·√n | 36930 | 39.9% | -5.95 |
 | T-49 | Tendência | Momentum longo | 30 candles, acima de 0,5 ATR·√n | 30886 | 40.2% | -5.99 |
 | T-50 | Tendência | Momentum longo | 45 candles, acima de 0,5 ATR·√n | 25625 | 39.9% | -6.00 |
+
+## 4. Equipe inteira (150 traders) por maioria simples, período de teste
+
+Lado = vantagem de 4 votos ou mais. Sinal = candle em que o lado muda. A equipe teve lado em 93.2% das leituras.
+
+| Segurar | Sinais | Acerto líquido | Expectativa | Antes do custo |
+|---|---|---|---|---|
+| 1 min | 59384 | 38.5% | -4.99 | 1.41 |
+| 2 min | 59384 | 41.6% | -5.39 | 1.01 |
+| 5 min | 59384 | 44.3% | -5.58 | 0.82 |
+
+## 5. Swing trade: a mesma equipe em candles de 1 hora, período de teste
+
+Candles de 1 hora montados dos mesmos dados. Nenhuma escolha de parâmetro foi feita para o swing. A equipe teve lado em 93.1% das leituras.
+
+| Segurar | Sinais | Acerto líquido | Expectativa | Antes do custo |
+|---|---|---|---|---|
+| 4 h | 930 | 48.0% | -9.91 | -3.51 |
+| 12 h | 930 | 47.4% | -20.32 | -13.92 |
+| 24 h | 930 | 50.5% | 9.08 | 15.48 |

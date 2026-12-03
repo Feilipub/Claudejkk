@@ -20,7 +20,7 @@ import java.util.Locale
  * history measured for the combination on screen. Drag it anywhere; a tap opens the rooms screen.
  */
 class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
-    private val head = tv(10f, Theme.MUTED, false); private val big = tv(17f, Color.WHITE, true); private val votes = tv(11f, Theme.TEXT, false); private val stat = tv(10f, Theme.MUTED, false)
+    private val head = tv(10f, Theme.MUTED, false); private val big = tv(17f, Color.WHITE, true); private val votes = tv(11f, Theme.TEXT, false); private val stat = tv(10f, Theme.MUTED, false); private val team = tv(12f, Theme.TEXT, true); private val story = tv(11.5f, Theme.ACCENT, false)
     private val bigBg = GradientDrawable().apply { cornerRadius = ctx.dp(10f) }
     private var live: RoomsLive? = null
     private val tick = object : Runnable { override fun run() { paint(); postDelayed(this, 250) } }
@@ -28,9 +28,9 @@ class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
     init {
         orientation = VERTICAL; setPadding(ctx.dpi(10), ctx.dpi(7), ctx.dpi(10), ctx.dpi(8)); minimumWidth = ctx.dpi(230)
         background = GradientDrawable().apply { cornerRadius = ctx.dp(14f); setColor(Color.parseColor("#F00B1220")); setStroke(ctx.dpi(1), Theme.STROKE) }
-        head.text = "SALA DE OPERAÇÃO · 150 traders"; head.letterSpacing = 0.08f
+        head.text = "SALA DE OPERAÇÃO · 50 especialistas + 150 traders"; head.letterSpacing = 0.08f
         big.background = bigBg; big.gravity = Gravity.CENTER; big.setPadding(ctx.dpi(8), ctx.dpi(7), ctx.dpi(8), ctx.dpi(7)); big.maxLines = 2
-        addView(head); addView(big, lp(5)); addView(votes, lp(5)); addView(stat, lp(2))
+        addView(head); addView(big, lp(5)); addView(team, lp(6)); addView(story, lp(2)); addView(votes, lp(5)); addView(stat, lp(2))
         paint()
     }
 
@@ -44,7 +44,7 @@ class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
 
     private fun paint() {
         val l = live; val now = System.currentTimeMillis(); val v = l?.view
-        if (l == null || v == null || now - v.time > 15_000) { big.put("AGUARDANDO DADOS"); bigBg.setColor(Theme.STROKE); votes.put("as salas precisam de 140 candles de M1"); stat.put(""); return }
+        if (l == null || v == null || now - v.time > 15_000) { big.put("AGUARDANDO DADOS"); bigBg.setColor(Theme.STROKE); votes.put("as salas precisam de 140 candles de M1"); stat.put(""); team.put(""); story.put(""); return }
         val op = l.op; val last = l.last
         when {
             op != null -> { val left = ((op.end - now) / 1000).coerceAtLeast(0)
@@ -55,6 +55,9 @@ class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
             v.dir != 0 -> { big.put("LADO " + (if (v.dir > 0) "COMPRA" else "VENDA") + " MANTIDO\nsem novo sinal: aguarde a próxima virada"); bigBg.setColor(Theme.STROKE) }
             else -> { big.put("AGUARDE\nsalas sem lado definido"); bigBg.setColor(Theme.STROKE) }
         }
+        val t = l.team
+        team.put(if (t == null) "" else "EQUIPE " + t.label + " · " + t.buy + " × " + t.sell); team.setTextColor(if (t == null || t.dir == 0) Theme.TEXT else if (t.dir > 0) Theme.BUY else Theme.SELL)
+        story.put(t?.story ?: "")
         votes.put(v.rooms.joinToString("  ") { it.name + " " + it.buy + "×" + it.sell + (if (it.dir > 0) " ▲" else if (it.dir < 0) " ▼" else " ·") })
         val p = op?.plan ?: v.plan
         stat.put(if (p == null) "compra × venda em cada sala de 50" else String.format(Locale("pt", "BR"), "histórico: %.0f%% de acerto, US$ %+.2f por operação a 1 BTC (%d casos)", p.win * 100, p.exp, p.n))

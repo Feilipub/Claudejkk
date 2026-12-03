@@ -26,6 +26,7 @@
 
         <activity android:name=".StatsActivity" android:exported="false" />
         <activity android:name=".RoomsActivity" android:exported="false" />
+        <activity android:name=".CryptoActivity" android:exported="false" />
         <activity android:name=".IndicatorsActivity" android:exported="false" />
         <activity android:name=".RobotSetupActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
 

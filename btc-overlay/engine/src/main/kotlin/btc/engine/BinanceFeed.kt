@@ -214,5 +214,5 @@ class BinanceFeed(
 
     companion object { const val MIN_BARS = 120
         /** At most one analysis per this interval is triggered by trades; kline events always publish. */
-        const val TRADE_PUBLISH_MS = 400L }
+        const val TRADE_PUBLISH_MS = 150L }
 }

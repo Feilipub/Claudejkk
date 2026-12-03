@@ -2,6 +2,10 @@
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
 
+## 5.6.0 — Equipe, alvo/reversão, criptomoedas e swing
+
+Voto único da equipe (50 especialistas + 150 traders, vantagem de 4 votos: lado em 93% das leituras), linha de leitura do mercado ("O preço está buscando o alvo…", "Mercado preparando reversão…") com níveis reais, preço publicado a cada 150 ms, FECHE por virada só depois de 10 s de confirmação, e a tela Criptomoedas (8 moedas da Binance, scalp M1 e swing H1 com entrada, stop e saída). Medição em [`docs/rooms-lab.md`](docs/rooms-lab.md) §4–5: a equipe continua negativa depois do custo e o swing não mostrou vantagem; as outras moedas não têm medição.
+
 ## 5.5.0 — Salas de operação
 
 Três salas (Impulso, Reversão, Tendência) com 50 traders cada: 150 agentes de regras fixas, votando sobre os candles reais. As salas dão instruções com relógio — COMPRA/VENDA — SCALP RÁPIDO (1 MIN), FAÇA 2 MINUTOS DE SCALP, SCALP LONGO — 5 MINUTOS, FECHE A OPERAÇÃO — numa faixa flutuante própria, e a leitura delas segue junto com cada entrada do Oráculo. Tela "Salas de operação" com cada trader, regra, voto ao vivo e acerto medido. Medição em [`docs/rooms-lab.md`](docs/rooms-lab.md) e resumo em [`docs/btc-signal-5.5.md`](docs/btc-signal-5.5.md): 36% de acerto e −US$ 5,16 por operação depois do custo (teste fora da amostra); +US$ 1,24 antes do custo.

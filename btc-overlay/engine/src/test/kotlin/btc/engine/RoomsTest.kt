@@ -59,3 +59,20 @@ class RoomsTest {
         assertEquals(1, d.update(view(1, plan), 100.0, 5000).size)
     }
 }
+
+class CryptoTest {
+    @Test fun klines_are_parsed_and_an_error_body_gives_nothing() {
+        val cs = Crypto.parseKlines("""[[1700000000000,"100.5","101.0","99.0","100.0","12.5",1700000059999,"1250.0",42,"7.5","750.0","0"],[1700000060000,"100.0","102.0","100.0","101.5","3.0",1700000119999,"300.0",10,"1.0","100.0","0"]]""")
+        assertEquals(2, cs.size); assertEquals(101.5, cs[1].close); assertEquals(7.5, cs[0].takerBuy); assertEquals(42.0, cs[0].trades)
+        assertTrue(Crypto.parseKlines("""{"code":-1121,"msg":"Invalid symbol."}""").isEmpty())
+    }
+
+    @Test fun the_team_is_rarely_neutral_and_the_swing_plan_puts_the_stop_on_the_losing_side() {
+        val up = List(RoomCtx.WINDOW) { k -> val p = 3000.0 + k * 2.0; Candle(Fixtures.T0 + k * 3_600_000L, p - 1.6, p + 1, p - 2.6, p, 10.0, 100.0, 7.0) }
+        val v = assertNotNull(Rooms.evaluate(up, 0, emptyMap())); val t = v.team()
+        assertEquals(1, t.dir); assertTrue(t.buy - t.sell >= Team.MIN_LEAD); assertTrue(t.story.isNotEmpty())
+        val s = assertNotNull(Crypto.swing(v))
+        assertTrue(s.stop < s.entry && s.target > s.entry); assertEquals(2 * v.atr, s.risk, 1e-9)
+        assertNull(Crypto.swing(v, TeamView(10, 10, 0, "", Double.NaN)))
+    }
+}

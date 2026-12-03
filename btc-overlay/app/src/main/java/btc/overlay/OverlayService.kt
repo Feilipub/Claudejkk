@@ -170,7 +170,7 @@ class OverlayService : Service() {
     }
 
     // ---- operation rooms ----
-    private val roomViews = HashMap<String, RoomsView?>(); private val roomsDesk = RoomsDesk(); private var lastRoomAlert: RoomAlert? = null
+    private val roomViews = HashMap<String, RoomsView?>(); private val roomsDesk = RoomsDesk(flipMs = 10_000); private var lastRoomAlert: RoomAlert? = null
     private var roomsWin: RoomsWindow? = null
 
     private fun showRooms() {
@@ -259,8 +259,8 @@ class OverlayService : Service() {
         if (sym == "BTCUSDT") {
             val ra = if (stale || !connected) emptyList() else roomsDesk.update(rv, g.price, now)
             if (ra.isNotEmpty()) { lastRoomAlert = ra.last(); main.post { ra.forEach(::deliverRoom) } }
-            LiveState.rooms[sym] = RoomsLive(rv, roomsDesk.op, lastRoomAlert)
-        } else LiveState.rooms[sym] = RoomsLive(rv, null, null)
+            LiveState.rooms[sym] = RoomsLive(rv, roomsDesk.op, lastRoomAlert, rv?.team(pn?.buyers?.size ?: 0, pn?.sellers?.size ?: 0))
+        } else LiveState.rooms[sym] = RoomsLive(rv, null, null, rv?.team(pn?.buyers?.size ?: 0, pn?.sellers?.size ?: 0))
     }
 
     private fun toTrade(t: ScalpTrade) = Trade(t.dir, t.entryTime, t.exitTime, t.entry, t.exit, t.pnlNet, t.bars, Grade.entries[minOf(t.quality.ordinal, 3)], t.regime, t.reason.replace(',', ' '), 0.0, 0.0)

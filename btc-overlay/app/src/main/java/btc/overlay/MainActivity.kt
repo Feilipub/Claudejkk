@@ -20,7 +20,7 @@ import btc.overlay.ui.Ui.lp
 import btc.overlay.ui.Ui.segmented
 import btc.overlay.ui.Ui.text
 
-/** Home screen of BTC Signal 5.5: start/stop the floating control center, pick the instrument, open the tools. */
+/** Home screen of BTC Signal 5.6: start/stop the floating control center, pick the instrument, open the tools. */
 class MainActivity : Activity() {
     private lateinit var prefs: Prefs
 
@@ -76,6 +76,7 @@ class MainActivity : Activity() {
         addView(text("Ferramentas", 16f, Theme.TEXT, Theme.MEDIUM))
         fun open(label: String, c: Class<*>, filled: Boolean = false) = addView(button(label, Theme.ACCENT, if (filled) Color.parseColor("#1F1300") else Theme.ACCENT, filled) { startActivity(Intent(this@MainActivity, c)) }, lp(top = 10, h = 46))
         open("Salas de operação: 3 salas, 150 traders", RoomsActivity::class.java, true)
+        open("Criptomoedas: Ethereum e outras · scalp e swing trade", CryptoActivity::class.java, true)
         open("Configurações avançadas", SettingsActivity::class.java)
         open("Paper trading: histórico dos sinais", StatsActivity::class.java)
         open("Indicadores ao vivo, por família", IndicatorsActivity::class.java)
