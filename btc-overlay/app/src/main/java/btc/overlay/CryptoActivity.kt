@@ -93,7 +93,7 @@ class CryptoActivity : Activity() {
     private fun get(sym: String, interval: String, limit: Int): List<btc.engine.Candle>? {
         for (host in listOf("https://api.binance.com", "https://data-api.binance.vision")) {
             val body = runCatching { (URL("$host/api/v3/klines?symbol=$sym&interval=$interval&limit=$limit").openConnection() as HttpURLConnection).run {
-                connectTimeout = 3000; readTimeout = 3000; try { inputStream.bufferedReader().readText() } finally { disconnect() } } }.getOrNull() ?: continue
+                connectTimeout = 3000; readTimeout = 3000; try { inputStream.bufferedReader().use { it.readText() } } catch (e: Exception) { disconnect(); throw e } } }.getOrNull() ?: continue          // closing the stream lets the connection be reused by the next poll
             val cs = Crypto.parseKlines(body); if (cs.isNotEmpty()) return cs
         }
         return null
@@ -118,11 +118,12 @@ class CryptoActivity : Activity() {
 
     private fun fetch(sw: Boolean) {
         val g = gen; val sym = Crypto.coins[coin].first; val busy = if (sw) busySwing else busyScalp
+        if (isDestroyed || isFinishing) return
         if (!busy.compareAndSet(false, true)) return          // the last request has not come back: never queue another behind it
-        io.execute { try {
-            if (!sw) { val cs = candles(sym, "1m"); val v = cs?.let { runCatching { Rooms.evaluate(it, System.currentTimeMillis(), emptyMap()) }.getOrNull() }; h.post { if (g == gen) show(scalp, v, cs == null) } }
-            else { val r = tfs.map { loadSwing(sym, it.first) }; h.post { if (g == gen) { swings = tfs.indices.map { k -> r[k] ?: swings[k] }; fresh = r.map { it != null }; showSwing() } } }
-        } finally { busy.set(false); if (g != gen) h.post { fetch(sw) } } }          // the coin changed while this was in flight: ask again at once
+        try { io.execute { try {
+            if (!sw) { val cs = candles(sym, "1m"); val v = cs?.let { runCatching { Rooms.evaluate(it, System.currentTimeMillis(), emptyMap()) }.getOrNull() }; h.post { if (g == gen && !isDestroyed) show(scalp, v, cs == null) } }
+            else { val r = tfs.map { loadSwing(sym, it.first) }; h.post { if (g == gen && !isDestroyed) { swings = tfs.indices.map { k -> r[k] ?: swings[k] }; fresh = r.map { it != null }; showSwing() } } }
+        } finally { busy.set(false); if (g != gen && !isDestroyed) h.post { fetch(sw) } } } } catch (_: java.util.concurrent.RejectedExecutionException) { busy.set(false) }          // the coin changed while this was in flight: ask again at once
     }
     private var swings: List<Swing?> = listOf(null, null, null); private var fresh = listOf(false, false, false)
     private val busyScalp = java.util.concurrent.atomic.AtomicBoolean(false); private val busySwing = java.util.concurrent.atomic.AtomicBoolean(false)

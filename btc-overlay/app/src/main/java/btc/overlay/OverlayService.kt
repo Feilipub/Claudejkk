@@ -129,7 +129,13 @@ class OverlayService : Service() {
         lastRoomAlert = ra.last(); ra.forEach { a -> main.post { deliverRoom(a) } }; val prev = LiveState.rooms["BTCUSDT"]
         LiveState.rooms["BTCUSDT"] = RoomsLive(prev?.view, roomsDesk.op, lastRoomAlert, prev?.team); main.post(::render); val sv = roomsDesk.save(); savedRoom = sv; prefs.roomOp = sv }
     private var staleWarned = false
-    private val tick = object : Runnable { override fun run() { runCatching { runner?.tick(); goldTick() }; runCatching { silentClock() }; workerH.postDelayed(this, 1000) } }
+    private val tick = object : Runnable { override fun run() { val now = System.currentTimeMillis(); if (now - aliveAt > 15_000) { aliveAt = now; prefs.alive = now }          // proves the worker loop is alive, with or without feed
+        runCatching { runner?.tick() }.onFailure { err("ROBOT_TICK", it) }; runCatching { goldTick() }.onFailure { err("GOLD_TICK", it) }; runCatching { silentClock() }.onFailure { err("CLOCK", it) }; workerH.postDelayed(this, 1000) } }
+    private var errAt = 0L
+    /** A failure in the analysis is logged (at most once every 10 s) and shown; it never takes the service down silently. */
+    private fun err(where: String, t: Throwable) { val now = System.currentTimeMillis(); if (now - errAt < 10_000) return; errAt = now; log.event("ENGINE_ERROR", now, where + " " + t.toString().replace(',', ' '))
+        main.post { lastAlert = "ERRO DE ANÁLISE ($where): confira os sinais na corretora"; lastAlertAt = now; renderSoon() } }
+    @Volatile private var destroyed = false
     private val clock = object : Runnable { override fun run() { render(); main.postDelayed(this, 1000) } }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -160,7 +166,8 @@ class OverlayService : Service() {
     }
 
     override fun onDestroy() {
-        if (dead) { super.onDestroy(); return }
+        destroyed = true
+        if (dead) { runCatching { worker.quitSafely() }; super.onDestroy(); return }
         if (!dead) { prefs.runFlag = false; WatchdogReceiver.cancel(this) }
         // each step guarded: a failure in one must not leave the floating windows orphaned on the screen
         runCatching { feed?.stop() }; LiveState.clear(); runCatching { workerH.removeCallbacksAndMessages(null) }; runCatching { runner?.stop() }; RobotHub.clear(); runCatching { worker.quitSafely() }; main.removeCallbacksAndMessages(null)
@@ -196,8 +203,8 @@ class OverlayService : Service() {
     private val pendingClosed = java.util.concurrent.atomic.AtomicReference<List<Candle>?>(null)
     private fun compute() {
         val fin = pendingClosed.getAndSet(null); val (candles, closed) = pending.getAndSet(null) ?: return
-        if (fin != null && fin !== candles) process(fin, true)
-        process(candles, closed)
+        if (destroyed) return
+        runCatching { if (fin != null && fin !== candles) process(fin, true); process(candles, closed) }.onFailure { err("BTC", it) }
     }
 
     // ---- operation rooms ----
@@ -214,6 +221,7 @@ class OverlayService : Service() {
 
     /** An instruction of the rooms reaches the user: its own vibration and tone, so it is recognised without looking. */
     private fun deliverRoom(a: RoomAlert) {
+        if (destroyed) return
         log.event("ROOMS_" + a.kind.name, a.time, (a.text + " | " + a.why).replace(',', ' '))
         if (!prefs.alertBtc) return
         lastAlert = "Salas: " + a.text; lastAlertAt = a.time
@@ -331,13 +339,14 @@ class OverlayService : Service() {
         if (now < buzzUntil) {
             if (pri < buzzPri) { if (pri == 2 && buzzPri >= 3 && tries < 3) main.postDelayed({ buzz(pri, durMs, tries + 1, play) }, buzzUntil - now + 20); return }
             if (pri == buzzPri && (pri < 3 || now - buzzAt < 300)) return }
-        buzzUntil = now + durMs + 150; buzzPri = pri; buzzAt = now; runCatching(play) }
+        if (destroyed) return; buzzUntil = now + durMs + 150; buzzPri = pri; buzzAt = now; runCatching(play) }
     private var buzzAt = 0L
     /** One redraw for any number of alerts delivered in the same instant. Main thread. */
     private var renderPending = false
     private fun renderSoon() { if (renderPending) return; renderPending = true; main.post { renderPending = false; render() } }
 
     private fun deliver(a: Alert) {
+        if (destroyed) return
         lastAlert = a.text; lastAlertAt = System.currentTimeMillis(); log.event("ALERT_" + a.type.name, a.time, a.text.replace(',', ' '))
         val kind = when (a.type) { AlertType.COMPRA, AlertType.VENDA -> 0; AlertType.SAIDA, AlertType.REVERSAO, AlertType.PERDEU_FORCA, AlertType.INVALIDADO -> 1
             AlertType.CONEXAO_PERDIDA, AlertType.DADOS_ATRASADOS, AlertType.SPREAD_ELEVADO, AlertType.RISCO_EXCESSIVO -> 2; else -> 3 }
@@ -364,6 +373,7 @@ class OverlayService : Service() {
      * logs the whole trail and gives each command its own vibration, so it can be told apart with the phone muted.
      */
     private fun deliverOracle(m: OracleMessage, audible: Boolean) {
+        if (destroyed) return
         m.emittedMs = System.currentTimeMillis()
         log.event("ORACLE_" + (if (m.command == OracleCommand.NENHUM) m.state.name else m.command.name), m.time,
             m.text.replace(',', ' ') + " | evento=${m.eventMs} recebido=${m.receivedMs} calculado=${m.computedMs} exibido=${m.emittedMs} total_ms=${m.totalLatency}")
@@ -517,6 +527,7 @@ class OverlayService : Service() {
     }
 
     private fun render() {
+        if (destroyed) return
         if (!::panel.isInitialized) return
         val sym = prefs.symbol; val gold = sym == "XAUUSD"
         val up = if (gold) this.gold else btc; val desk = if (gold) goldDesk else btcDesk

@@ -22,7 +22,7 @@ class WatchdogReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent?) {
         val prefs = Prefs(ctx); if (!prefs.runFlag) return
         val hung = LiveState.running && System.currentTimeMillis() - prefs.alive > 150_000          // alive but not computing: also a stop
-        if (LiveState.running && !hung) { schedule(ctx); return }
+        if (LiveState.running && !hung) { if (prefs.killNotified) { prefs.killNotified = false; clearNotice(ctx) }; schedule(ctx); return }          // recovered: the notice goes and a later real stop is announced again
         // the flag stays up (it is what the card on the main screen reads); it is cleared only when the user stops or starts the panel
         if (!prefs.killNotified) { prefs.killNotified = true; notifyKilled(ctx, prefs.alive) }
         if (hung) schedule(ctx)

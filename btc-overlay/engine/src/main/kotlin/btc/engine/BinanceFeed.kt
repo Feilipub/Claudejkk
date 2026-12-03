@@ -118,9 +118,9 @@ class BinanceFeed(
         book.bootstrap(rows.map { it.first }, final)
     }
 
-    private fun connect() {
+    @Synchronized private fun connect() {
         if (!running) return
-        val gen = ++generation
+        val gen = ++generation; ws?.cancel()          // never leave an earlier socket streaming behind the new one
         status(if (reconnects == 0) ConnStatus.State.CONECTANDO else ConnStatus.State.RECONECTANDO)
         val sym = symbol.lowercase(); micro.resetBook()
         val url = "${wsHosts[wsIndex % wsHosts.size]}/stream?streams=$sym@kline_1m/$sym@depth5/$sym@aggTrade"
@@ -132,7 +132,7 @@ class BinanceFeed(
         })
     }
 
-    private fun scheduleReconnect(why: String) {
+    @Synchronized private fun scheduleReconnect(why: String) {
         if (!running) return
         generation++                      // invalidate callbacks of the dead socket
         ws?.cancel(); reconnects++; wsIndex++

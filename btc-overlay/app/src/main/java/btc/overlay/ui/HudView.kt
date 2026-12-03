@@ -18,6 +18,8 @@ import kotlin.math.sin
  * nothing drawn here is a signal by itself. It only animates while it is on screen.
  */
 class HudView(ctx: Context) : View(ctx) {
+    private val again = Runnable { invalidate() }; private var sweep: SweepGradient? = null; private var sweepCol = 0; private var sweepX = 0f; private var sweepY = 0f
+    override fun onDetachedFromWindow() { removeCallbacks(again); super.onDetachedFromWindow() }
     private var dir = 0; private var buy = 0; private var sell = 0; private var title = "AGUARDANDO"; private var sub = ""
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -41,7 +43,8 @@ class HudView(ctx: Context) : View(ctx) {
             for (k in 0..6) { val an = Math.toRadians(60.0 * k); val x = gx + s * 0.5f * cos(an).toFloat(); val y = gy + s * 0.5f * sin(an).toFloat(); if (k == 0) hex.moveTo(x, y) else hex.lineTo(x, y) }
             c.drawPath(hex, line); gy += dy * 2 }; gx += dx; colN++ }
         // radar sweep
-        fill.shader = SweepGradient(cx, cy, intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, a(col, 110)), floatArrayOf(0f, 0.72f, 1f))
+        if (sweep == null || sweepCol != col || sweepX != cx || sweepY != cy) { sweep = SweepGradient(cx, cy, intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, a(col, 110)), floatArrayOf(0f, 0.72f, 1f)); sweepCol = col; sweepX = cx; sweepY = cy }
+        fill.shader = sweep
         c.save(); c.rotate(t * 120f % 360f, cx, cy); c.drawCircle(cx, cy, r, fill); c.restore(); fill.shader = null
         // rings: one dashed turning each way, plus an expanding pulse
         line.color = a(col, 150); line.strokeWidth = d * 1.6f
@@ -56,12 +59,14 @@ class HudView(ctx: Context) : View(ctx) {
         fill.color = a(Theme.BG, 215); c.drawCircle(cx, cy, r * 0.6f, fill)
         txt.color = col; txt.textSize = context.dp(21f); c.drawText(title, cx, cy + context.dp(2f), txt)
         txt.color = Theme.TEXT; txt.textSize = context.dp(12f); c.drawText(sub, cx, cy + context.dp(22f), txt)
-        if (isShown) postInvalidateOnAnimation()
+        removeCallbacks(again); if (isShown) postDelayed(again, 50)          // 20 frames a second, one chain
     }
 }
 
 /** Countdown bar with a travelling highlight. [frac] is the share of the time still left (0..1); negative hides the fill. */
 class PulseBar(ctx: Context) : View(ctx) {
+    private val again = Runnable { invalidate() }
+    override fun onDetachedFromWindow() { removeCallbacks(again); super.onDetachedFromWindow() }
     var frac = -1f; var color = Theme.ACCENT
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     override fun onMeasure(ws: Int, hs: Int) { setMeasuredDimension(MeasureSpec.getSize(ws), context.dp(5f).toInt()) }
@@ -70,6 +75,6 @@ class PulseBar(ctx: Context) : View(ctx) {
         if (frac < 0f) return
         val fw = w * frac.coerceIn(0f, 1f); p.color = color; c.drawRoundRect(0f, 0f, fw, h, h / 2, h / 2, p)
         val x = (System.currentTimeMillis() % 1200L) / 1200f * fw; p.color = 0x99FFFFFF.toInt(); c.drawRoundRect((x - h * 3).coerceAtLeast(0f), 0f, x.coerceAtMost(fw), h, h / 2, h / 2, p)
-        if (isShown) postInvalidateOnAnimation()
+        removeCallbacks(again); if (isShown) postDelayed(again, 100)
     }
 }

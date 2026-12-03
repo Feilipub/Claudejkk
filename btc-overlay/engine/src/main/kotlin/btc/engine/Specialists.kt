@@ -51,7 +51,7 @@ data class OpinionChange(val time: Long, val from: Int, val to: Int, val why: St
 /** Remembers when the overall opinion changed and why (which specialists changed side). */
 class OpinionTimeline(private val keep: Int = 40) {
     private val items = ArrayDeque<OpinionChange>(); private var last: SpecialistPanel? = null
-    val changes: List<OpinionChange> get() = items.toList()
+    val changes: List<OpinionChange> get() = synchronized(items) { items.toList() }          // read by the screen while the worker adds
 
     /** Returns the change when the overall opinion moved, else null. */
     fun add(p: SpecialistPanel): OpinionChange? {
@@ -59,7 +59,7 @@ class OpinionTimeline(private val keep: Int = 40) {
         if (prev == null || prev.overall == p.overall) return null
         val moved = p.opinions.mapNotNull { o -> prev.opinions.firstOrNull { it.id == o.id }?.takeIf { it.available && o.available && it.dir != o.dir }?.let { "${o.title}: ${it.stance} → ${o.stance}" } }
         val c = OpinionChange(p.time, prev.overall, p.overall, moved.take(4).joinToString("; ").ifEmpty { "a intensidade das opiniões mudou" })
-        items.addLast(c); while (items.size > keep) items.removeFirst()
+        synchronized(items) { items.addLast(c); while (items.size > keep) items.removeFirst() }
         return c
     }
 }

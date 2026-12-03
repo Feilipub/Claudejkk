@@ -26,6 +26,12 @@ Dois auditores (agentes de revisão que leram o código; nada foi rodado em apar
 - Salas: 36% → 38% (número da variante em uso). Tela inicial: "nenhuma estratégia mostrou vantagem depois do custo" no lugar de "todas perdem".
 - Oráculo: a frase "quem entra agora entra atrasado" virou "entrar depois do esticão não foi medido".
 
+**Estabilidade**
+- Sair da tela Criptomoedas logo depois de trocar de moeda podia derrubar o aplicativo: corrigido.
+- Erro na análise não derruba mais o painel em silêncio: é registrado e aparece como "ERRO DE ANÁLISE".
+- O aviso "parou" não dispara mais com o painel vivo e sem dados; se disparar e o painel voltar, o aviso some e um novo encerramento é avisado de novo.
+- Nenhum alerta vibra depois de Parar. Animações limitadas a 10–20 quadros por segundo (menos bateria). Reconexão não deixa conexão antiga aberta.
+
 **Não feito:** medir a equipe com alvo/stop de 2/1 ATR no M1 e publicar negócios no primeiro segundo do minuto (ambos mudam o momento em que as regras são avaliadas: pedem laboratório). O Oráculo ainda não é avisado por conta própria quando o feed morre.
 
 **Não verificado:** nada foi executado em aparelho.

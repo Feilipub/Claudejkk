@@ -25,7 +25,7 @@ class TradeLog(ctx: Context) {
         file.appendText(line + "\n")
         if (file.length() > 2_000_000) {                     // cut by size, so the cut always ends under the limit
             val b = file.readBytes(); var k = b.size - 1_000_000; while (k < b.size && b[k] != '\n'.code.toByte()) k++
-            file.writeBytes(b.copyOfRange(minOf(k + 1, b.size), b.size))
+            val tmp = File(file.path + ".tmp"); tmp.writeBytes(b.copyOfRange(minOf(k + 1, b.size), b.size)); tmp.renameTo(file)          // a kill in the middle keeps the old file
         } } } } } }
 
     @Synchronized fun read(since: Long): Pair<List<Trade>, List<Event>> {

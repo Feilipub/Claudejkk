@@ -21,6 +21,8 @@ class LadderView(ctx: Context) : View(ctx) {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG); private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Theme.MEDIUM; fontFeatureSettings = Theme.TNUM }
     private val dash = DashPathEffect(floatArrayOf(context.dp(4f), context.dp(4f)), 0f)
 
+    private val again = Runnable { invalidate() }
+    override fun onDetachedFromWindow() { removeCallbacks(again); super.onDetachedFromWindow() }
     fun set(price: Double, stop: Double, target: Double, dir: Int, ups: List<Double>, downs: List<Double>) {
         this.price = price; this.stop = stop; this.target = target; this.dir = dir; this.ups = ups; this.downs = downs; invalidate() }
     override fun onMeasure(ws: Int, hs: Int) { setMeasuredDimension(MeasureSpec.getSize(ws), context.dp(230f).toInt()) }
@@ -45,6 +47,6 @@ class LadderView(ctx: Context) : View(ctx) {
         if (!target.isNaN() && dir != 0) { val ay = (y(price) + y(target)) / 2; val s = if (y(target) < y(price)) -1 else 1
             line.color = if (dir > 0) Theme.BUY else Theme.SELL; line.strokeWidth = d * 2.5f
             c.drawLine(cx - d * 7, ay - s * d * 7, cx, ay, line); c.drawLine(cx + d * 7, ay - s * d * 7, cx, ay, line) }
-        if (isShown) postInvalidateDelayed(100)          // ten frames a second are enough for the pulse
+        removeCallbacks(again); if (isShown) postDelayed(again, 100)          // one chain only: ten frames a second are enough for the pulse
     }
 }
