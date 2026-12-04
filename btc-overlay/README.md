@@ -2,6 +2,13 @@
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
 
+## 7.1.2 — Design: tela das salas
+
+Só exibição. Conferido em imagens geradas fora do aparelho; nada foi rodado em um telefone.
+
+- **Linha de cada trader:** nome e voto na mesma linha, a regra embaixo na largura toda, depois "% de chamadas" e o assistente revisor. Antes o texto ficava espremido em uma coluna estreita.
+- **Textos longos do laboratório recolhidos:** mostram as seis primeiras linhas e abrem com um toque ("Ler tudo"). O resultado medido vem primeiro, então continua visível com o cartão fechado; o das Super Salas ganhou uma frase de resumo no começo.
+
 ## 7.1.1 — Design: Oráculo e botões de escolha
 
 Só exibição. Telas conferidas em imagens geradas fora do aparelho (dados de exemplo); nada foi rodado em um telefone.

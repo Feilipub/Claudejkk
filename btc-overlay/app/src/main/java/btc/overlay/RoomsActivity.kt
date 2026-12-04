@@ -108,12 +108,12 @@ class RoomsActivity : Activity() {
             }, lp(top = 14))
             addView(card(stroke = android.graphics.Color.parseColor("#78350F"), fill = android.graphics.Color.parseColor("#1C1408")).apply {
                 addView(text("O que o laboratório mediu", 15f, android.graphics.Color.parseColor("#FBBF24"), Theme.MEDIUM))
-                addView(text("BTCUSDT M1 real, teste fora da amostra (fev–dez 2026), custo de US$ 6,40 por operação a 1 BTC: os alertas das salas acertaram " + Math.round(RoomStats.deskWin * 100) + "% depois do custo e tiveram em média " + br(RoomStats.deskGross - RoomStats.cost) + " por operação com alvo de 2 ATR, stop de 1 ATR e sem fechar na virada das salas (US$ 5,16 na primeira versão; cerca de 4 centavos no lote 0,01). Antes do custo o resultado médio foi de " + br(RoomStats.deskGross) + ": existe um pequeno sinal, menor que o spread, e ele depende de sair exatamente no stop. Saindo no fechamento do candle que tocou o stop, o resultado antes do custo cai para " + br(RoomStats.deskGrossStopClose) + "; contando só os casos em que esse fechamento é pior, para " + br(RoomStats.deskGrossStopWorse) + ". São cenários, não limites: a saída real pode ser pior. Por hora do dia o bruto ficou entre " + br(RoomStats.hourLow) + " e " + br(RoomStats.hourHigh) + "; nenhuma hora paga US$ 6,40. Seguindo todos os alertas, " + Math.round(RoomStats.lossDays * 100) + "% dos dias do teste fecharam no prejuízo; em mercado parado o alvo fica menor que o custo e toda operação perde. Com o seu custo de US$ " + String.format(java.util.Locale("pt", "BR"), "%.2f", Prefs(this@RoomsActivity).costBtc) + " (Configurações › Avisos), o resultado médio com stop exato seria " + br(RoomStats.deskGross - Prefs(this@RoomsActivity).costBtc) + " por operação. A duração de cada alerta (1, 2 ou 5 minutos) é a que foi menos ruim no histórico daquela combinação de salas. A leitura do candle em formação não foi medida. As salas informam; não garantem resultado.", 13f, Theme.TEXT, Theme.REGULAR), lp(top = 6))
+                addView(folded(text("BTCUSDT M1 real, teste fora da amostra (fev–dez 2026), custo de US$ 6,40 por operação a 1 BTC: os alertas das salas acertaram " + Math.round(RoomStats.deskWin * 100) + "% depois do custo e tiveram em média " + br(RoomStats.deskGross - RoomStats.cost) + " por operação com alvo de 2 ATR, stop de 1 ATR e sem fechar na virada das salas (US$ 5,16 na primeira versão; cerca de 4 centavos no lote 0,01). Antes do custo o resultado médio foi de " + br(RoomStats.deskGross) + ": existe um pequeno sinal, menor que o spread, e ele depende de sair exatamente no stop. Saindo no fechamento do candle que tocou o stop, o resultado antes do custo cai para " + br(RoomStats.deskGrossStopClose) + "; contando só os casos em que esse fechamento é pior, para " + br(RoomStats.deskGrossStopWorse) + ". São cenários, não limites: a saída real pode ser pior. Por hora do dia o bruto ficou entre " + br(RoomStats.hourLow) + " e " + br(RoomStats.hourHigh) + "; nenhuma hora paga US$ 6,40. Seguindo todos os alertas, " + Math.round(RoomStats.lossDays * 100) + "% dos dias do teste fecharam no prejuízo; em mercado parado o alvo fica menor que o custo e toda operação perde. Com o seu custo de US$ " + String.format(java.util.Locale("pt", "BR"), "%.2f", Prefs(this@RoomsActivity).costBtc) + " (Configurações › Avisos), o resultado médio com stop exato seria " + br(RoomStats.deskGross - Prefs(this@RoomsActivity).costBtc) + " por operação. A duração de cada alerta (1, 2 ou 5 minutos) é a que foi menos ruim no histórico daquela combinação de salas. A leitura do candle em formação não foi medida. As salas informam; não garantem resultado.", 13f, Theme.TEXT, Theme.REGULAR)), lp(top = 6))
             }, lp(top = 14))
             if (superOn) {
                 addView(card(stroke = Color.parseColor("#78350F"), fill = Color.parseColor("#1C1408")).apply {
                     addView(text("O que o laboratório mediu: Super Salas", 15f, Color.parseColor("#FBBF24"), Theme.MEDIUM))
-                    addView(text(superLabText(), 13f, Theme.TEXT, Theme.REGULAR), lp(top = 6))
+                    addView(folded(text(superLabText(), 13f, Theme.TEXT, Theme.REGULAR)), lp(top = 6))
                 }, lp(top = 14))
                 addView(card().apply { addView(text("Auditoria das contagens das Super Salas", 15f, Theme.TEXT, Theme.MEDIUM)); addView(auditTv, lp(top = 6)) }, lp(top = 14))
             } else addView(text(if (!prefs.superRooms) "Super Salas desligadas em Configurações: abaixo, as salas atuais, sem assistentes revisores." else if (prefs.symbol != "BTCUSDT") "Super Salas: não medido para ${prefs.symbol}. Só há histórico de BTCUSDT; abaixo, as salas atuais, sem assistentes revisores."
@@ -131,22 +131,34 @@ class RoomsActivity : Activity() {
         build()
     }
 
+    /** A long explanation shows its first lines (the measured result comes first in them) and opens whole on a tap. */
+    private fun folded(tv: TextView) = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL
+        tv.maxLines = 6; tv.ellipsize = android.text.TextUtils.TruncateAt.END; addView(tv)
+        val more = text("Ler tudo ▾", 12.5f, Theme.ACCENT, Theme.BOLD).apply { setPadding(0, dpi(8), 0, dpi(2)) }
+        addView(more); isClickable = true
+        setOnClickListener { val open = tv.maxLines > 6; tv.maxLines = if (open) 6 else Int.MAX_VALUE; more.text = if (open) "Ler tudo ▾" else "Mostrar menos ▴" } }
+
     private fun build() {
         list.removeAllViews(); voteViews.clear(); revViews.clear(); avatars.clear(); shownView = null; shownCtx = -1; superState = -1
         for (t in Rooms.traders.filter { it.room == room }) {
             val st = RoomStats.traders[t.id]
-            val measured = if (st == null) "sem medição" else String.format(br, "%.1f%% de %,d", st.second * 100, st.first)
+            val measured = if (st == null) "sem medição" else String.format(br, "%.1f%% de %,d chamadas", st.second * 100, st.first)
             val a = if (superOn) assistants?.getOrNull(t.id - 1) else null
             list.addView(LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL; setPadding(0, dpi(7), 0, dpi(7))
+                orientation = LinearLayout.HORIZONTAL; setPadding(0, dpi(9), 0, dpi(9))
                 if (a != null) { val av = PairAvatar(context).apply { set(t.code, PairAvatar.familyColor(t.room, ((t.id - 1) % Rooms.SIZE) / SuperRooms.VARIANTS)) }; avatars += av
                     addView(av, LinearLayout.LayoutParams(dpi(36), dpi(36)).apply { marginEnd = dpi(10); gravity = Gravity.TOP }) }
+                // a row reads top-down: who and the vote on one line, the rule under it over the whole width, then the measured share and the reviewer
+                val v = text("–", 12f, Theme.MUTED, Theme.BOLD).apply { gravity = Gravity.END; maxLines = 1 }
+                voteViews += v
                 addView(LinearLayout(context).apply { orientation = LinearLayout.VERTICAL
-                    addView(text("${t.code} · ${t.style}\n${t.rule} · $measured", 12f, Theme.MUTED, Theme.REGULAR))
+                    addView(LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false
+                        addView(text("${t.code} · ${t.style}", 13f, Theme.TEXT, Theme.MEDIUM), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                        addView(v, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dpi(8) }) })
+                    addView(text(t.rule, 12f, Theme.MUTED, Theme.REGULAR), lp(top = 2))
+                    addView(text(measured, 11.5f, Theme.MUTED, Theme.REGULAR).apply { fontFeatureSettings = Theme.TNUM }, lp(top = 2))
                     if (a != null) { val rv = text("Assistente revisor: ${a.specialty}", 11.5f, Theme.MUTED, Theme.MEDIUM); revViews += rv; addView(rv, lp(top = 3)) }
                 }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                val v = text("–", 12f, Theme.MUTED, Theme.BOLD).apply { minWidth = dpi(74); gravity = Gravity.END }
-                voteViews += v; addView(v)
                 if (a != null) { isClickable = true; foreground = getDrawable(android.R.drawable.list_selector_background); setOnClickListener { openPair(t.id - 1) } }
             })
         }
@@ -178,7 +190,9 @@ class RoomsActivity : Activity() {
     /** The measured facts of the Super Salas lab, built from the generated constants (`docs/super-rooms-lab.md` has the full tables). */
     private fun superLabText(): String { val st = SuperRoomStats
         val filterTestNet = st.filterTestNet; fun mon(d: String) = d.substring(5, 7) + "/" + d.substring(0, 4)          // "2026-02-25" -> "02/2026"
-        return "Cada um dos 150 traders ganhou um assistente revisor: uma lista fixa de conferências aritméticas sobre os mesmos candles, escolhida para olhar o que a regra do trader não olha, com uma memória de contagens por contexto de mercado. " +
+        // the measured result first: it is what stays visible while the card is folded
+        val head = "Resultado no teste, depois do custo: salas atuais ${n2(st.baseTestNet)} por operação; Super Salas em uso ${n2(st.useTestNet)}. " + (if (st.paysCost) "" else "Nenhuma versão paga o custo. ") + (if (st.beatsBaselineClearly) "" else "A diferença fica dentro do ruído.") + "\n\n"
+        return head + "Cada um dos 150 traders ganhou um assistente revisor: uma lista fixa de conferências aritméticas sobre os mesmos candles, escolhida para olhar o que a regra do trader não olha, com uma memória de contagens por contexto de mercado. " +
             "Nada aprende no aparelho: pesos e memória de referência foram gerados no laboratório e não mudam.\n\n" +
             "BTCUSDT M1 real. Tudo que foi ajustado saiu do período de escolha (${mon(st.selFrom)} a ${mon(st.selTo)}); o teste (${mon(st.testFrom)} a ${mon(st.testTo)}) não entrou em nenhum ajuste. Custo de US$ ${n2(st.cost)} por operação a 1 BTC. " +
             "Salas atuais no teste: ${n2(st.baseTestNet)} por operação depois do custo, ${n1(st.baseTestPerDay)} operações por dia. " +
