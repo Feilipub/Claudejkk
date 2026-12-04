@@ -32,15 +32,17 @@ object Ui {
 
     /** Segmented control; [onPick] receives the selected index. */
     fun Context.segmented(labels: List<String>, selected: Int, onPick: (Int) -> Unit): LinearLayout {
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false }
         val views = ArrayList<TextView>()
+        // gold for a choice: green and red are kept for buy and sell
         fun paint(sel: Int) = views.forEachIndexed { i, v ->
-            v.setTextColor(if (i == sel) Color.parseColor("#052E16") else Theme.TEXT)
-            (v.background as GradientDrawable).apply { setColor(if (i == sel) Theme.BUY else Color.TRANSPARENT); setStroke(dpi(1), if (i == sel) Theme.BUY else Theme.MUTED) }
+            v.setTextColor(if (i == sel) Color.parseColor("#1F1300") else Theme.TEXT)
+            (v.background as GradientDrawable).apply { setColor(if (i == sel) Theme.ACCENT else Color.TRANSPARENT); setStroke(dpi(1), if (i == sel) Theme.ACCENT else Theme.STROKE) }
         }
         labels.forEachIndexed { i, l ->
             val v = TextView(this).apply {
-                text = l; textSize = 14f; typeface = Theme.MEDIUM; gravity = Gravity.CENTER
+                text = l; textSize = 14f; typeface = Theme.MEDIUM; gravity = Gravity.CENTER; maxLines = 1; setPadding(dpi(4), 0, dpi(4), 0)
+                setAutoSizeTextTypeUniformWithConfiguration(9, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP)          // a long label shrinks instead of breaking into a cut second line
                 background = GradientDrawable().apply { cornerRadius = dp(12f) }
                 isClickable = true; setOnClickListener { paint(i); onPick(i) }
             }
