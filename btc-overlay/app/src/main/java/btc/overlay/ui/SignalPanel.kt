@@ -159,7 +159,7 @@ class SignalPanel(ctx: Context, private val prefs: Prefs) : FrameLayout(ctx), Fl
         strength = g?.strength?.coerceIn(0, 100) ?: 0; sStr = if (g != null) "$strength" else "–"
         sQual = if (g != null) "Qualidade ${g.quality.label}" else "sem dados válidos"
         sConf = if (g == null) "" else g.confidence?.let { "Acerto medido ${Math.round(it * 100)}%" } ?: "Acerto: sem medição"
-        sStrLine = if (g == null) "" else "Força $strength/100 (${arrow(g.dir)}) · nota ${g.quality.label}" + (if (g.confidence != null) " · $sConf" else "")          // short enough to fit: the unmeasured case says nothing instead of being cut
+        sStrLine = if (g == null) "" else "Força $strength/100 (${arrow(g.dir)}) · nota ${g.quality.label}" + (if (g.confidence != null) " · $sConf" else "")          // the unmeasured case says nothing; relayout() drops the tail parts that do not fit
         val sig = g != null && (g.state != ScalpState.AGUARDAR || g.early != 0); val du = g?.duration
         sDurShort = if (!sig || !prefs.showDuration) "" else if (du == null) "Duração: sem base estatística" else "Duração ${du.likely} · inversão ${du.reversalRisk.risk}"
         sDurLong = if (sDurShort.isEmpty() || du == null) sDurShort else "Duração ${du.likely} · esperado ${du.expected} · inversão ${du.reversalRisk.risk}"
@@ -345,7 +345,8 @@ class SignalPanel(ctx: Context, private val prefs: Prefs) : FrameLayout(ctx), Fl
             val av = stateR - cl - fState - gap - tinyStr
             fTitle = fit(pB, sTitle, fState, av, 11f * den); pB.textSize = fTitle; fitTitle = ell(sTitle, pB, av)
             val side = cw - gaugeD - gap * 2
-            pB.textSize = fBody; fitQual = ell(sQual, pB, side); fitConf = ell(sConf, pR, side); fitStr = ell(sStrLine, pR, cw); fitPress = ell(sPress, pR, cw)
+            pB.textSize = fBody; fitQual = ell(sQual, pB, side); fitConf = ell(sConf, pR, side); fitStr = sStrLine.let { f -> if (pR.measureText(f) <= cw) f else f.substringBefore(" · Acerto").let { m -> if (pR.measureText(m) <= cw) m else ell(m.substringBefore(" · nota").replace("/100", ""), pR, cw) } };          // the longest of three forms that fits, never a cut one
+            fitPress = ell(sPress, pR, cw)
             fitDur = if (pR.measureText(sDurLong) <= cw - fBody * 1.4f) sDurLong else ell(sDurShort, pR, cw - fBody * 1.4f); durW = pR.measureText(fitDur) + fBody * 1.4f
             momW = pR.measureText(sMom).let { if (it <= cw * 0.5f) it else 0f }
             // Glow only for a real buy / sell / exit state; its shader is rebuilt only when colour or place change.

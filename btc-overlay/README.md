@@ -2,6 +2,17 @@
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
 
+## 7.0.3 — Menos tela coberta (auditoria de espaço)
+
+Só exibição e disposição; nenhum resultado de sinal muda. Medidas estimadas pelo código e por uma captura de tela de 360 dp de largura; nada foi rodado em aparelho.
+
+- **Primeira abertura menor:** painel 210×120, Oráculo em faixa 230×84, janela dos especialistas 280×340 abaixo da barra SELL / lote / BUY (a posição antiga estava em pixels, não em dp). Vale para instalação nova, "restaurar padrão" e para quem nunca redimensionou a janela; o botão ⤢ volta aos tamanhos maiores.
+- **Faixa das salas com altura fixa (3 linhas) no modo pequeno:** não cresce sozinha para cima de outra janela. Com dados atrasados, lado e tempo ficam na primeira linha. A linha de níveis com a origem ("MT5" ou "BINANCE") é desenhada menor para caber em uma linha.
+- **Painel:** a linha de força usa a maior de três formas que cabe, em vez de terminar em "…". O tamanho do meio do ⤢ passa a 300×300 (era 360×400). Modo COMPACTO com no máximo 56 dp de altura.
+- **Oráculo:** o ✕ só oculta a janela com toque longo (um toque avisa); no tamanho médio a faixa do comando fica em uma linha, para a linha do resultado aparecer; o bloco das Super Salas só é montado no tamanho cheio e avisa "DADOS ATRASADOS" no começo.
+- **Tela das salas:** cada linha de trader mostra só "% de chamadas"; a legenda fica uma vez acima da lista.
+- **Não feito:** ajustar a altura do painel ao conteúdo (o espaço vazio quando ele é redimensionado para um tamanho alto continua).
+
 ## 7.0.2 — Pendências da 7.0.1
 
 - Os números das Super Salas na tela das salas (resultado do veto dos assistentes e datas dos períodos) passaram a ser lidos do arquivo gerado pelo laboratório.

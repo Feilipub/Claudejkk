@@ -47,7 +47,7 @@ class Prefs(ctx: Context) {
     init { if (!p.getBoolean("noir60", false)) p.edit().putBoolean("noir60", true).putString("theme", PanelTheme.MIAMI.name).apply() }
     private fun b(k: String, d: Boolean) = p.getBoolean(k, d)
     private fun i(k: String, d: Int) = p.getInt(k, d)
-    // first-run positions in dp, stacked without overlap: rooms strip on top, panel under it, Oráculo under the panel, icon on the right edge
+    // first-run positions and sizes in dp, small and stacked without overlap (estimated, 360 dp wide screen): rooms strip 140..243, panel 210x120 at 250, Oráculo strip 230x84 at 378, icon on the right edge
     private val dm = ctx.resources.displayMetrics; private fun dpx(d: Int) = (d * dm.density).toInt()
     private fun set(k: String, v: Any) { val e = p.edit(); when (v) { is Boolean -> e.putBoolean(k, v); is Int -> e.putInt(k, v); is String -> e.putString(k, v); is Long -> e.putLong(k, v) }; e.apply() }
     private inline fun <reified T : Enum<T>> en(k: String, d: T) = runCatching { enumValueOf<T>(p.getString(k, d.name)!!) }.getOrDefault(d)
@@ -83,12 +83,12 @@ class Prefs(ctx: Context) {
     var panelX: Int get() = i("px", dpx(8)); set(v) = set("px", v)
     var panelY: Int get() = i("py", dpx(250)); set(v) = set("py", v)
     /** Size in dp of the main window (free resize). */
-    var panelWidth: Int get() = i("pw", PANEL_W); set(v) = set("pw", v)
-    var panelHeight: Int get() = i("ph", PANEL_H); set(v) = set("ph", v)
+    var panelWidth: Int get() = i("pw", 210); set(v) = set("pw", v)
+    var panelHeight: Int get() = i("ph", 120); set(v) = set("ph", v)
     var panelMin: Boolean get() = b("pmin", false); set(v) = set("pmin", v)
     /** Size in dp of the specialists window. */
-    var specWidth: Int get() = i("sw", SPEC_W); set(v) = set("sw", v)
-    var specHeight: Int get() = i("sh", SPEC_H); set(v) = set("sh", v)
+    var specWidth: Int get() = i("sw", 280); set(v) = set("sw", v)
+    var specHeight: Int get() = i("sh", 340); set(v) = set("sh", v)
     var specMin: Boolean get() = b("smin", false); set(v) = set("smin", v)
     /** Animation intensity: 0 = off, 1 = subtle, 2 = normal, 3 = intense. */
     var animLevel: Int get() = i("anim", 2); set(v) = set("anim", v)
@@ -117,8 +117,8 @@ class Prefs(ctx: Context) {
     var iconSize: Int get() = i("isz", 52); set(v) = set("isz", v)
     var iconAlpha: Int get() = i("ia", 92); set(v) = set("ia", v)
     var iconTap: TapAction get() = en("itap", TapAction.ESPECIALISTAS); set(v) = set("itap", v.name)
-    var specX: Int get() = i("sx", 40); set(v) = set("sx", v)
-    var specY: Int get() = i("sy", 280); set(v) = set("sy", v)
+    var specX: Int get() = i("sx", dpx(8)); set(v) = set("sx", v)
+    var specY: Int get() = i("sy", dpx(140)); set(v) = set("sy", v)
     /** Show each specialist's duration history in the expanded row. */
     // ---- Oráculo window ----
     /** Aggressiveness of the Oráculo's entries (detection only, never position size). */
@@ -146,9 +146,9 @@ class Prefs(ctx: Context) {
     var roomsX: Int get() = i("rx", dpx(8)); set(v) = set("rx", v)
     var roomsY: Int get() = i("ry", dpx(140)); set(v) = set("ry", v)
     var oracleX: Int get() = i("ox", dpx(8)); set(v) = set("ox", v)
-    var oracleY: Int get() = i("oy", dpx(438)); set(v) = set("oy", v)
-    var oracleWidth: Int get() = i("ow", ORACLE_W); set(v) = set("ow", v)
-    var oracleHeight: Int get() = i("oh", ORACLE_H); set(v) = set("oh", v)
+    var oracleY: Int get() = i("oy", dpx(378)); set(v) = set("oy", v)
+    var oracleWidth: Int get() = i("ow", 230); set(v) = set("ow", v)
+    var oracleHeight: Int get() = i("oh", 84); set(v) = set("oh", v)
     var oracleMin: Boolean get() = b("omin", false); set(v) = set("omin", v)
     var oracleAlpha: Int get() = i("oa", 94); set(v) = set("oa", v)
     var specDurations: Boolean get() = b("sdur", true); set(v) = set("sdur", v)

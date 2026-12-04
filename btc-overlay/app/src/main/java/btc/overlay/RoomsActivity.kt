@@ -123,6 +123,7 @@ class RoomsActivity : Activity() {
                 addView(segmented(Rooms.names.map { "Sala $it" }, 0) { room = it; build() }, lp(top = 10))
                 addView(roomHead, lp(top = 10))
                 if (superOn) { addView(superHead, lp(top = 10)); addView(text("Toque em um par para ver o trader e o assistente lado a lado.", 11.5f, Theme.MUTED, Theme.REGULAR), lp(top = 8)) }
+                addView(text("Depois de cada regra: em quantos % das chamadas dela houve lucro depois do custo, e de quantas chamadas (segurando 2 min, período de teste).", 11.5f, Theme.MUTED, Theme.REGULAR), lp(top = 8))
                 addView(list, lp(top = 6))
             }, lp(top = 14))
         }
@@ -134,7 +135,7 @@ class RoomsActivity : Activity() {
         list.removeAllViews(); voteViews.clear(); revViews.clear(); avatars.clear(); shownView = null; shownCtx = -1; superState = -1
         for (t in Rooms.traders.filter { it.room == room }) {
             val st = RoomStats.traders[t.id]
-            val measured = if (st == null) "sem medição" else String.format(br, "lucro depois do custo em %.1f%% de %,d chamadas (segurando 2 min, teste)", st.second * 100, st.first)
+            val measured = if (st == null) "sem medição" else String.format(br, "%.1f%% de %,d", st.second * 100, st.first)
             val a = if (superOn) assistants?.getOrNull(t.id - 1) else null
             list.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; setPadding(0, dpi(7), 0, dpi(7))

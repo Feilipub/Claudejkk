@@ -500,7 +500,7 @@ class OverlayService : Service() {
     /** Size of the main panel's content: explicit when open, wrapping the pill when minimised. The window itself wraps it. */
     private fun sizePanel() {
         panel.minimized = prefs.panelMin
-        panel.layoutParams = LinearLayout.LayoutParams(if (prefs.panelMin) wrap() else dpi(prefs.panelWidth), if (prefs.panelMin) wrap() else dpi(if (prefs.mode == PanelMode.COMPACTO) minOf(prefs.panelHeight, 96) else prefs.panelHeight))
+        panel.layoutParams = LinearLayout.LayoutParams(if (prefs.panelMin) wrap() else dpi(prefs.panelWidth), if (prefs.panelMin) wrap() else dpi(if (prefs.mode == PanelMode.COMPACTO) minOf(prefs.panelHeight, 56) else prefs.panelHeight))
     }
 
     private fun sizeSpec() {
@@ -512,7 +512,7 @@ class OverlayService : Service() {
 
     /** Quick sizes: compact → standard → expanded → compact. */
     private fun cyclePanel() {
-        val next = when { prefs.panelWidth < 240 -> Prefs.PANEL_W to Prefs.PANEL_H; prefs.panelWidth < 330 -> 360 to 400; else -> 200 to 70 }
+        val next = when { prefs.panelWidth < 240 -> Prefs.PANEL_W to Prefs.PANEL_H; prefs.panelWidth < 290 -> 300 to 300; else -> 200 to 70 }
         prefs.panelWidth = next.first; prefs.panelHeight = next.second; prefs.panelMin = false; sizePanel(); root.post { separate() }
     }
 
@@ -532,7 +532,7 @@ class OverlayService : Service() {
     private fun showOracle() {
         if (oracleWin != null || !prefs.oracleVisible) return
         val p = overlayParams(wrap(), wrap(), prefs.oracleX, prefs.oracleY); clamp(p, null)
-        val v = OracleWindow(this, prefs) { prefs.oracleVisible = false; android.widget.Toast.makeText(this, "Oráculo oculto: reative em Configurações", android.widget.Toast.LENGTH_LONG).show(); oracleWin?.let { runCatching { wm.removeView(it) } }; oracleWin = null; oracleParams = null }
+        val v = OracleWindow(this, prefs) { prefs.oracleVisible = false; prefs.oracleMin = false; android.widget.Toast.makeText(this, "Oráculo oculto: reative em Configurações", android.widget.Toast.LENGTH_LONG).show(); oracleWin?.let { runCatching { wm.removeView(it) } }; oracleWin = null; oracleParams = null }
         v.handle.setOnTouchListener(Dragger(v, p, pinch = false, onTap = {}, onLong = { prefs.oracleMin = !prefs.oracleMin; sizeOracle() }) { clamp(p, v); runCatching { wm.updateViewLayout(v, p) }; prefs.oracleX = p.x; prefs.oracleY = p.y })
         v.grip.setOnTouchListener(Resizer(170, 70, 2000, 3000, { prefs.oracleWidth to prefs.oracleHeight }) { w, h, _ -> prefs.oracleWidth = w; prefs.oracleHeight = h; sizeOracle() })
         v.onMinimize = { prefs.oracleMin = !prefs.oracleMin; sizeOracle() }

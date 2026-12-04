@@ -394,7 +394,7 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
     private val avatar = OracleAvatar(ctx, th.accent)
     private val title = tv(10f, true, th.muted).apply { text = "ORÁCULO"; letterSpacing = 0.08f; one() }
     private val symbol = tv(9.5f, true, th.muted).apply { one() }
-    private val btnMin = ctl("–") { onMinimize?.invoke() }; private val btnSize = ctl("⤢") { onCycleSize?.invoke() }; private val btnClose = ctl("✕") { onClose() }
+    private val btnMin = ctl("–") { onMinimize?.invoke() }; private val btnSize = ctl("⤢") { onCycleSize?.invoke() }; private val btnClose = ctl("✕") { android.widget.Toast.makeText(context, "Segure o ✕ para ocultar o Oráculo", android.widget.Toast.LENGTH_SHORT).show() }.apply { setOnLongClickListener { onClose(); true } }          // beside the size buttons: one slip in a trade must not hide the window
     private val header = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         addView(avatar, LinearLayout.LayoutParams(ctx.dpi(24), ctx.dpi(24)))
         addView(title, LinearLayout.LayoutParams(0, WRAP, 1f).apply { leftMargin = ctx.dpi(6) })
@@ -412,7 +412,7 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
     private val meta = tv(9f, false, th.muted).apply { maxLines = 7; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(ctx.dp(1.5f), 1f) }
     private val audit = tv(9f, false, th.muted).apply { maxLines = 10; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(ctx.dp(1.5f), 1f) }
     // Super Salas, full tier only: one line per room and the state of the reviewers. The first block to go when the window is short.
-    private val salas = tv(9f, false, th.text).apply { maxLines = 12; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(ctx.dp(1.5f), 1f) }
+    private val salas = tv(9f, false, th.text).apply { maxLines = 7; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(ctx.dp(1.5f), 1f) }
     private var sup: SuperLive? = null; private var salasHas = false; private var salasView: SuperView? = null; private var salasLate = false; private var salasAt = 0L; private var salasVoice = ""
     private val histBox = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, ctx.dpi(12), ctx.dpi(16)) }
     private val scroll = ScrollView(ctx).apply { isVerticalScrollBarEnabled = false; addView(histBox, LayoutParams(MATCH, WRAP)) }
@@ -615,7 +615,7 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
         // the Oráculo speaks as one: its own sentence first, then what the whole says; the raw message stays in the history
         val mv = mind; val top = mv?.talk?.firstOrNull(); val said = (mv?.talk?.firstOrNull { it.time == top?.time && it.spoken.isNotEmpty() } ?: top)?.text          // at an exit the command is the headline, not the scoreboard said in the same second
         val head = if (said != null) "“$said”\n${mv!!.verdict}" + mv.talk.drop(1).take(2).joinToString("") { "\n${clock(it.time)}  ${it.text}" } else h?.text?.takeIf { it.isNotEmpty() } ?: WAITING
-        line.oput(if (o != null) (if (mv != null && mv.voices.any { it.name == "Salas" && it.dir == -o.dir }) "SALAS CONTRA · " else "") + "alvo ${px(o.target)} · ${px(abs(o.target - v.price))} · ${v.opBars} candles"
+        line.oput(if (o != null) (if (mv != null && mv.voices.any { it.name == "Salas" && it.dir == -o.dir }) "SALAS CONTRA · " else "") + "alvo ${px(o.target)} · ${px(abs(o.target - v.price))} · ${v.opBars} c"
             else if (head.length > LINE_CHARS) head.substring(0, LINE_CHARS).trimEnd() + "…" else head)
         if (minimized) { updateLoop(); return }
 
@@ -667,7 +667,7 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
             if (mv != null) ab.append("Partes: ").append(mv.voices.joinToString(" · ") { it.name + (if (it.dir > 0) " ▲" else if (it.dir < 0) " ▼" else " •") })
             for (w in wis) { if (ab.isNotEmpty()) ab.append('\n'); ab.append("Núcleo: ").append(w) }
             for (a in v.audit) { if (ab.isNotEmpty()) ab.append('\n'); ab.append("Auditor: ").append(a) }; audit.oput(ab) } else audit.oput("")
-        salasBlock(mv?.voices?.firstOrNull { it.name == "Salas" }?.detail ?: "")
+        if (tier == FULL) salasBlock(mv?.voices?.firstOrNull { it.name == "Salas" }?.detail ?: "") else if (salasHas) { salasHas = false; salasView = null; salas.oput("") }          // only the full size has room for it: nothing is built for a block that is not shown
         history(v.history)
         blocks((if (salasHas) 128 else 0) or 1 or (if (hasOp) 2 else 0) or (if (blockHas) 4 else 0) or (if (chart.hasContent) 8 else 0) or (if (hasCons) 16 else 0) or (if (auditHas) 32 else 0) or (if (histN > 0) 64 else 0))
         updateLoop()
@@ -687,6 +687,7 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
         if (salasHas && late == salasLate && ((s.view === salasView && voice == salasVoice) || now - salasAt < 1000)) return
         salasView = s.view; salasLate = late; salasAt = now; salasVoice = voice; salasHas = true
         val v = s.view; val sb = StringBuilder(600)
+        if (late) sb.append("DADOS ATRASADOS (leitura das ").append(clock(s.at)).append(") · ")
         sb.append("SUPER SALAS (informação, não é sinal): ").append(v.label).append(if (v.early) " · leitura antecipada" else if (v.confirmed) " · candle fechado" else "").append(" · ").append(v.context.label)
         if (voice.isNotEmpty()) sb.append("\nVoz das salas: ").append(voice)
         var data = 0; var active = 0
@@ -699,7 +700,7 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
             r.objections.firstOrNull()?.let { e -> sb.append(" · ressalva: ").append(e.substringBefore(' ')).append(": ").append(e.substringAfter(": ").ifEmpty { "sem texto" }) }
         }
         sb.append('\n').append(data).append(" de ").append(v.rooms.sumOf { it.pairs.size }).append(" pares com dados · ").append(active).append(" assistentes revisando um voto · avaliação em ").append(s.evalMicros).append(" µs · ")
-            .append(if (late) "DADOS ATRASADOS (leitura das " + clock(s.at) + ")" else if (v.closed) "candle fechado" else "candle em formação")
+            .append(if (late) "leitura antiga" else if (v.closed) "candle fechado" else "candle em formação")
         salas.oput(sb)
     }
 
@@ -732,7 +733,7 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
         val wd = w / den; val hd = h / den
         val t = if (hd < 120f || wd < 200f) TINY else if (hd >= 300f && wd >= 240f) FULL else COMPACT
         if (t != tier) { tier = t
-            if (t == TINY) band.mode(context.osp(15f, sc), 1, context.dp(3f)) else band.mode(context.osp(19f, sc), 2, context.dp(6f))
+            if (t == TINY) band.mode(context.osp(15f, sc), 1, context.dp(3f)) else band.mode(context.osp(19f, sc), if (t == FULL) 2 else 1, context.dp(6f))          // one line in the middle size: the result line under it stays on screen
             column.forceLayout() }
         val exact = MeasureSpec.makeMeasureSpec(iw, MeasureSpec.EXACTLY); val free = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
         fun mh(v: View, top: Int): Int { v.measure(exact, free); return v.measuredHeight + context.dpi(top) }
