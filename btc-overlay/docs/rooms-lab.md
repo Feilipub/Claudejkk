@@ -309,4 +309,4 @@ Valores em US$ por 1 BTC seguindo todos os alertas do dia; no lote 0,01 divida p
 
 ### Stop no preço realista
 
-O laboratório fecha o stop exatamente no nível. Fechando no fechamento do candle que tocou o stop, quando esse preço é pior (0 de 66762 operações): bruto médio de 2.30 para 2.30; líquido a 6.40: -4.10. É um limite pessimista (o fechamento do candle pode estar longe do toque), mas mostra quanto do bruto depende de sair exatamente no stop.
+O laboratório fecha o stop exatamente no nível. Fechando no fechamento do candle que tocou o stop, quando esse preço é pior (16039 de 66762 operações): bruto médio de 2.30 para -2.23; líquido a 6.40: -8.63. É um limite pessimista (o fechamento do candle pode estar longe do toque), mas mostra quanto do bruto depende de sair exatamente no stop.

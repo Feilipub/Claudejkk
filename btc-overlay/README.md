@@ -1,6 +1,25 @@
-# FRC Trader · BTC Signal 6.6 — central de scalping M1 com painéis flutuantes, 50 especialistas, 3 salas de operação e Oráculo de uma só voz
+# FRC Trader · BTC Signal 6.7 — central de scalping M1 com painéis flutuantes, 50 especialistas, 3 salas de operação e Oráculo de uma só voz
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
+
+## 6.7.0 — Ciclo 7: custo, ponto de equilíbrio e placar da sessão
+
+Revisão do gestor de risco (agente que leu o código e os relatórios; nada foi rodado em aparelho) e três medições novas no laboratório das salas (`docs/rooms-lab.md` §6, BTC M1, teste, US$ por operação a 1 BTC).
+
+**Medido**
+- Ponto de equilíbrio da máquina de alertas das salas: +2,30 antes do custo. Só deixa de perder com custo total abaixo disso; com 6,40 perde 4,10.
+- Por hora do dia (UTC): bruto positivo nas 24 horas (0,85 a 4,29); nenhuma paga 6,40. Só 14h e 15h passam de 4,00 no teste, e 14h deu 2,87 na seleção: não é evidência.
+- Dia a dia com custo de 6,40: 89% dos dias no prejuízo; dia mediano −1.071; pior dia −3.670; 67 perdas seguidas na pior sequência.
+- Stop realista: fechando no fechamento do candle que tocou o stop (hipótese pessimista, 16.039 de 66.762 operações), o bruto cai de +2,30 para −2,23. O pequeno sinal depende de sair exatamente no stop.
+
+**No aplicativo**
+- Configurações › Avisos › "Seu custo": custo de uma operação a 1 BTC na sua corretora. Só é usado para mostrar resultados; nenhuma regra o lê.
+- Faixa das salas: "paga custo de até US$ 2,30 por BTC se sair exato no stop (medido); o seu: US$ X" e o placar da sessão das salas (operações, bruto, custo, líquido e o equivalente no lote 0,01), marcado como virtual.
+- Tela das salas: os números acima por extenso.
+
+**Não feito:** registrar o spread real lido do MetaTrader por hora; placar único por fonte (salas, Oráculo, painel); reteste dos especialistas "Session Range Extremes" e "perpétuo na frente" só em mudanças de lado.
+
+**Não verificado:** nada foi executado em aparelho. O placar da sessão é virtual: nenhuma ordem é enviada e o preço é o da Binance.
 
 ## 6.6.0 — Ciclo 6: auditoria de regressão das versões 6.2–6.5
 

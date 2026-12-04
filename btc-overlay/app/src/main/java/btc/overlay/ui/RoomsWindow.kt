@@ -87,7 +87,7 @@ class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
         votes.put(v.rooms.joinToString("  ") { it.name + " " + it.buy + "×" + it.sell + (if (it.dir > 0) " ▲" else if (it.dir < 0) " ▼" else " ·") })
         val p = op?.plan ?: v.plan
         // what the machine pays at most (measured gross) against the user's own cost, then the session so far
-        val be = String.format(Locale("pt", "BR"), "paga custo de até US$ %.2f por BTC (medido); o seu: US$ %.2f", btc.engine.RoomStats.deskGross, prefs.costBtc)
+        val be = String.format(Locale("pt", "BR"), "paga custo de até US$ %.2f por BTC se sair exato no stop (medido); o seu: US$ %.2f", btc.engine.RoomStats.deskGross, prefs.costBtc)
         stat.put(if (l.score.isEmpty()) be else be + "\n" + l.score)
     }
 }
