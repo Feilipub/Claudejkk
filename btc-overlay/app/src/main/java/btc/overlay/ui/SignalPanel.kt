@@ -176,7 +176,7 @@ class SignalPanel(ctx: Context, private val prefs: Prefs) : FrameLayout(ctx), Fl
             if (g.early != 0) w.line("SINAL EM FORMAÇÃO: ${arrow(g.early)} (não confirmado)")
             if (g.attention) w.line("ATENÇÃO: o sinal perdeu força (risco ${g.risk}/100)")
             if (g.reversal) w.line("POSSÍVEL REVERSÃO contra a operação")
-            g.pos?.let { i1.line(String.format(Locale.US, "Entrada %.2f há %d candles  ·  resultado bruto %+.2f", it.entry, g.ageBars, g.pnl)) }
+            g.pos?.let { i1.line(String.format(Locale("pt", "BR"), "Resultado bruto %+,.2f · entrada %,.2f · %d candles", g.pnl, it.entry, g.ageBars)) }          // the result first: it was the part cut off
             if (mode == PanelMode.PROFISSIONAL) {
                 i2.line("Momentum ${g.momentum.weak}  ·  " + (if (pr == null) "Pressão sem dados de fluxo" else sPress) + "  ·  ${g.regime.label}")
                 if (prefs.showIndicators) {
@@ -383,9 +383,10 @@ class SignalPanel(ctx: Context, private val prefs: Prefs) : FrameLayout(ctx), Fl
             drawState(c, top[STATE], hh[STATE], t, ink, tone)
             if (on[STR]) drawStrength(c, top[STR], hh[STR], tone)
             if (on[DUR]) { val y = top[DUR]; val hb = hh[DUR]
-                rect.set(cl, y, cl + durW, y + hb); pFill.color = argb(tone, 34); c.drawRoundRect(rect, hb / 2f, hb / 2f, pFill)
-                pLine.color = argb(tone, 150); pLine.strokeWidth = den; c.drawRoundRect(rect, hb / 2f, hb / 2f, pLine)
-                pR.textSize = fBody; pR.color = th.text; c.drawText(fitDur, cl + fBody * 0.7f, base(pR, y, hb), pR) }
+                val none = fitDur.startsWith("Duração: sem")          // nothing measured: plain muted text, not a pill that looks like a button
+                if (!none) { rect.set(cl, y, cl + durW, y + hb); pFill.color = argb(tone, 34); c.drawRoundRect(rect, hb / 2f, hb / 2f, pFill)
+                pLine.color = argb(tone, 150); pLine.strokeWidth = den; c.drawRoundRect(rect, hb / 2f, hb / 2f, pLine) }
+                pR.textSize = fBody; pR.color = if (none) th.muted else th.text; c.drawText(fitDur, if (none) cl else cl + fBody * 0.7f, base(pR, y, hb), pR) }
             drawText(c, WARN, tbWarn); drawText(c, REASON, tbReason); drawText(c, INFO1, tbInfo1); drawText(c, INFO2, tbInfo2)
             if (on[PRESS]) drawPressure(c, top[PRESS], hh[PRESS])
             if (on[CHART]) drawChart(c, top[CHART], hh[CHART])

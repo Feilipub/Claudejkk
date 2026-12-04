@@ -397,8 +397,9 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
     private val btnMin = ctl("–") { onMinimize?.invoke() }; private val btnSize = ctl("⤢") { onCycleSize?.invoke() }; private val btnClose = ctl("✕") { android.widget.Toast.makeText(context, "Segure o ✕ para ocultar o Oráculo", android.widget.Toast.LENGTH_SHORT).show() }.apply { setOnLongClickListener { onClose(); true } }          // beside the size buttons: one slip in a trade must not hide the window
     private val header = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         addView(avatar, LinearLayout.LayoutParams(ctx.dpi(24), ctx.dpi(24)))
-        addView(title, LinearLayout.LayoutParams(0, WRAP, 1f).apply { leftMargin = ctx.dpi(6) })
-        addView(symbol, LinearLayout.LayoutParams(WRAP, WRAP).apply { leftMargin = ctx.dpi(6); rightMargin = ctx.dpi(2) })
+        // the tag takes the free width and is the part that is cut: the three buttons always stay in the window
+        addView(title, LinearLayout.LayoutParams(WRAP, WRAP).apply { leftMargin = ctx.dpi(6) })
+        addView(symbol.apply { gravity = Gravity.END; ellipsize = TextUtils.TruncateAt.START }, LinearLayout.LayoutParams(0, WRAP, 1f).apply { leftMargin = ctx.dpi(6); rightMargin = ctx.dpi(2) })
         addView(btnMin); addView(btnSize); addView(btnClose) }
     private val band = OracleBand(ctx, sc)
     private val line = tv(10.5f, false, th.text).apply { one(); fontFeatureSettings = Theme.TNUM; setPadding(0, 0, ctx.dpi(14), 0) }
@@ -596,7 +597,7 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
         val prog = if (v.forming != 0 && v.needSeconds > 0) (v.heldSeconds.toFloat() / v.needSeconds).coerceIn(0f, 1f) else -1f
 
         // ---- the command band ----
-        if (cmd == OracleCommand.NENHUM) band.content(v.state.label, oa(th.muted, 46), if (v.state == OracleState.ANALISANDO) th.text else sCol, oa(sCol, 150), prog, sig(v.forming))
+        if (cmd == OracleCommand.NENHUM) band.content(v.state.label, oa(th.muted, 46), if (v.state == OracleState.ANALISANDO) th.muted else sCol, oa(sCol, 150), prog, sig(v.forming))
         else { val ink = oink(col); val age = if (cm == null) 0L else System.currentTimeMillis() - cm.time
             // the band is a command only while it is fresh: later it says where the Oráculo is, not "enter now" or "leave" again
             val label = if ((cmd == OracleCommand.COMPRA || cmd == OracleCommand.VENDA) && o != null && age > 10_000) "NA " + (if (o.dir > 0) "COMPRA" else "VENDA") + " · " + v.state.label
@@ -606,7 +607,7 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
         symbol.oput(if (roomTag.isEmpty()) v.symbol else roomTag); tint(col)
         title.oput(if (roomTag.isEmpty()) "ORÁCULO" else "")          // the rooms tag takes the place of the name instead of leaving "OR…"; the eye is the name
         // the rooms closing, or on the other side of the open operation: the tag takes the warning colour
-        val tagWarn = roomTag.contains("FECHE") || (o != null && ((roomTag.contains("COMPRA") && o.dir < 0) || (roomTag.contains("VENDA") && o.dir > 0))); val tagCol = if (tagWarn) Theme.REVERSAL else th.muted; if (symbol.currentTextColor != tagCol) symbol.setTextColor(tagCol)
+        val tagWarn = roomTag.contains("FECHE") || (o != null && ((roomTag.contains("COMPRA") && o.dir < 0) || (roomTag.contains("VENDA") && o.dir > 0))); val tagCol = if (roomTag.contains("FECHE")) Theme.EXIT else if (tagWarn) Theme.REVERSAL else th.muted; if (symbol.currentTextColor != tagCol) symbol.setTextColor(tagCol)
         // real events only: a new command animates the band once, a new headline pulses the avatar
         val ck = if (cm == null) 0L else cm.time * 31 + cm.command.ordinal + 1
         if (ck != cmdKey) { cmdKey = ck
@@ -619,7 +620,7 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
         // the Oráculo speaks as one: its own sentence first, then what the whole says; the raw message stays in the history
         val mv = mind; val top = mv?.talk?.firstOrNull(); val said = (mv?.talk?.firstOrNull { it.time == top?.time && it.spoken.isNotEmpty() } ?: top)?.text          // at an exit the command is the headline, not the scoreboard said in the same second
         val head = if (said != null) "“$said”\n${mv!!.verdict}" + mv.talk.drop(1).take(2).joinToString("") { "\n${clock(it.time)}  ${it.text}" } else h?.text?.takeIf { it.isNotEmpty() } ?: WAITING
-        line.oput(if (o != null) (if (mv != null && mv.voices.any { it.name == "Salas" && it.dir == -o.dir }) "SALAS CONTRA · " else "") + LiveState.offset(System.currentTimeMillis()).takeIf { btc && !it.isNaN() }.let { f -> if (f != null) "alvo MT5 ${px(o.target + f)}" else "alvo ${px(o.target)}" } + " · ${px(abs(o.target - v.price))} · ${v.opBars} c"
+        line.oput(if (o != null) (if (mv != null && mv.voices.any { it.name == "Salas" && it.dir == -o.dir }) "SALAS CONTRA · " else "") + LiveState.offset(System.currentTimeMillis()).takeIf { btc && !it.isNaN() }.let { f -> if (f != null) "alvo MT5 ${px(o.target + f)} · stop ${px(o.stop + f)}" else "alvo ${px(o.target)} · stop ${px(o.stop)}" } + " · ${v.opBars} c"
             else if (head.length > LINE_CHARS) head.substring(0, LINE_CHARS).trimEnd() + "…" else head)
         if (minimized) { updateLoop(); return }
 

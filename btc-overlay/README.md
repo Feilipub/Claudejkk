@@ -2,6 +2,16 @@
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
 
+## 7.1.3 — Design: revisão de operador de mesa
+
+Só exibição. Conferido em imagens geradas fora do aparelho; nada foi rodado em um telefone.
+
+- **Saída é laranja em todo lugar:** o FECHE da faixa das salas e o aviso de FECHE no Oráculo deixam de ser dourados; o stop aparece em laranja na faixa das salas, como no Oráculo.
+- **O lado mantém a cor:** a faixa não troca o verde/vermelho por dourado nos últimos 10 s nem com dados atrasados (só a linha "DADOS ATRASADOS" fica dourada).
+- **Faixa pequena do Oráculo:** mostra alvo e stop ("alvo … · stop … · 2 c"); o aviso das salas é a parte que encolhe, e os três botões ficam sempre na janela.
+- **Faixa das salas mais baixa:** duas linhas quando só há duas; a terceira aparece quando existe.
+- **Painel:** "Resultado bruto" vem antes da entrada (era a parte cortada) e usa o mesmo formato de número do cabeçalho; "Duração: sem base estatística" vira texto discreto em vez de um botão falso. "ANALISANDO" no Oráculo fica discreto.
+
 ## 7.1.2 — Design: tela das salas
 
 Só exibição. Conferido em imagens geradas fora do aparelho; nada foi rodado em um telefone.
