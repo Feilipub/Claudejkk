@@ -39,10 +39,20 @@ class MindsLive(val view: btc.engine.MindsView, /** Wall-clock time of this publ
     val machines: btc.engine.MachinesView get() = view.machines
 }
 
+/**
+ * Trader Tony on the asset he is operating. Built whole by the analysis thread; [talk] is a copy, newest last. Everything he shows is a
+ * recommendation about prices and a position SIMULATED from reference prices, unless the user informed a real one; he never sends an order.
+ */
+class TonyLive(val symbol: String, val view: btc.engine.TonyView?, /** Wall-clock time of this publication. */ val at: Long, val price: Double, val talk: List<btc.engine.TonyMessage>,
+               /** This session's journal figures for the asset, at the user's cost for BTCUSDT. */ val stats: btc.engine.TonyStatsLive?,
+               /** Speed and acceleration of the last three candles in ATR per candle, on the side of the operation (or of the move when there is none); NaN = no reading. */ val speed: Double, val accel: Double,
+               /** Why Tony is not reading the market (data late, collecting candles, error); empty = reading. */ val blocked: String)
+
 /** Latest engine output, shared in-process between the overlay service and the screens. */
 object LiveState {
     /** true while the service runs in Trader Tony mode: the screens of the normal mode say so. */
     @Volatile var tonyMode = false
+    @Volatile var tony: TonyLive? = null
     @Volatile var out: Output? = null
     @Volatile var conn: ConnStatus? = null
     @Volatile var sources: SourceStatus? = null
@@ -64,5 +74,5 @@ object LiveState {
     @Volatile var brokerOffset = Double.NaN; @Volatile var brokerOffsetAt = 0L
     /** [brokerOffset] while it is fresh (30 s), else NaN. */
     fun offset(now: Long) = if (now - brokerOffsetAt < 30_000) brokerOffset else Double.NaN
-    fun clear() { out = null; conn = null; sources = null; stale = true; updatedAt = 0; signals.clear(); panels.clear(); rooms.clear(); superRooms.clear(); minds.clear(); running = false }
+    fun clear() { out = null; conn = null; sources = null; stale = true; updatedAt = 0; signals.clear(); panels.clear(); rooms.clear(); superRooms.clear(); minds.clear(); tony = null; tonyMode = false; running = false }
 }

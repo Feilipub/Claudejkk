@@ -28,7 +28,7 @@ object Miami {
     const val BG_PALMS = "bg_palms_sunset.jpg"
     const val BANNER = "banner_oceandrive_red.jpg"
     /** Shown on the settings screen: the share-alike photos need a visible credit. */
-    const val CREDITS = "Fotos: “Ocean Drive by night” de Gzzz (Wikimedia Commons, CC BY-SA 4.0, recortadas e escurecidas); palmeiras ao pôr do sol de Stuart Guest-Smith (CC0). " +
+    const val CREDITS = "Fotos: “Ocean Drive by night” de Gzzz (Wikimedia Commons, CC BY-SA 4.0, recortadas e escurecidas); palmeiras ao pôr do sol de Stuart Guest-Smith (CC0). tubos de neon de Christy Ash izelle (CC0), no avatar do Trader Tony. " +
         "Fontes: Mr Dafoe, Tilt Neon e Righteous (SIL Open Font License 1.1). Nenhuma imagem de filme ou de jogo é usada."
 
     /** Off-device image checks only: a folder to read the assets from when there is no packaged APK. Never set on a phone. */

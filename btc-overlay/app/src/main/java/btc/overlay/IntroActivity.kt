@@ -156,7 +156,7 @@ class IntroActivity : Activity() {
             // 3. tag line and product line
             val tag = seg(0.48f, 0.64f)
             if (tag > 0f) { txt.typeface = deco; txt.letterSpacing = 0.22f; txt.textSize = w * 0.044f; txt.color = alpha(cyan, tag); txt.setShadowLayer(8 * d, 0f, 0f, alpha(cyan, tag)); c.drawText("O MERCADO É SEU", cx, ty + w * 0.10f, txt)
-                txt.clearShadowLayer(); txt.typeface = sans; txt.letterSpacing = 0.18f; txt.textSize = w * 0.026f; txt.color = alpha(soft, tag); c.drawText("BTC SIGNAL 7.2 · SCALP M1 · SALAS · ORÁCULO", cx, ty + w * 0.16f, txt) }
+                txt.clearShadowLayer(); txt.typeface = sans; txt.letterSpacing = 0.18f; txt.textSize = w * 0.026f; txt.color = alpha(soft, tag); c.drawText("BTC SIGNAL 7.3 · SCALP M1 · SALAS · ORÁCULO · TONY", cx, ty + w * 0.16f, txt) }
             txt.clearShadowLayer()
             // 4. creator credit
             val cr = seg(0.66f, 0.80f)

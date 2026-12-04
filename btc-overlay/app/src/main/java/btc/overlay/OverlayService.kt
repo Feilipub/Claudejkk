@@ -66,7 +66,22 @@ import btc.engine.ScalpDesk
 import btc.engine.ScalpState
 import btc.engine.ScalpTrade
 import btc.engine.Trade
+import btc.engine.CouncilStance
+import btc.engine.TonyComm
+import btc.engine.TonyEvidence
+import btc.engine.TonyHealth
+import btc.engine.TonyInputs
+import btc.engine.TonyIntensity
+import btc.engine.TonyJournal
+import btc.engine.TonyMessage
+import btc.engine.TonyMindRoom
+import btc.engine.TonyMinds
+import btc.engine.TonyProfile
+import btc.engine.TonyStatsLive
+import btc.engine.TonyVoice
+import btc.engine.TraderTony
 import btc.overlay.ui.OracleWindow
+import btc.overlay.ui.TonyWindow
 import btc.overlay.ui.PanelData
 import btc.overlay.ui.RobotStrip
 import btc.overlay.ui.SignalPanel
@@ -115,7 +130,7 @@ class OverlayService : Service() {
     private val ptBr = java.util.Locale("pt", "BR")
     private val btcMind = OracleMind(Instrument.BTCUSDT.defaultCost, "1 BTC", true) { String.format(ptBr, "%,.0f", it) }
     private val goldMind = OracleMind(Instrument.XAUUSD.defaultCost, "1 onça", false) { String.format(ptBr, "%,.2f", it) }
-    private var carryHigh = Double.NaN; private var carryLow = Double.NaN
+    private var carryHigh = Double.NaN; private var carryLow = Double.NaN; private var tonyHigh = Double.NaN; private var tonyLow = Double.NaN
     private val mindViews = java.util.concurrent.ConcurrentHashMap<String, MindView>(); private var savedRoom: String? = null; private var aliveAt = 0L
     private var oracleWin: OracleWindow? = null; private var oracleParams: WindowManager.LayoutParams? = null; private var goldBars = 0
     private var feed: BinanceFeed? = null
@@ -136,7 +151,7 @@ class OverlayService : Service() {
     /** Once a second: with the feed silent no update arrives, so the rooms' clock is run from here and the time exit is still announced. */
     private fun silentClock() { val now = System.currentTimeMillis(); val dead = feed?.isStale() == true
         // the feed went silent with an operation open: one buzz, because nothing else will speak until data returns
-        if (!dead) staleWarned = false else if (!staleWarned && now - staleAt > 30_000 && (roomsDesk.op != null || btcOracle.op != null || runner?.hasOpenPosition() == true)) { staleWarned = true; staleAt = now
+        if (!dead) staleWarned = false else if (!staleWarned && now - staleAt > 30_000 && ((if (tonyOn) tony?.op != null else roomsDesk.op != null || btcOracle.op != null) || runner?.hasOpenPosition() == true)) { staleWarned = true; staleAt = now
             main.post { lastAlert = "DADOS ATRASADOS com operação aberta: gerencie pela corretora"; lastAlertAt = System.currentTimeMillis(); log.event("STALE_WITH_OP", lastAlertAt, "")
                 alert(4, FEED_OP); renderSoon() } }
         // a dead feed delivers nothing, so the Oráculo's own "no data" rule (warning, then SAIA after its time limit) is run from this clock
@@ -146,6 +161,7 @@ class OverlayService : Service() {
         // the robot's own position is in trouble (close failed, safe state, close by hand): the exit buzz, repeated every 20 s until it is resolved
         val tr = runCatching { runner?.trouble() }.getOrNull(); if (tr == null) troubleAt = 0L else if (now - troubleAt > 20_000) { troubleAt = now
             main.post { lastAlert = "ROBÔ: $tr"; lastAlertAt = System.currentTimeMillis(); alert(4, EXIT); renderSoon() } }
+        if (dead && tonyOn && prefs.tonyAsset == "BTCUSDT") tonyStep("BTCUSDT", btcRecent, false, conn?.state != ConnStatus.State.RECONECTANDO, true, now, Double.NaN, Double.NaN, Double.NaN, 0L)          // no update arrives from a dead feed: Tony is told so from this clock
         val o = roomsDesk.op ?: return; if (!dead && now < o.end) return          // a flat tape publishes nothing: the time exit does not wait for the next price change
         val ra = roomsDesk.update(null, btc?.signal?.price ?: o.entry, now, blind = dead); if (ra.isEmpty()) return
         lastRoomAlert = ra.last(); ra.forEach { a -> main.post { deliverRoom(a) } }; val prev = LiveState.rooms["BTCUSDT"]
@@ -216,6 +232,7 @@ class OverlayService : Service() {
         if (!dead) { prefs.runFlag = false; WatchdogReceiver.cancel(this) }
         // each step guarded: a failure in one must not leave the floating windows orphaned on the screen
         runCatching { if (prefs.superRooms && superDirty) superMemory?.let { prefs.superMemory = it.save() } }          // what the device learned in the last minute is not lost on stop
+        runCatching { tony?.let { t -> prefs.saveTonyState(t.inst.symbol, t.save()); prefs.saveTonyJournal(t.inst.symbol, t.journal.save()) } }
         runCatching { feed?.stop() }; LiveState.clear(); runCatching { workerH.removeCallbacksAndMessages(null) }; runCatching { robotH.removeCallbacksAndMessages(null); runner?.let { r -> r.halt(); robotH.post { runCatching { r.stop() } } } }; RobotHub.clear(); runCatching { robotThread.quitSafely() }; runCatching { worker.quitSafely() }; main.removeCallbacksAndMessages(null)
         runCatching { removeWindows() }; runCatching { tone?.release() }; runCatching { tts?.shutdown() }
         super.onDestroy()
@@ -233,7 +250,8 @@ class OverlayService : Service() {
 
     /** Settings changed while running: new engine parameters, alert preferences and windows. */
     private fun reload() {
-        workerH.post { buildEngines(); btc = null; gold = null; goldRun = 0; runner?.active = prefs.execEnabled && !prefs.tonyMode; runner?.reload() }
+        workerH.post { tony?.let { t -> runCatching { prefs.saveTonyState(t.inst.symbol, t.save()); prefs.saveTonyJournal(t.inst.symbol, t.journal.save()) } }; if (!prefs.tonyMode) { tony = null; LiveState.tony = null }; tonyFails = 0
+            buildEngines(); btc = null; gold = null; goldRun = 0; runner?.active = prefs.execEnabled && !prefs.tonyMode; runner?.reload() }
         tone?.release(); tone = runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, prefs.soundVolume) }.getOrNull()
         val specOpen = spec != null; tonyOn = prefs.tonyMode          // main thread, before the windows are rebuilt: no normal message is delivered after the switch
         removeWindows(); buildWindows(); if (specOpen && !tonyOn) toggleSpecialists()
@@ -331,6 +349,99 @@ class OverlayService : Service() {
         }.onFailure { mindsFails[sym] = (mindsFails[sym] ?: 0) + 1; LiveState.minds.remove(sym); runCatching { log.event("MINDS_ERROR", now, sym + " " + it.toString().replace(',', ' ')) } }
     }
 
+    // ---- Trader Tony: the second operator. One instance for the asset chosen in his window; fed, stepped and saved on the worker thread only.
+    // He receives the rooms, their reviewers, the minds, the machines, the Oráculo and its council as inputs and decides alone. No order is ever sent ----
+    private var tony: TraderTony? = null; private var tonyBar = Long.MIN_VALUE; private var tonySaved = ""; private var tonySavedAt = 0L; private var tonyJournalAt = 0L; private var tonyFails = 0; private var tonyOpId = 0L
+    private val tonyTalk = ArrayList<TonyMessage>()
+    private var tonyWin: TonyWindow? = null; private var tonyParams: WindowManager.LayoutParams? = null
+    /** Worker thread. The Tony of [sym], built on first use with his saved state and journal; null when Tony mode is off or he operates another asset. */
+    private fun tonyFor(sym: String): TraderTony? {
+        if (!tonyOn || sym != prefs.tonyAsset) return null
+        val prof = if (prefs.tonyProfile == 0) TonyProfile.MODERADO else TonyProfile.AGRESSIVO; val inten = TonyIntensity.entries[prefs.tonyIntensity.coerceIn(0, 2)]
+        var t = tony
+        if (t == null || t.inst.symbol != sym) { tony?.let { old -> runCatching { prefs.saveTonyState(old.inst.symbol, old.save()); prefs.saveTonyJournal(old.inst.symbol, old.journal.save()) } }
+            val j = TonyJournal(); runCatching { j.restore(prefs.tonyJournal(sym)) }
+            t = TraderTony(if (sym == "XAUUSD") Instrument.XAUUSD else Instrument.BTCUSDT, prof, journal = j, voice = TonyVoice(inten))
+            val st = prefs.tonyState(sym); if (st.isNotEmpty()) runCatching { t.restore(st) }          // an operation open when the app closed comes back and is reconciled against the candles since
+            tony = t; tonyBar = Long.MIN_VALUE; tonySaved = st; tonyTalk.clear(); tonyOpId = t.op?.id ?: 0L }
+        if (t.profile != prof) t.setProfile(prof)          // the open operation keeps the parameters it was opened with
+        t.voice.intensity = inten
+        return t
+    }
+    /** What the other engines say, in the shape Tony takes. Counts and stances only; the council's veto is not passed on because the lab did not adopt it. */
+    private fun tonyEvidence(sym: String): List<TonyEvidence> { val out = ArrayList<TonyEvidence>()
+        runCatching { LiveState.minds[sym]?.takeIf { !it.stale }?.machines?.all?.forEach { m -> if (m.available) out += TonyEvidence("Máquina " + m.name, if (m.directional) m.dir else 0, 0.5) } }
+        runCatching { oracleViews[sym]?.council?.let { cv -> cv.interpreters.forEach { n -> out += TonyEvidence(n.who.label, if (n.stance == CouncilStance.FAVOR) cv.side else if (n.stance == CouncilStance.CONTRA) -cv.side else 0, 0.5, false, n.text) } } }
+        return out }
+    private fun tonyMinds(sym: String): TonyMinds? = runCatching { LiveState.minds[sym]?.takeIf { !it.stale }?.view?.rooms?.map { r -> TonyMindRoom(r.name, r.buy, r.sell, 0, 0) }?.let { TonyMinds(it) } }.getOrNull()
+
+    /**
+     * Worker thread, after the normal engines of this update. [candles] end in a closed candle when [closed] (stepped once), else in the forming one (peeked).
+     * The state is written at once when the operation or the phase changes, so a restart resumes it; the journal when an operation closes.
+     */
+    private fun tonyStep(sym: String, candles: List<Candle>, closed: Boolean, connected: Boolean, stale: Boolean, now: Long, spread: Double, hi: Double, lo: Double, receivedNs: Long, blocked: String = "") {
+        if (destroyed || tonyFails >= 3) return
+        val t = runCatching { tonyFor(sym) }.getOrNull() ?: return
+        runCatching {
+            val lc = candles.lastOrNull(); if (closed && lc != null && lc.openTime <= tonyBar) return
+            val cost = if (sym == "BTCUSDT") prefs.costBtc.toDouble() else Double.NaN
+            val inp = TonyInputs(candles, now, superView = if (sym == "BTCUSDT") superNow else null, rooms = roomViews[sym], minds = tonyMinds(sym), oracle = oracleViews[sym], evidence = tonyEvidence(sym),
+                health = TonyHealth(connected, stale, if (sym == "BTCUSDT") (feed?.lastReceivedAt ?: 0L).let { if (it > 0) now - it else 0L } else now - goldQuoteAt), cost = cost, spread = spread, high = hi, low = lo, receivedNs = receivedNs)
+            val v = if (closed) { if (lc != null) tonyBar = lc.openTime; t.step(inp) } else t.peek(inp)
+            if (v.messages.isNotEmpty()) { tonyTalk.addAll(v.messages); while (tonyTalk.size > 40) tonyTalk.removeAt(0); val ms = v.messages; main.post { ms.forEach(::deliverTony) } }
+            val id = t.op?.id ?: 0L; val sv = t.save()
+            if (sv != tonySaved && (id != tonyOpId || v.closed != null || now - tonySavedAt > 5000)) { tonySaved = sv; tonySavedAt = now; tonyOpId = id; prefs.saveTonyState(sym, sv) }
+            if (v.closed != null || now - tonyJournalAt > 60_000) { tonyJournalAt = now; prefs.saveTonyJournal(sym, t.journal.save()) }
+            v.closed?.let { c -> log.event("TONY_TRADE", c.exitTime, "$sym ${c.profile.name} ${c.dir} ${c.play.name} ${c.kind.name} entry=${c.entry} exit=${c.exit} net=${"%.2f".format(java.util.Locale.US, c.net)} bars=${c.bars} ${c.resultLabel.replace(',', ' ')}") }
+            val f = v.frame; val d = v.op?.dir ?: v.side
+            LiveState.tony = TonyLive(sym, v, now, candles.lastOrNull()?.close ?: Double.NaN, ArrayList(tonyTalk), TonyStatsLive.of(t.journal, cost, sym, null),
+                if (f == null) Double.NaN else f.speed * (if (d != 0) d else 1), if (f == null) Double.NaN else f.accel * (if (d != 0) d else 1), blocked.ifEmpty { v.health })
+            tonyFails = 0
+        }.onFailure { tonyFails++; runCatching { log.event("TONY_ERROR", now, sym + " " + it.toString().replace(',', ' ')) }
+            if (tonyFails >= 3) { LiveState.tony = TonyLive(sym, null, now, Double.NaN, ArrayList(tonyTalk), null, Double.NaN, Double.NaN, "Tony parou por erro de análise: reinicie a central. Se estiver em uma operação, gerencie pela corretora.")
+                main.post { alert(4, FEED_OP, vib = prefs.tonyVibrate, snd = prefs.tonySound); renderSoon() } } }
+    }
+
+    /** A message of Tony reaches the user. His own switches for sound and vibration; an exit cuts whatever is sounding. Main thread. */
+    private fun deliverTony(m: TonyMessage) {
+        if (destroyed || !tonyOn) return
+        log.event("TONY_" + m.comm.name, m.time, m.text.replace(',', ' '))
+        val v = prefs.tonyVibrate; val s = prefs.tonySound
+        when (m.comm) { TonyComm.ENTRADA -> alert(2, if (m.dir < 0) SELL else BUY, m.dir, v, s); TonyComm.SAIDA -> alert(4, EXIT, 0, v, s); TonyComm.ALVO_ALCANCADO -> alert(4, EXIT_TARGET, 0, v, s)
+            TonyComm.RISCO -> alert(3, WARN, 0, v, s); TonyComm.DADOS -> alert(1, FEED, 0, v, s); TonyComm.OPORTUNIDADE, TonyComm.ALVO_PROXIMO, TonyComm.ALVO_ATUALIZADO -> alert(1, INFO, 0, v, s); else -> {} }
+        renderSoon()
+    }
+
+    private fun sizeTony() {
+        val v = tonyWin ?: return; val p = tonyParams ?: return; val dm = resources.displayMetrics
+        v.minimized = prefs.tonyMin
+        p.width = if (prefs.tonyMin) wrap() else minOf(dpi(prefs.tonyWidth), dm.widthPixels); p.height = if (prefs.tonyMin) wrap() else minOf(dpi(prefs.tonyHeight), dm.heightPixels - dpi(40))
+        runCatching { wm.updateViewLayout(v, p) }
+    }
+    /** Quick sizes of Tony's window: command strip → standard → full → strip. */
+    private fun cycleTony() {
+        val next = when { prefs.tonyHeight < 200 -> 300 to 330; prefs.tonyHeight < 420 -> 340 to 560; else -> 280 to 150 }
+        prefs.tonyWidth = next.first; prefs.tonyHeight = next.second; prefs.tonyMin = false; sizeTony()
+    }
+    private fun showTony() {
+        if (tonyWin != null) return
+        val p = overlayParams(wrap(), wrap(), prefs.tonyX, prefs.tonyY); clamp(p, null)
+        val v = TonyWindow(this, prefs)
+        v.handle.setOnTouchListener(Dragger(v, p, pinch = false, onTap = {}, onLong = { prefs.tonyMin = !prefs.tonyMin; sizeTony() }) { clamp(p, v); runCatching { wm.updateViewLayout(v, p) }; prefs.tonyX = p.x; prefs.tonyY = p.y })
+        v.grip.setOnTouchListener(Resizer(220, 110, 2000, 3000, { prefs.tonyWidth to prefs.tonyHeight }) { w, h, _ -> prefs.tonyWidth = w; prefs.tonyHeight = h; sizeTony() })
+        v.onMinimize = { prefs.tonyMin = !prefs.tonyMin; sizeTony() }
+        v.onCycleSize = { cycleTony() }
+        v.onSettings = { workerH.post { runCatching { tonyFor(prefs.tonyAsset) } }; render() }          // profile and intensity apply at once; an asset change is picked up by the next update of that asset
+        v.onHistory = { runCatching { startActivity(Intent(this, TonyActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+        // the user says he really entered or left: at the broker's price when MetaTrader is being read, else at the reference price, and the window says which
+        v.onReal = { entered -> val live = LiveState.tony; val off = if (live?.symbol == "BTCUSDT") LiveState.offset(System.currentTimeMillis()) else Double.NaN; val px = (live?.price ?: Double.NaN) + (if (off.isNaN()) 0.0 else off)
+            if (px > 0) workerH.post { runCatching { val t = tony ?: return@runCatching; val ok = if (entered) t.markReal(px) else t.markRealExit(px, System.currentTimeMillis())
+                if (ok) { prefs.saveTonyState(t.inst.symbol, t.save()); prefs.saveTonyJournal(t.inst.symbol, t.journal.save()) }
+                main.post { toast(if (!ok) "Nada para marcar agora" else if (entered) "Posição real marcada" else "Saída real marcada") } } } }
+        if (runCatching { wm.addView(v, p) }.isFailure) return
+        tonyWin = v; tonyParams = p; sizeTony()
+    }
+
     private fun showRooms() {
         if (roomsWin != null || !prefs.roomsVisible) return
         val p = overlayParams(wrap(), wrap(), prefs.roomsX, prefs.roomsY); clamp(p, null)
@@ -385,6 +496,7 @@ class OverlayService : Service() {
         btc = up
         if (!superAlerts) superStep()
         mindsStep("BTCUSDT", candles, closed, stale, now)          // information only, after everything that alerts
+        if (tonyOn) { tonyStep("BTCUSDT", candles, closed, conn?.state != ConnStatus.State.RECONECTANDO, stale, now, q?.spread ?: Double.NaN, tonyHigh, tonyLow, t0); tonyHigh = Double.NaN; tonyLow = Double.NaN }
         main.post(::render)
         runCatching { runner?.onBtcCandles(candles, closed, stale) }          // a handoff to the robot's own thread, after this update's alerts are out
     }
@@ -406,6 +518,9 @@ class OverlayService : Service() {
         val newBar = cs.size != goldBars; goldBars = cs.size
         publish(up, now, reading, stale, q?.let { it.spread > Instrument.XAUUSD.maxSpread } ?: false, newBar, 0L, if (q != null) now else 0L, -1L)     // the broker's screen carries no event time: never estimated
         mindsStep("XAUUSD", cs, false, stale, now)
+        if (tonyOn) { val why = if (!reading) "XAUUSD usa o preço da sua corretora: ligue a leitura da tela do MetaTrader" else if (cs.size < ScalpDesk.MIN_CANDLES) "coletando candles do XAUUSD pela tela do MetaTrader (cerca de 90 minutos)" else ""
+            if (newBar && cs.size > 1) tonyStep("XAUUSD", cs.subList(0, cs.size - 1), true, reading, stale, now, q?.spread ?: Double.NaN, Double.NaN, Double.NaN, 0L, why)
+            tonyStep("XAUUSD", cs, false, reading, stale, now, q?.spread ?: Double.NaN, Double.NaN, Double.NaN, 0L, why) }
         gold = up; main.post(::render)
     }
 
@@ -434,6 +549,7 @@ class OverlayService : Service() {
         // trades between two updates: a touch of the target or stop is not lost, and nothing is thrown away while nobody could check it (reconnecting, no panel)
         if (sym == "BTCUSDT") feed?.book?.drainExtremes()?.let { carryHigh = if (carryHigh.isNaN()) it.first else maxOf(carryHigh, it.first); carryLow = if (carryLow.isNaN()) it.second else minOf(carryLow, it.second) }
         var ex = if (sym == "BTCUSDT" && !carryHigh.isNaN()) carryHigh to carryLow else null
+        if (sym == "BTCUSDT" && ex != null) { tonyHigh = if (tonyHigh.isNaN()) ex.first else maxOf(tonyHigh, ex.first); tonyLow = if (tonyLow.isNaN()) ex.second else minOf(tonyLow, ex.second) }          // the trades between two updates, for Tony's stop and target touches
         // an operation put back after a restart is judged on everything traded since it started, stop first
         if (sym == "BTCUSDT" && roomsDesk.restored) roomsDesk.op?.let { o -> val since = btcRecent.filter { it.openTime + 60_000 > o.start }
             if (since.isNotEmpty()) ex = maxOf(since.maxOf { it.high }, ex?.first ?: g.price) to minOf(since.minOf { it.low }, ex?.second ?: g.price) }
@@ -491,10 +607,10 @@ class OverlayService : Service() {
     private val BUY = 0; private val SELL = 1; private val EXIT = 2; private val EXIT_TARGET = 3; private val WARN = 4; private val FEED = 5; private val FEED_OP = 6; private val INFO = 7
     private val shapes = arrayOf(longArrayOf(0, 90, 70, 90), longArrayOf(0, 90, 70, 90, 70, 90), longArrayOf(0, 300, 120, 300, 120, 300), longArrayOf(0, 300, 120, 300, 120, 300),
         longArrayOf(0, 350, 100, 80), longArrayOf(0, 400), longArrayOf(0, 400, 150, 400), longArrayOf(0, 40))          // 2 short buy · 3 short sell · 3 long exit · long+short warning · 1 long feed · 2 long feed with operation
-    private fun alert(pri: Int, shape: Int, tag: Int = 0) = buzz(Buzz(pri, shapes[shape].sum(), tag * 10 + shape, System.currentTimeMillis()) {
-        if (prefs.vibrate) { val on = prefs.vibrateStrength.coerceIn(1, 255); val t = shapes[shape]
+    private fun alert(pri: Int, shape: Int, tag: Int = 0, vib: Boolean = prefs.vibrate, snd: Boolean = prefs.sound) = buzz(Buzz(pri, shapes[shape].sum(), tag * 10 + shape, System.currentTimeMillis()) {
+        if (vib) { val on = prefs.vibrateStrength.coerceIn(1, 255); val t = shapes[shape]
             runCatching { getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createWaveform(t, IntArray(t.size) { if (it % 2 == 1) on else 0 }, -1)) } }
-        if (prefs.sound) { val st = prefs.soundStyle
+        if (snd) { val st = prefs.soundStyle
             val tn = when (shape) { BUY -> if (st == 1) ToneGenerator.TONE_CDMA_PIP else if (st == 2) ToneGenerator.TONE_PROP_ACK else ToneGenerator.TONE_PROP_BEEP; SELL -> ToneGenerator.TONE_PROP_BEEP2
                 EXIT -> ToneGenerator.TONE_PROP_NACK; EXIT_TARGET -> if (st == 2) ToneGenerator.TONE_PROP_NACK else ToneGenerator.TONE_PROP_ACK; WARN -> ToneGenerator.TONE_PROP_PROMPT
                 FEED, FEED_OP -> ToneGenerator.TONE_SUP_ERROR; else -> ToneGenerator.TONE_CDMA_ABBR_ALERT }
@@ -552,6 +668,7 @@ class OverlayService : Service() {
         val iv = icon; val ip = iconParams; if (iv != null && ip != null) { clamp(ip, iv); runCatching { wm.updateViewLayout(iv, ip) }; prefs.iconX = ip.x; prefs.iconY = ip.y }
         val sv = spec; val sp = specParams; if (sv != null && sp != null) { clamp(sp, sv); sizeSpec(); prefs.specX = sp.x; prefs.specY = sp.y }
         val ow = oracleWin; val op = oracleParams; if (ow != null && op != null) { clamp(op, ow); sizeOracle(); prefs.oracleX = op.x; prefs.oracleY = op.y }
+        val tw = tonyWin; val tp = tonyParams; if (tw != null && tp != null) { clamp(tp, tw); sizeTony(); prefs.tonyX = tp.x; prefs.tonyY = tp.y }
     }
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) { super.onConfigurationChanged(newConfig); main.postDelayed({ clampAll() }, 300) }
     private fun wrap() = WindowManager.LayoutParams.WRAP_CONTENT
@@ -630,8 +747,8 @@ class OverlayService : Service() {
     }
 
     private fun removeWindows() {
-        for (v in listOfNotNull(if (::root.isInitialized) root else null, icon, spec, oracleWin, roomsWin)) runCatching { wm.removeView(v) }
-        roomsWin = null; roomsParams = null
+        for (v in listOfNotNull(if (::root.isInitialized) root else null, icon, spec, oracleWin, roomsWin, tonyWin)) runCatching { wm.removeView(v) }
+        roomsWin = null; roomsParams = null; tonyWin = null; tonyParams = null
         icon = null; iconParams = null; spec = null; specParams = null; oracleWin = null; oracleParams = null
     }
 
@@ -679,11 +796,12 @@ class OverlayService : Service() {
         panel.apply(PanelData(up?.signal?.let { g -> if (live != null && g.blocked.isEmpty()) g.copy(price = live) else g }, if (gold) null else conn, secs, if (gold) "Corretora (tela do MetaTrader)" else "Binance", alert, if (gold) goldRecent else btcRecent, if (gold) "" else roomTag(true)))
         icon?.set(up?.panel); spec?.set(up?.panel, desk.timeline.changes); oracleWin?.set(oracleViews[sym], mindViews[sym], if (gold) "" else roomTag(false).let { t -> val c = lastRoomClose?.takeIf { System.currentTimeMillis() - it.time < 12_000 }; if (c == null) t else if (t.isEmpty()) "SALAS: FECHE A " + (if (c.dir > 0) "COMPRA" else "VENDA") else "FECHE → $t" }, LiveState.superRooms[sym])          // a close of the rooms is named on the Oráculo too, for as long as the strip blinks it
         roomsWin?.set(LiveState.rooms[sym], LiveState.superRooms[sym], LiveState.minds[sym])
+        tonyWin?.set(LiveState.tony?.takeIf { it.symbol == prefs.tonyAsset }, conn?.state == ConnStatus.State.RECONECTANDO, if (prefs.tonyAsset == "BTCUSDT") LiveState.offset(System.currentTimeMillis()) else Double.NaN)
         LiveState.conn = conn; LiveState.stale = feed?.isStale() ?: true
         val ro = RobotHub.output; strip?.apply(ro)
         if (root.isAttachedToWindow) { val loc = IntArray(2); root.getLocationOnScreen(loc); RobotHub.panelBox = Box(loc[0], loc[1], loc[0] + root.width, loc[1] + root.height) } else RobotHub.panelBox = null
         // every other floating window too: the robot refuses to tap a MetaTrader button that one of them covers
-        RobotHub.overlayBoxes = listOfNotNull<View>(roomsWin, oracleWin, spec, icon).filter { it.isAttachedToWindow && it.width > 0 }.map { v -> val l = IntArray(2); v.getLocationOnScreen(l); Box(l[0], l[1], l[0] + v.width, l[1] + v.height) }
+        RobotHub.overlayBoxes = listOfNotNull<View>(roomsWin, oracleWin, spec, icon, tonyWin).filter { it.isAttachedToWindow && it.width > 0 }.map { v -> val l = IntArray(2); v.getLocationOnScreen(l); Box(l[0], l[1], l[0] + v.width, l[1] + v.height) }
         val rs = ro?.state
         if (strip != null && rs != lastRobotState) {
             if (rs == RobotState.SAIA) { if (!lastAlert.startsWith("ROBÔ:") || System.currentTimeMillis() - lastAlertAt > 5000) { lastAlert = "ROBÔ: SAIA DA OPERAÇÃO"; lastAlertAt = System.currentTimeMillis() }; alert(4, EXIT) } else if (rs == RobotState.PREPARANDO) alert(1, WARN)

@@ -98,3 +98,10 @@ Changes: the `latin` and `latin-ext` 400-weight WOFF2 subsets were decompressed 
 - `TiltNeon-Regular.ttf`: Tilt Neon - Copyright 2019 The Tilt Project Authors (https://github.com/googlefonts/Tilt-Fonts). OFL-1.1. Source: https://www.npmjs.com/package/@fontsource/tilt-neon. No Reserved Font Name.
 - `Righteous-Regular.ttf`: Righteous - Copyright (c) 2011 Brian J. Bonislawsky DBA Astigmatic. OFL-1.1. Source: https://www.npmjs.com/package/@fontsource/righteous. Reserved Font Name: "Righteous".
 - `Audiowide-Regular.ttf`: Audiowide - Copyright (c) 2012 Brian J. Bonislawsky DBA Astigmatic. OFL-1.1. Source: https://www.npmjs.com/package/@fontsource/audiowide. Reserved Font Name: "Audiowide".
+
+### tony_neon.jpg (avatar of Trader Tony)
+- Title: Neon Lights (Unsplash).jpg
+- Author: Christy Ash izelle
+- Licence: CC0 (https://creativecommons.org/publicdomain/zero/1.0/)
+- Source page: https://commons.wikimedia.org/wiki/File:Neon_Lights_(Unsplash).jpg
+- Changes: centre square of the 1080x480 crop above, resized to 240x240, re-encoded JPEG q80. No colour changes.
