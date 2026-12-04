@@ -123,6 +123,10 @@ class OverlayService : Service() {
         if (!dead) staleWarned = false else if (!staleWarned && now - staleAt > 30_000 && (roomsDesk.op != null || btcOracle.op != null || runner?.hasOpenPosition() == true)) { staleWarned = true; staleAt = now
             main.post { lastAlert = "DADOS ATRASADOS com operação aberta: gerencie pela corretora"; lastAlertAt = System.currentTimeMillis(); log.event("STALE_WITH_OP", lastAlertAt, "")
                 alert(4, FEED_OP); renderSoon() } }
+        // a dead feed delivers nothing, so the Oráculo's own "no data" rule (warning, then SAIA after its time limit) is run from this clock
+        if (dead && btcOracle.op != null) btc?.signal?.let { sg -> runCatching {
+            val (ov, said) = btcOracle.update(sg.copy(blocked = "sem dados da Binance"), null, null, OracleInput(false, now)); oracleViews["BTCUSDT"] = ov
+            if (said.isNotEmpty()) { val audible = prefs.alertOn(AlertType.ORACULO) && prefs.alertBtc; main.post { said.forEach { deliverOracle(it, audible) } } } }.onFailure { err("ORACLE_CLOCK", it) } }
         // the robot's own position is in trouble (close failed, safe state, close by hand): the exit buzz, repeated every 20 s until it is resolved
         val tr = runCatching { runner?.trouble() }.getOrNull(); if (tr == null) troubleAt = 0L else if (now - troubleAt > 20_000) { troubleAt = now
             main.post { lastAlert = "ROBÔ: $tr"; lastAlertAt = System.currentTimeMillis(); alert(4, EXIT); renderSoon() } }
@@ -227,7 +231,7 @@ class OverlayService : Service() {
     private fun deliverRoom(a: RoomAlert) {
         if (destroyed) return
         log.event("ROOMS_" + a.kind.name, a.time, (a.text + " | " + a.why).replace(',', ' '))
-        if (!prefs.alertBtc || !prefs.roomsVisible) return          // hiding the rooms strip also silences it
+        if (!prefs.alertBtc || !prefs.roomsVisible || !prefs.roomsAlerts) return          // hiding the rooms strip also silences it
         lastAlert = "Salas BTC: " + (if (a.kind == RoomAlertKind.FECHE) "FECHE A " + (if (a.dir > 0) "COMPRA" else "VENDA") + " · " + a.why else a.text); lastAlertAt = a.time          // every exit names its source and its side
         if (a.kind == RoomAlertKind.FECHE) { runCatching { tts?.stop() }; alert(4, EXIT) } else alert(2, if (a.dir > 0) BUY else SELL, a.dir)          // the side is felt; the minutes are in the text
         renderSoon()

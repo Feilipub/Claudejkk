@@ -118,6 +118,7 @@ class SettingsActivity : Activity() {
                 label("Filtros")
                 sw("Entradas só para sinais A+ e A", prefs.alertTopOnly) { prefs.alertTopOnly = it }
                 sw("Avisos de BTCUSDT", prefs.alertBtc) { prefs.alertBtc = it }
+                sw("Salas: som e vibração de entrada e FECHE", prefs.roomsAlerts) { prefs.roomsAlerts = it }
                 sw("Avisos de XAUUSD", prefs.alertGold) { prefs.alertGold = it }
                 sl("Não repetir o mesmo aviso por", 10, 600, prefs.alertRepeatSec, 10, { "$it s" }) { prefs.alertRepeatSec = it }
                 label("Som e vibração")

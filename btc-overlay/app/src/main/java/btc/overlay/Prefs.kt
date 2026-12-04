@@ -153,6 +153,8 @@ class Prefs(ctx: Context) {
     var alertRepeatSec: Int get() = i("alRep", 60); set(v) = set("alRep", v)
     /** The Oráculo says its entry, exit and warning sentences aloud with the phone's own speech engine. */
     var oracleVoice: Boolean get() = b("ovoice", true); set(v) = set("ovoice", v)
+    /** Sound and vibration of the rooms' entries and FECHE; the strip keeps showing them. */
+    var roomsAlerts: Boolean get() = b("ralerts", true); set(v) = set("ralerts", v)
     var sound: Boolean get() = b("sound", true); set(v) = set("sound", v)
     /** 0 = short beeps, 1 = double tones, 2 = soft acknowledgement tones. */
     var soundStyle: Int get() = i("sStyle", 0); set(v) = set("sStyle", v)

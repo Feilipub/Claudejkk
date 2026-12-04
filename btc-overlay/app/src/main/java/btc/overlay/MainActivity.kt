@@ -27,7 +27,6 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
-        if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
     }
 
     /** The user was sent to grant the overlay permission: start the panel when they come back with it granted. */
@@ -100,7 +99,14 @@ class MainActivity : Activity() {
 
     private fun notifyService() { if (LiveState.running) startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_RELOAD)) }
 
+    private var askedNotif = false
+    override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, res: IntArray) { super.onRequestPermissionsResult(code, perms, res)
+        if (code == 1) { if (res.firstOrNull() != android.content.pm.PackageManager.PERMISSION_GRANTED) android.widget.Toast.makeText(this, "Notificações desligadas: se o painel for encerrado pelo sistema, você não será avisado.", android.widget.Toast.LENGTH_LONG).show(); start() } }
     private fun start() {
+        // the notification permission is asked here, with its reason, once per opening of this screen; the panel starts either way
+        if (Build.VERSION.SDK_INT >= 33 && !askedNotif && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) { askedNotif = true
+            android.app.AlertDialog.Builder(this).setTitle("Notificações").setMessage("Permita notificações: é por elas que o aplicativo avisa se o painel for encerrado pelo sistema, e é nelas que fica o botão Parar.")
+                .setPositiveButton("Continuar") { _, _ -> requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1) }.setCancelable(false).show(); return }
         if (!AndroidSettings.canDrawOverlays(this)) { pendingStart = true; android.widget.Toast.makeText(this, "Ative \"Sobrepor a outros apps\" para o BTC Signal e volte: o painel inicia sozinho", android.widget.Toast.LENGTH_LONG).show(); startActivity(Intent(AndroidSettings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))); return }
         stopService(Intent(this, OverlayService::class.java))
         startForegroundService(Intent(this, OverlayService::class.java))
