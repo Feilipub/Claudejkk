@@ -27,6 +27,8 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import btc.engine.CouncilStance
+import btc.engine.CouncilView
 import btc.engine.OracleCommand
 import btc.engine.OracleMessage
 import btc.engine.OracleState
@@ -412,6 +414,9 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
     private val blockedTv = tv(10.5f, true, Theme.REVERSAL).apply { maxLines = 3; ellipsize = TextUtils.TruncateAt.END }
     private val headTv = tv(11.5f, false, th.text).apply { maxLines = 7; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(ctx.dp(1.5f), 1f) }
     private val chart = OracleChart(ctx, th, cols, sc)
+    // the Oráculo's interpreters and prophets: rule-built notes and counts of the past, information unless the lab adopted a veto
+    private val councilTv = tv(10.5f, false, th.text).apply { setLineSpacing(ctx.dp(2f), 1f) }
+    private var councilHas = false; private var councilView: CouncilView? = null
     private val bar = OracleScoreBar(ctx, th, cols)
     private val meta = tv(10f, false, th.text).apply { maxLines = 8; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(ctx.dp(1.5f), 1f) }
     private val audit = tv(10f, false, th.muted).apply { maxLines = 8; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(ctx.dp(1.5f), 1f) }
@@ -468,7 +473,7 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
         background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(th.surface2, th.surface)).apply { cornerRadius = ctx.dp(16f); setStroke(ctx.dpi(1), oa(th.accent, if (th == PanelTheme.VICE) 150 else 70)) }
         setPadding(ctx.dpi(10), ctx.dpi(5), ctx.dpi(10), ctx.dpi(6))
         column.addView(header); column.addView(band, lp(BAND_TOP)); column.addView(line, lp(3)); column.addView(grid, lp(5))
-        body.addView(blockedTv, lp(4)); body.addView(headTv, lp(5)); body.addView(info, lp(5))
+        body.addView(blockedTv, lp(4)); body.addView(headTv, lp(5)); body.addView(info, lp(5)); body.addView(councilTv, lp(6))
         body.addView(chart, LinearLayout.LayoutParams(MATCH, ctx.dpi(96)).apply { topMargin = ctx.dpi(5) })
         body.addView(bar, LinearLayout.LayoutParams(MATCH, ctx.dpi(4)).apply { topMargin = ctx.dpi(4) })
         body.addView(meta, lp(6)); body.addView(salas, lp(6)); body.addView(audit, lp(6)); body.addView(histCap, lp(6)); body.addView(histBox, lp(2)); body.addView(disclaimer, lp(8))
@@ -502,7 +507,7 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
         tier = -1                                               // plan() sets the band for the real size again
         if (m) { band.mode(context.osp(13f, sc), 1, context.dp(4f)); line.oshow(true)
             grid.oshow(false); info.oshow(false); blockedTv.oshow(false); headTv.oshow(false); chart.oshow(false); bar.oshow(false)
-            meta.oshow(false); audit.oshow(false); salas.oshow(false); scroll.oshow(false); disclaimer.oshow(false) }
+            meta.oshow(false); audit.oshow(false); salas.oshow(false); scroll.oshow(false); disclaimer.oshow(false); councilTv.oshow(false) }
         column.layoutParams = LayoutParams(if (m) WRAP else MATCH, if (m) WRAP else MATCH)
         if (!m && started) render(cur)                          // the blocks below the band were not kept up to date while minimised
         band.requestLayout(); requestLayout(); invalidate(); updateLoop()
@@ -590,7 +595,7 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
             line.oput(WAITING); symbol.oput(""); tint(th.muted)
             if (!minimized) {
                 hasOp = false; infoHas = false; blockHas = false; metaHas = false; auditHas = false; hasCons = false; histKey = 0L; histN = 0; salasHas = false; salasView = null
-                info.oput(""); blockedTv.oput(""); headTv.oput(WAITING); meta.oput(""); audit.oput(""); salas.oput(""); bar.set(Float.NaN)
+                councilHas = false; councilView = null; councilTv.oput(""); info.oput(""); blockedTv.oput(""); headTv.oput(WAITING); meta.oput(""); audit.oput(""); salas.oput(""); bar.set(Float.NaN)
                 chart.bind(null, false); chartBound = false
                 for (i in 0 until histBox.childCount) histBox.getChildAt(i).oshow(false)
                 blocks(0)
@@ -670,6 +675,7 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
             } else if (v.unavailable.isNotEmpty()) sb.append('\n').append(v.unavailable)
         }
         info.oput(sb)
+        council(v.council)
         blockHas = o == null && v.blocked.isNotEmpty(); blockedTv.oput(if (blockHas) "Entradas bloqueadas: ${v.blocked}" else "")
         headTv.oput(if (tier == FULL) cap("PORQUÊ", head) else head)
 
@@ -699,7 +705,7 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
             for (a in v.audit) { if (ab.isNotEmpty()) ab.append('\n'); ab.append("Auditor: ").append(a) }; audit.oput(ab) } else audit.oput("")
         if (tier == FULL) salasBlock(mv?.voices?.firstOrNull { it.name == "Salas" }?.detail ?: "") else if (salasHas) { salasHas = false; salasView = null; salas.oput("") }          // only the full size has room for it: nothing is built for a block that is not shown
         history(v.history)
-        blocks((if (salasHas) 128 else 0) or 1 or (if (hasOp) 2 else 0) or (if (blockHas) 4 else 0) or (if (chart.hasContent) 8 else 0) or (if (hasCons) 16 else 0) or (if (auditHas) 32 else 0) or (if (histN > 0) 64 else 0))
+        blocks((if (councilHas) 256 else 0) or (if (salasHas) 128 else 0) or 1 or (if (hasOp) 2 else 0) or (if (blockHas) 4 else 0) or (if (chart.hasContent) 8 else 0) or (if (hasCons) 16 else 0) or (if (auditHas) 32 else 0) or (if (histN > 0) 64 else 0))
         updateLoop()
     }
 
@@ -732,6 +738,28 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
         sb.append('\n').append(data).append(" de ").append(v.rooms.sumOf { it.pairs.size }).append(" pares com dados · ").append(active).append(" assistentes revisando um voto · avaliação em ").append(s.evalMicros).append(" µs · ")
             .append(if (late) "leitura antiga" else if (v.closed) "candle fechado" else "candle em formação")
         salas.oput(sb)
+    }
+
+    /** The council block; rebuilt only when the engine hands a new reading. Stances are coloured, a prophet that does not speak says why. */
+    private fun council(cv: CouncilView?) {
+        if (cv === councilView) return
+        councilView = cv; councilHas = cv != null; if (cv == null) { councilTv.oput(""); return }
+        val sb = SpannableStringBuilder()
+        capInto(sb, "INTÉRPRETES · ${cv.favor} a favor · ${cv.contra} contra · ${cv.neutral} neutros")
+        if (cv.veto.isNotEmpty()) { val a = sb.length; sb.append("Veto: ").append(cv.veto).append('\n'); sb.setSpan(ForegroundColorSpan(Theme.EXIT), a, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+        for (n in cv.interpreters) { val a = sb.length
+            val c = when (n.stance) { CouncilStance.FAVOR -> if (cv.side < 0) cols.sell else cols.buy; CouncilStance.CONTRA -> Theme.EXIT; else -> th.muted }
+            sb.append(when (n.stance) { CouncilStance.FAVOR -> "● "; CouncilStance.CONTRA -> "✕ "; else -> "○ " }).append(n.name)
+            sb.setSpan(ForegroundColorSpan(c), a, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); sb.setSpan(StyleSpan(Typeface.BOLD), a, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.append(": ").append(n.text).append('\n') }
+        capInto(sb, "PROFETAS · contagens do passado, não previsão")
+        for (p in cv.prophets) { val a = sb.length; sb.append(p.who.label); sb.setSpan(StyleSpan(Typeface.BOLD), a, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (p.available) { sb.append(": ").append(p.text)
+                if (p.unstable) sb.setSpan(ForegroundColorSpan(Theme.REVERSAL), a, a + p.who.label.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+            else { sb.append(": ").append(p.why.ifEmpty { "não medido" }); sb.setSpan(ForegroundColorSpan(th.muted), a, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+            sb.append('\n') }
+        while (sb.isNotEmpty() && sb[sb.length - 1] == '\n') sb.delete(sb.length - 1, sb.length)
+        councilTv.oput(sb)
     }
 
     /** Section caption (accent, bold) on its own line, then [body]. */
@@ -775,7 +803,7 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
         val rest = ih - mh(header, 0) - mh(band, BAND_TOP)
         if (t == TINY) { line.oshow(rest >= mh(line, 3)); grid.oshow(false); scroll.oshow(false); return }
         line.oshow(false); grid.oshow(hasOp); scroll.oshow(true)
-        info.oshow(infoHas); blockedTv.oshow(blockHas); headTv.oshow(true); chart.oshow(chart.hasContent); bar.oshow(hasCons)
+        councilTv.oshow(councilHas); info.oshow(infoHas); blockedTv.oshow(blockHas); headTv.oshow(true); chart.oshow(chart.hasContent); bar.oshow(hasCons)
         meta.oshow(metaHas); audit.oshow(auditHas); salas.oshow(t == FULL && salasHas); histCap.oshow(histN > 0); histBox.oshow(histN > 0); disclaimer.oshow(true)
     }
 

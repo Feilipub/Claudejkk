@@ -17,7 +17,7 @@ object MindStats {
     const val plainTestNet = -2.72; const val plainTestGross = 3.68; const val plainTestPerDay = 74.2; const val machinesTestNet = -2.08; const val machinesTestGross = 4.32; const val machinesTestPerDay = 72.1
     const val machinesDiff = 0.64; const val machinesDiffSe = 0.32; const val machinesDiffClose = 0.46; const val machinesDiffCloseSe = 0.36; const val machinesFoldsNotWorse = 3
     /** Evaluation time on the lab machine, microseconds: [TraderMinds.step] alone (mean, p99) and [Machines.read] alone (mean, p99). Not measured on a phone. Share of trader states a start-up replay reproduced. */
-    const val benchMeanMicros = 33; const val benchP99Micros = 63; const val machinesMeanMicros = 2.5; const val machinesP99Micros = 3.2; const val replayAgreement = 1.0000
+    const val benchMeanMicros = 30; const val benchP99Micros = 77; const val machinesMeanMicros = 2.4; const val machinesP99Micros = 2.9; const val replayAgreement = 1.0000
     /** Context cuts, as in the Super Salas: ATR(14) as % of price (terciles) and the efficiency ratio from which the market counts as directional (median). */
     val volCuts = doubleArrayOf(0.03357, 0.06444); const val trendEr = 0.1608
     /** Candles an idea lives, per room. */

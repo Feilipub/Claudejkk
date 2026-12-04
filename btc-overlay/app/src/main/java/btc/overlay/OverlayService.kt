@@ -24,6 +24,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.Toast
+import btc.engine.OracleCouncil
 import btc.engine.Alert
 import btc.engine.MindView
 import btc.engine.OracleMind
@@ -108,7 +109,7 @@ class OverlayService : Service() {
     private lateinit var log: TradeLog
     private val alerts = AlertEngine()
     // Oráculo: one desk per instrument, never mixed
-    private val btcOracle = OracleDesk(Instrument.BTCUSDT, clock = System::currentTimeMillis) { engine.config }; private val goldOracle = OracleDesk(Instrument.XAUUSD, clock = System::currentTimeMillis) { engine.config }
+    private val btcOracle = OracleDesk(Instrument.BTCUSDT, clock = System::currentTimeMillis, council = OracleCouncil(Instrument.BTCUSDT)) { engine.config }; private val goldOracle = OracleDesk(Instrument.XAUUSD, clock = System::currentTimeMillis, council = OracleCouncil(Instrument.XAUUSD)) { engine.config }
     private val oracleViews = java.util.concurrent.ConcurrentHashMap<String, OracleView>()
     // the Oráculo's single voice: one mind per instrument, fed with everything the app reads
     private val ptBr = java.util.Locale("pt", "BR")
