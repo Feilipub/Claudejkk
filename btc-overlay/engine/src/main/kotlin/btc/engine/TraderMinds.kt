@@ -7,7 +7,6 @@ import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
-import kotlin.math.sqrt
 
 /*
  * MENTES DOS TRADERS: each of the 150 rule traders of [Rooms] gets a small deterministic state machine on top of
@@ -15,15 +14,15 @@ import kotlin.math.sqrt
  * a while, instead of being an indicator that is on or off.
  *
  * Nothing here is random, learned on the device or a language model. Everything is a pure function of the closed M1
- * candles plus tables measured by the lab on the selection period ([MindStats]). A "hunch" is a count and an average
- * from those tables and always carries its number of cases. No trader has a notion of position size, and nothing
- * here places an order: the output is a reading for the screen and, only when the lab says so, for the alert desk.
+ * candles plus tables measured by the lab on the selection period ([MindStats]). No trader has a notion of position
+ * size, and nothing here places an order: the output is a reading for the screen and, only when the lab says so, for
+ * the alert desk. Every mind consults the analytical machines of its style ([Machines]): measuring instruments on the
+ * same candles, which enter the conviction and may veto an entry only when the lab kept them there.
  */
 
 private val MBR = Locale("pt", "BR")
 private fun m1(x: Double) = String.format(MBR, "%.1f", x)
 private fun m2(x: Double) = String.format(MBR, "%.2f", x)
-private fun m3(x: Double) = String.format(MBR, "%.3f", x)
 private fun mi(x: Int) = String.format(MBR, "%,d", x)
 private fun mpx(x: Double) = if (x.isNaN()) "–" else String.format(MBR, if (abs(x) >= 1000) "%,.0f" else "%,.2f", x)
 private fun candlesWord(n: Int) = if (n == 1) "1 candle" else "$n candles"
@@ -66,9 +65,7 @@ class Perception internal constructor(
     /** The six pieces of evidence as the side each one favours (+1 up, -1 down, 0 silent), in the order of [EVIDENCE]. */
     internal val codes: ByteArray,
     /** Identity of the latest pair of swings: changes when a new swing is confirmed. */
-    internal val pivotStamp: Long,
-    /** Pattern signature without the context: structure × close-location third × compression × near/far level. */
-    internal val baseSig: Int) {
+    internal val pivotStamp: Long) {
 
     val structureLabel get() = if (structure > 0) "de alta" else if (structure < 0) "de baixa" else "indefinida"
     /** One line for the screen, numbers only from this object. */
@@ -82,8 +79,6 @@ class Perception internal constructor(
         const val ER_LOW = 0.75; const val ER_HIGH = 2.0
         const val CP_BARS = 8; const val CP_RANGE = 2.0; const val CP_ATR = 0.6
         const val BREAK_BARS = 20; const val BREAK_LOOK = 3
-        /** Signatures before the context: 3 × 3 × 2 × 2. */
-        const val BASE_SIGS = 36
         val EVIDENCE = listOf("estrutura", "pullback", "fechamento do candle", "qualidade do rompimento", "distância do nível", "esforço × resultado")
 
         private fun tr(x: RoomCtx, k: Int) = max(x.h[k] - x.l[k], max(abs(x.h[k] - x.c[k - 1]), abs(x.l[k] - x.c[k - 1])))
@@ -151,9 +146,8 @@ class Perception internal constructor(
             codes[3] = (bq * bd).toByte()
             codes[4] = (if (near) -side else 0).toByte()
             codes[5] = (if (effort.isNaN() || barDir == 0) 0 else if (effort < ER_LOW) barDir else if (effort > ER_HIGH) -barDir else 0).toByte()
-            val sig = (s + 1) + 3 * (if (cl < 1.0 / 3) 0 else if (cl < 2.0 / 3) 1 else 2) + 9 * (if (cp) 1 else 0) + 18 * (if (near) 1 else 0)
             return Perception(p, atr, hs.copyOf(nh), ls.copyOf(nl), s, leg, pb, pld, cl, bs, uw, lw, inside, outside, nr7, eng, lv, dist, side, touches, bq, bd, bl, cp, RoomCtx.sgn(p - (hi8 + lo8) / 2), effort,
-                atr / p * 100, x.er(RoomContext.ER_BARS), pe, codes, java.lang.Double.doubleToLongBits(hs[0]) * 31 + java.lang.Double.doubleToLongBits(ls[0]), sig)
+                atr / p * 100, x.er(RoomContext.ER_BARS), pe, codes, java.lang.Double.doubleToLongBits(hs[0]) * 31 + java.lang.Double.doubleToLongBits(ls[0]))
         }
     }
 }
@@ -168,25 +162,25 @@ enum class MindState(val action: String, val label: String) {
  * fold in the lab. Tables come from the selection period only.
  */
 class MindsModel(val volCuts: DoubleArray, val trendEr: Double, val cost: Double,
-                 /** Per room: candles an idea lives (H). Also the horizon of that room's pattern memory. */ val horizon: IntArray,
+                 /** Per room: candles an idea lives (H). */ val horizon: IntArray,
                  /** Per room × evidence (3 × 6, room-major): the weights w of the conviction. */ val weights: DoubleArray,
                  /** Per style (30): added to the conviction threshold of its five traders. */ val thetaOffset: DoubleArray,
                  /** Minds in an idea one side of a room must lead by. Plays the part of [Rooms.MIN_LEAD]. */ val lead: Int,
-                 /** Trader × context (150 × 6): calls of the trader's plain rule, their mean result before cost in USD per 1 BTC holding [TraderMemory.HOLD_BARS] candles, and the intuition term a. */
-                 val priorN: IntArray, val priorMean: DoubleArray, val priorA: DoubleArray,
-                 /** Room × signature (3 × 216): cases, mean move over the room's horizon in ATR (positive = up; the lab limits each move to ±3 ATR before averaging), and the intuition term b for a buyer. */
-                 val patternN: IntArray, val patternMean: DoubleArray, val patternB: DoubleArray,
+                 /** Trader × context (150 × 6): calls of the trader's plain rule and their mean result before cost in USD per 1 BTC holding [TraderMemory.HOLD_BARS] candles. Only decides the contexts a trader skips. */
+                 val priorN: IntArray, val priorMean: DoubleArray,
+                 /** Per room × directional machine (3 × 6, room-major, in the order of [Machines.DIRECTIONAL]): the weight of a consulted machine's side in the conviction. */ val machineWeights: DoubleArray,
                  val plans: Map<Int, RoomPlan>,
-                 /** Lab switches: the two halves of the intuition, and "one mind per family" (only the middle variant of each style thinks). The product keeps both halves on and all 150 minds. */
-                 val useA: Boolean = true, val useB: Boolean = true, val onePerFamily: Boolean = false) {
+                 /** The lab's counts for Relógio and Memória de contexto; null for an instrument that was not measured. */ val tables: MachineTables? = null,
+                 /** Do the consulted machines add evidence to the conviction, and may they veto an entry or invalidate an idea. False = the machines are readings on the screen only. The lab decides both. */
+                 val machineEvidence: Boolean = false, val machineVetoes: Boolean = false,
+                 /** Lab switch: "one mind per family" (only the middle variant of each style thinks). The product keeps all 150 minds. */ val onePerFamily: Boolean = false) {
     /** Non-preferred cells: at least [MIN_CASES] calls and more than [TraderMemory.BAD_MARGIN] USD per call under the trader's own average (the rule [TraderMemory] already uses). */
     internal val bad = BooleanArray(SuperRooms.TRADERS * RoomContext.COUNT)
     val badCells get() = bad.count { it }
 
     init {
-        require(volCuts.size == 2 && horizon.size == 3 && weights.size == 18 && thetaOffset.size == SuperRooms.FAMILIES && lead >= 1)
-        require(priorN.size == 900 && priorMean.size == 900 && priorA.size == 900 && patternN.size == 3 * SIGS && patternMean.size == 3 * SIGS && patternB.size == 3 * SIGS)
-        require(horizon.all { it in 1..30 } && priorA.all { abs(it) <= I_PART_MAX + 1e-9 } && patternB.all { abs(it) <= I_PART_MAX + 1e-9 }) { "table out of bounds" }
+        require(volCuts.size == 2 && horizon.size == 3 && weights.size == 18 && machineWeights.size == 18 && thetaOffset.size == SuperRooms.FAMILIES && lead >= 1)
+        require(priorN.size == 900 && priorMean.size == 900 && horizon.all { it in 1..30 } && machineWeights.all { abs(it) <= W_MAX + 1e-9 }) { "table out of bounds" }
         for (t in 0 until SuperRooms.TRADERS) { var n = 0; var g = 0.0; for (c in 0 until RoomContext.COUNT) { n += priorN[t * 6 + c]; g += priorN[t * 6 + c] * priorMean[t * 6 + c] }
             if (n > 0) for (c in 0 until RoomContext.COUNT) { val k = t * 6 + c; bad[k] = priorN[k] >= MIN_CASES && priorMean[k] < g / n - TraderMemory.BAD_MARGIN } }
     }
@@ -198,45 +192,40 @@ class MindsModel(val volCuts: DoubleArray, val trendEr: Double, val cost: Double
     /** Candles out after a losing idea: H × (1 + variant), doubled from the second straight loss, at most [COOL_MAX]. */
     fun cooling(trader: Int, losses: Int) = min(COOL_MAX, horizon[trader / Rooms.SIZE] * (1 + trader % SuperRooms.VARIANTS) * (if (losses >= 2) 2 else 1))
     fun context(p: Perception) = RoomContext.index(p.atrPct, p.efficiency, volCuts, trendEr)
-    /** The measured hunch I for one trader taking [side] on this pattern and context, inside ±[I_MAX]. */
-    fun intuition(trader: Int, side: Int, sig: Int, ctx: Int): Double = ((if (useA) priorA[trader * 6 + ctx] else 0.0) + (if (useB) side * patternB[trader / Rooms.SIZE * SIGS + sig] else 0.0)).coerceIn(-I_MAX, I_MAX)
-    fun with(useA: Boolean = this.useA, useB: Boolean = this.useB, onePerFamily: Boolean = this.onePerFamily, lead: Int = this.lead, plans: Map<Int, RoomPlan> = this.plans) =
-        MindsModel(volCuts, trendEr, cost, horizon, weights, thetaOffset, lead, priorN, priorMean, priorA, patternN, patternMean, patternB, plans, useA, useB, onePerFamily)
+    /** What the machines style [family] consults add to its conviction for a buyer on a packed reading: the sum of weight × side over its directional machines. 0 while [machineEvidence] is off. */
+    internal fun machineTerm(family: Int, signal: Int): Double { if (!machineEvidence) return 0.0; val r = family / SuperRooms.ROOM_FAMILIES; var a = 0.0
+        for (m in 0 until Machines.DIRECTIONAL.size) if (Machines.consults(family, Machines.DIRECTIONAL[m])) a += machineWeights[r * 6 + m] * Machines.code(signal, m)
+        return a }
+    fun with(machineEvidence: Boolean = this.machineEvidence, machineVetoes: Boolean = this.machineVetoes, onePerFamily: Boolean = this.onePerFamily, lead: Int = this.lead, plans: Map<Int, RoomPlan> = this.plans, tables: MachineTables? = this.tables) =
+        MindsModel(volCuts, trendEr, cost, horizon, weights, thetaOffset, lead, priorN, priorMean, machineWeights, plans, tables, machineEvidence, machineVetoes, onePerFamily)
 
     companion object {
-        const val SIGS = Perception.BASE_SIGS * RoomContext.COUNT
         const val THETA_BASE = 0.55; const val THETA_STEP = 0.03
         /** Under this conviction the evidence is against the thesis and the trader drops it. */
         const val K_NEUTRAL = 0.5
         const val COOL_MAX = 30
-        /** A table cell with fewer cases than this says nothing: its intuition term is 0. */
+        /** A table cell with fewer cases than this says nothing. */
         const val MIN_CASES = 200
-        /** Intuition: each half is [I_GAIN] × a shrunk z-score, inside ±[I_PART_MAX]; the sum inside ±[I_MAX]. */
-        const val I_GAIN = 0.02; const val I_PART_MAX = 0.10; const val I_MAX = 0.15
         /** The largest weight of a room's evidence table. */
         const val W_MAX = 0.10
         val PATIENCE = intArrayOf(2, 4, 8)
-        /** The intuition term of a cell from its count, sum and sum of squares: [I_GAIN] × z × n / (n + [MIN_CASES]), 0 under [MIN_CASES] cases. */
-        fun shrunk(n: Int, sum: Double, sumSq: Double): Double { if (n < MIN_CASES) return 0.0; val mean = sum / n; val v = sumSq / n - mean * mean
-            return if (v <= 0.0) 0.0 else (I_GAIN * mean / sqrt(v / n) * n / (n + MIN_CASES)).coerceIn(-I_PART_MAX, I_PART_MAX) }
 
-        /** No measurement at all: equal weights, no offsets, no intuition, every context accepted. For tests and as the fallback of a damaged table. */
+        /** No measurement at all: equal weights, no offsets, every context accepted, the machines as readings only. For tests and for an instrument that was not measured. */
         fun neutral(cost: Double, plans: Map<Int, RoomPlan> = emptyMap(), lead: Int = 3) = MindsModel(doubleArrayOf(Double.MAX_VALUE, Double.MAX_VALUE), Double.MAX_VALUE, cost, intArrayOf(3, 3, 3),
-            DoubleArray(18) { W_MAX / 2 }, DoubleArray(SuperRooms.FAMILIES), lead, IntArray(900), DoubleArray(900), DoubleArray(900), IntArray(3 * SIGS), DoubleArray(3 * SIGS), DoubleArray(3 * SIGS), plans)
+            DoubleArray(18) { W_MAX / 2 }, DoubleArray(SuperRooms.FAMILIES), lead, IntArray(900), DoubleArray(900), DoubleArray(18), plans)
 
-        /** Text of a table: `n,mean,term` per cell joined by ';'. */
-        fun save(n: IntArray, mean: DoubleArray, term: DoubleArray): String = n.indices.joinToString(";") { if (n[it] == 0) "" else n[it].toString() + "," + String.format(Locale.US, "%.4f", mean[it]) + "," + String.format(Locale.US, "%.4f", term[it]) }
-        internal fun load(s: String, size: Int, n: IntArray, mean: DoubleArray, term: DoubleArray): Boolean = runCatching { val p = s.split(';'); if (p.size != size) return false
-            for (k in 0 until size) if (p[k].isNotEmpty()) { val q = p[k].split(','); if (q.size != 3) return false; n[k] = q[0].toInt(); mean[k] = q[1].toDouble(); term[k] = q[2].toDouble()
-                if (n[k] < 0 || mean[k].isNaN() || abs(term[k]) > I_PART_MAX + 1e-9) return false }
+        /** Text of the trader × context table: `n,mean` per cell joined by ';'. */
+        fun save(n: IntArray, mean: DoubleArray): String = n.indices.joinToString(";") { if (n[it] == 0) "" else n[it].toString() + "," + String.format(Locale.US, "%.4f", mean[it]) }
+        internal fun load(s: String, size: Int, n: IntArray, mean: DoubleArray): Boolean = runCatching { val p = s.split(';'); if (p.size != size) return false
+            for (k in 0 until size) if (p[k].isNotEmpty()) { val q = p[k].split(','); if (q.size != 2) return false; n[k] = q[0].toInt(); mean[k] = q[1].toDouble(); if (n[k] < 0 || mean[k].isNaN()) return false }
             true }.getOrDefault(false)
 
-        /** The model generated by `Backtest minds`. A damaged table gives an empty one (no intuition, every context accepted), never a made-up one. */
+        /** The model generated by `Backtest minds`. A damaged table gives an empty one (every context accepted), never a made-up one. */
         val generated: MindsModel by lazy {
-            val pn = IntArray(900); val pm = DoubleArray(900); val pa = DoubleArray(900); val qn = IntArray(3 * SIGS); val qm = DoubleArray(3 * SIGS); val qb = DoubleArray(3 * SIGS)
-            if (!load(MindStats.prior, 900, pn, pm, pa)) { pn.fill(0); pm.fill(0.0); pa.fill(0.0) }
-            if (!load(MindStats.pattern, 3 * SIGS, qn, qm, qb)) { qn.fill(0); qm.fill(0.0); qb.fill(0.0) }
-            MindsModel(MindStats.volCuts, MindStats.trendEr, MindStats.cost, MindStats.horizon, MindStats.weights, MindStats.thetaOffset, MindStats.lead, pn, pm, pa, qn, qm, qb, MindStats.plans)
+            val pn = IntArray(900); val pm = DoubleArray(900)
+            if (!load(MindStats.prior, 900, pn, pm)) { pn.fill(0); pm.fill(0.0) }
+            MindsModel(MindStats.volCuts, MindStats.trendEr, MindStats.cost, MindStats.horizon, MindStats.weights, MindStats.thetaOffset, MindStats.lead, pn, pm, MindStats.machineWeights, MindStats.plans,
+                MachineTables.generated, MindStats.machinesInConviction, MindStats.machinesInConviction)
         }
     }
 }
@@ -244,16 +233,18 @@ class MindsModel(val volCuts: DoubleArray, val trendEr: Double, val cost: Double
 /** The 150 minds in primitive arrays: one slot per trader, in the order of [Rooms.traders]. */
 internal class MindArrays {
     val state = ByteArray(N); val side = ByteArray(N); val timer = IntArray(N); val age = IntArray(N)
-    val conv = DoubleArray(N) { Double.NaN }; val intu = DoubleArray(N); val entry = DoubleArray(N) { Double.NaN }; val entryAtr = DoubleArray(N) { Double.NaN }; val invalid = DoubleArray(N) { Double.NaN }
+    val conv = DoubleArray(N) { Double.NaN }; val entry = DoubleArray(N) { Double.NaN }; val entryAtr = DoubleArray(N) { Double.NaN }; val invalid = DoubleArray(N) { Double.NaN }
     val losses = ByteArray(N); val sinceLoss = IntArray(N); val spentSide = ByteArray(N); val spentStamp = LongArray(N); val prevVote = ByteArray(N); val voteSince = LongArray(N)
     /** Why a trader has no vote on this candle apart from its state: [OK], [CONTEXT], [NO_DATA] or [ABSENT]. */
     val flag = ByteArray(N)
     /** Result in ATR of the idea that ended on this candle; NaN when none ended. */
     val result = DoubleArray(N) { Double.NaN }
+    /** Machine index + 1 that stopped this mind on this candle (an entry vetoed, or an idea invalidated by Estrutura); 0 = none. */
+    val veto = ByteArray(N)
 
-    fun copy() = MindArrays().also { o -> state.copyInto(o.state); side.copyInto(o.side); timer.copyInto(o.timer); age.copyInto(o.age); conv.copyInto(o.conv); intu.copyInto(o.intu); entry.copyInto(o.entry); entryAtr.copyInto(o.entryAtr)
+    fun copy() = MindArrays().also { o -> state.copyInto(o.state); side.copyInto(o.side); timer.copyInto(o.timer); age.copyInto(o.age); conv.copyInto(o.conv); entry.copyInto(o.entry); entryAtr.copyInto(o.entryAtr)
         invalid.copyInto(o.invalid); losses.copyInto(o.losses); sinceLoss.copyInto(o.sinceLoss); spentSide.copyInto(o.spentSide); spentStamp.copyInto(o.spentStamp); prevVote.copyInto(o.prevVote); voteSince.copyInto(o.voteSince)
-        flag.copyInto(o.flag); result.copyInto(o.result) }
+        flag.copyInto(o.flag); result.copyInto(o.result); veto.copyInto(o.veto) }
 
     companion object { const val N = SuperRooms.TRADERS; const val OK = 0; const val CONTEXT = 1; const val NO_DATA = 2; const val ABSENT = 3 }
 }
@@ -262,13 +253,12 @@ internal class MindArrays {
 data class MindRead(val trader: RoomTrader, val state: MindState, /** +1 buy, -1 sell, 0 none. */ val side: Int,
                     /** False = "no vote": cooling, just invalidated, a context where its record is bad, or no data for its rule. */ val available: Boolean,
                     /** The side it votes: its [side] only while IN_IDEA and [available]. */ val vote: Int,
-                    /** Conviction K and its two parts; NaN while it has no thesis. */ val conviction: Double, val theta: Double, val intuition: Double,
+                    /** Conviction K (NaN while it has no thesis) and the threshold it must reach. */ val conviction: Double, val theta: Double,
                     /** Candles left: of patience (STALKING, READY), of the idea (IN_IDEA) or out (COOLING). */ val timer: Int,
                     /** Candles since the entry. */ val age: Int, val entry: Double,
                     /** The close beyond which the idea is wrong: the swing behind the entry or one ATR against it, whichever is nearer. */ val invalidation: Double,
                     /** Straight losing ideas. */ val losses: Int,
-                    /** Pattern memory of this reading: cases and mean move in ATR over [horizon] candles, signed for the trader's side (for a buyer when it has none). */
-                    val hunchCases: Int, val hunchMean: Double, val horizon: Int,
+                    /** Index of the machine ([Machines.NAMES]) that vetoed its entry or invalidated its idea on this candle; -1 = none. */ val vetoBy: Int,
                     /** Its plain rule's record in this market context: calls and mean result before cost, USD per 1 BTC. */ val contextCalls: Int, val contextMean: Double,
                     val skipsContext: Boolean, val noData: Boolean)
 
@@ -282,7 +272,8 @@ class MindRoom internal constructor(val index: Int, val name: String, val buy: I
  * The reading of the 150 minds on one candle. A snapshot: it does not change when the minds step again.
  * [closed] = false marks a tentative reading of a forming candle ([TraderMinds.peek]), which was never committed.
  */
-class MindsView internal constructor(val time: Long, val closed: Boolean, val perception: Perception, /** Index of the market context, 0..5 ([RoomContext.label]). */ val context: Int, val model: MindsModel,
+class MindsView internal constructor(val time: Long, val closed: Boolean, val perception: Perception, /** The ten analytical machines on the same candle. */ val machines: MachinesView,
+                                     /** Index of the market context, 0..5 ([RoomContext.label]). */ val context: Int, val model: MindsModel,
                                      /** Closed candles the minds have lived since their last restart; under [TraderMinds.REPLAY_BARS] they are still warming up. */ val warm: Int,
                                      private val s: MindArrays, private val base: () -> RoomsView?) {
     val rooms: List<MindRoom> = (0 until 3).map { r -> var b = 0; var se = 0; var ne = 0; var nv = 0; var bw = 0.0; var sw = 0.0; val st = IntArray(STATES.size)
@@ -309,13 +300,24 @@ class MindsView internal constructor(val time: Long, val closed: Boolean, val pe
     fun action(trader: Int): String = state(trader).action
 
     /** Every number of one mind, by index in [Rooms.traders] (0..149). */
-    fun mind(trader: Int): MindRead { val r = trader / Rooms.SIZE; val sd = side(trader); val cell = trader * RoomContext.COUNT + context; val sig = r * MindsModel.SIGS + perception.baseSig * RoomContext.COUNT + context
-        val st = state(trader); val has = st != MindState.WATCHING
-        return MindRead(Rooms.traders[trader], st, sd, available(trader), vote(trader), if (has) s.conv[trader] else Double.NaN, theta(trader), if (has) s.intu[trader] else 0.0, s.timer[trader], s.age[trader], s.entry[trader], s.invalid[trader],
-            s.losses[trader].toInt(), model.patternN[sig], model.patternMean[sig] * (if (sd < 0) -1 else 1), model.horizon[r], model.priorN[cell], model.priorMean[cell], s.flag[trader].toInt() == MindArrays.CONTEXT, s.flag[trader].toInt() == MindArrays.NO_DATA) }
+    fun mind(trader: Int): MindRead { val sd = side(trader); val cell = trader * RoomContext.COUNT + context; val st = state(trader); val has = st != MindState.WATCHING
+        return MindRead(Rooms.traders[trader], st, sd, available(trader), vote(trader), if (has) s.conv[trader] else Double.NaN, theta(trader), s.timer[trader], s.age[trader], s.entry[trader], s.invalid[trader],
+            s.losses[trader].toInt(), s.veto[trader] - 1, model.priorN[cell], model.priorMean[cell], s.flag[trader].toInt() == MindArrays.CONTEXT, s.flag[trader].toInt() == MindArrays.NO_DATA) }
+
+    /**
+     * The machines this trader's style consults and what each told it on this candle: a veto of its entry, evidence for or
+     * against its thesis (the sign of what the machine added to the conviction), or a plain reading. While the model keeps
+     * the machines out of the conviction, or the mind has no thesis, every note is a reading.
+     */
+    fun consulted(trader: Int): List<MachineNote> { val g = trader / SuperRooms.VARIANTS; val r = trader / Rooms.SIZE; val st = state(trader); val sd = side(trader); val sig = machines.signal
+        val thesis = sd != 0 && (st == MindState.STALKING || st == MindState.READY); val v = if (thesis && model.machineVetoes) Machines.veto(g, sd, sig) else -1
+        return Machines.consultsRaw(g).map { m -> val q = machines.all[m]; val dm = Machines.DIRECTIONAL.indexOf(m)
+            val push = if (!thesis || !model.machineEvidence || dm < 0) 0.0 else sd * model.machineWeights[r * 6 + dm] * Machines.code(sig, dm)
+            if (m == v) MachineNote(q, MachineEffect.VETO, "${q.name}: ${Machines.vetoWords(m)} (veto)")
+            else MachineNote(q, if (push > 0) MachineEffect.FAVOR else if (push < 0) MachineEffect.AGAINST else MachineEffect.READING, if (q.directional && q.brief == q.hint) "${q.name} ${q.hint}" else "${q.name}: ${q.brief}") } }
 
     private fun sideWord(d: Int) = if (d > 0) "compra" else "venda"
-    private fun hunch(m: MindRead) = if (m.hunchCases < MindsModel.MIN_CASES) "Sem palpite medido." else "Palpite: padrão visto ${mi(m.hunchCases)} vezes, média ${m3(m.hunchMean)} ATR em ${candlesWord(m.horizon)} para o lado da tese."
+    private fun vetoed(m: MindRead) = if (m.vetoBy < 0) "" else " Veto da máquina ${Machines.NAMES[m.vetoBy]}: ${Machines.vetoWords(m.vetoBy)}."
     private fun trigger(t: RoomTrader) = when (t.room) { 0 -> "a minha regra disparar (${t.style}: ${t.rule})"; 1 -> "um candle fechando a meu favor ou uma armadilha contra o esticão"; else -> "o fim do pullback (fechar além do candle anterior)" }
     private fun thesis(t: RoomTrader, d: Int) = if (t.room != 0) "${t.style} (${t.rule})" else if (perception.structure == d) "estrutura ${perception.structureLabel}" else "compressão com o preço na metade de ${if (d > 0) "cima" else "baixo"} da faixa"
 
@@ -329,10 +331,10 @@ class MindsView internal constructor(val time: Long, val closed: Boolean, val pe
         if (m.noData) return "Sem dados para a minha regra (${t.style}); não voto."
         return when (m.state) {
             MindState.WATCHING -> "Nada para mim: estrutura ${p.structureLabel}, " + (if (p.level.isNaN()) "sem nível medido." else "preço a ${m1(p.levelDistance)} ATR do nível ${mpx(p.level)}.")
-            MindState.STALKING -> "Tenho uma tese de ${sideWord(m.side)}: ${thesis(t, m.side)}. Espero ${trigger(t)} por mais ${candlesWord(m.timer)}. Convicção ${m2(m.conviction)}, preciso de ${m2(m.theta)}. ${hunch(m)}"
-            MindState.READY -> "Convicção ${m2(m.conviction)} ≥ ${m2(m.theta)}. Falta só o gatilho: ${trigger(t)}. ${hunch(m)}"
+            MindState.STALKING -> "Tenho uma tese de ${sideWord(m.side)}: ${thesis(t, m.side)}. Espero ${trigger(t)} por mais ${candlesWord(m.timer)}. Convicção ${m2(m.conviction)}, preciso de ${m2(m.theta)}."
+            MindState.READY -> "Convicção ${m2(m.conviction)} ≥ ${m2(m.theta)}. Falta só o gatilho: ${trigger(t)}.${vetoed(m)}"
             MindState.IN_IDEA -> "Entrei há ${candlesWord(m.age)} em ${sideWord(m.side)} a ${mpx(m.entry)}; a ideia morre se fechar além de ${mpx(m.invalidation)}."
-            MindState.INVALIDATED -> "Errei: fechou além de ${mpx(m.invalidation)}. Saio."
+            MindState.INVALIDATED -> if (m.vetoBy == Machines.ESTRUTURA) "Errei: a máquina Estrutura marcou rompimento de pivô contra a ideia. Saio." else "Errei: fechou além de ${mpx(m.invalidation)}. Saio."
             MindState.COOLING -> "Perdi ${m.losses} ${if (m.losses == 1) "seguida" else "seguidas"}; fico fora ${candlesWord(m.timer)}."
         } }
 
@@ -354,6 +356,8 @@ class MindsView internal constructor(val time: Long, val closed: Boolean, val pe
  */
 class TraderMinds(val model: MindsModel = MindsModel.generated) {
     private var st = MindArrays(); private var lastTime = Long.MIN_VALUE; private var warm = 0
+    /** Round-trip cost the Custo machine measures against, in price units. Starts at the model's; the app may write the user's own. */
+    @Volatile var cost: Double = model.cost
     /** The reading of the last closed candle stepped; null before the first. */
     @Volatile var last: MindsView? = null; private set
 
@@ -371,19 +375,19 @@ class TraderMinds(val model: MindsModel = MindsModel.generated) {
 
     private fun step(x: RoomCtx, votes: ByteArray, time: Long, base: () -> RoomsView?): MindsView? {
         if (time <= lastTime) return last
-        val p = Perception.of(x) ?: return null
+        val p = Perception.of(x) ?: return null; val q = Machines.read(x, time, cost, model.tables) ?: return null
         if (lastTime != Long.MIN_VALUE && time != lastTime + BAR_MS) { st = MindArrays(); warm = 0 }
-        advance(p, votes, 0, 0, MindArrays.N, st, time); lastTime = time; warm++
-        return MindsView(time, true, p, model.context(p), model, warm, st.copy(), base).also { last = it }
+        advance(p, q.signal, votes, 0, 0, MindArrays.N, st, time); lastTime = time; warm++
+        return MindsView(time, true, p, q, model.context(p), model, warm, st.copy(), base).also { last = it }
     }
 
     /**
      * Tentative reading of a forming candle (the last of [candles]): what every mind would do if it closed as it is
      * now. Nothing is committed; the next [step] starts from the last closed candle as if this had never been asked.
      */
-    fun peek(candles: List<Candle>): MindsView? { val x = RoomCtx(candles); val p = Perception.of(x) ?: return null; val time = candles.last().openTime
-        val tmp = st.copy(); advance(p, votesOf(x), 0, 0, MindArrays.N, tmp, time)
-        return MindsView(time, false, p, model.context(p), model, warm, tmp) { Rooms.evaluate(x, time, model.plans) } }
+    fun peek(candles: List<Candle>): MindsView? { val x = RoomCtx(candles); val p = Perception.of(x) ?: return null; val time = candles.last().openTime; val q = Machines.read(x, time, cost, model.tables) ?: return null
+        val tmp = st.copy(); advance(p, q.signal, votesOf(x), 0, 0, MindArrays.N, tmp, time)
+        return MindsView(time, false, p, q, model.context(p), model, warm, tmp) { Rooms.evaluate(x, time, model.plans) } }
 
     /**
      * Rebuilds the state from nothing by stepping the last [n] closed candles of [candles] (all of them closed).
@@ -393,44 +397,47 @@ class TraderMinds(val model: MindsModel = MindsModel.generated) {
      */
     fun replay(candles: List<Candle>, n: Int = REPLAY_BARS): MindsView? { reset()
         for (e in max(RoomCtx.MIN_BARS, candles.size - n + 1)..candles.size) { val x = RoomCtx(candles.subList(max(0, e - RoomCtx.WINDOW), e)); val time = candles[e - 1].openTime
-            if (e < candles.size) { val p = Perception.of(x) ?: continue; if (lastTime != Long.MIN_VALUE && time != lastTime + BAR_MS) { st = MindArrays(); warm = 0 }
-                advance(p, votesOf(x), 0, 0, MindArrays.N, st, time); lastTime = time; warm++ }
+            if (e < candles.size) { val p = Perception.of(x) ?: continue; val q = Machines.read(x, time, cost, model.tables) ?: continue; if (lastTime != Long.MIN_VALUE && time != lastTime + BAR_MS) { st = MindArrays(); warm = 0 }
+                advance(p, q.signal, votesOf(x), 0, 0, MindArrays.N, st, time); lastTime = time; warm++ }
             else return step(x, votesOf(x), time) { Rooms.evaluate(x, time, model.plans) } }
         return last }
 
-    /** Lab entry: steps traders [from, to) on a reading already computed. Returns the arrays, which the caller must only read. */
-    internal fun stepRange(p: Perception, votes: ByteArray, off: Int, from: Int, to: Int, time: Long): MindArrays { advance(p, votes, off, from, to, st, time); return st }
+    /** Lab entry: steps traders [from, to) on a reading already computed ([signal] = [MachinesView.signal] of the same candle). Returns the arrays, which the caller must only read. */
+    internal fun stepRange(p: Perception, signal: Int, votes: ByteArray, off: Int, from: Int, to: Int, time: Long): MindArrays { advance(p, signal, votes, off, from, to, st, time); return st }
 
     private fun stamp(s: MindArrays, k: Int, room: Int, p: Perception) = when (room) { 0 -> p.pivotStamp; 1 -> s.voteSince[k]; else -> s.voteSince[k] * 31 + p.pivotStamp }
 
     /** The state machine, one closed candle for traders [from, to). The only place a state changes. */
-    private fun advance(p: Perception, votes: ByteArray, off: Int, from: Int, to: Int, s: MindArrays, time: Long) {
-        val ctx = model.context(p); val sig = p.baseSig * RoomContext.COUNT + ctx; val w = model.weights; val cd = p.codes
+    private fun advance(p: Perception, q: Int, votes: ByteArray, off: Int, from: Int, to: Int, s: MindArrays, time: Long) {
+        val ctx = model.context(p); val w = model.weights; val cd = p.codes; val nv = SuperRooms.VARIANTS
         val ev = DoubleArray(3) { r -> var a = 0.0; for (j in 0 until 6) a += w[r * 6 + j] * cd[j]; a }
+        var g = -1; var mev = 0.0; val breakNow = if (model.machineVetoes) Machines.breakNow(q) else 0
         for (k in from until to) {
+            if (k / nv != g) { g = k / nv; mev = model.machineTerm(g, q) }
             if (model.onePerFamily && k % SuperRooms.VARIANTS != SuperRooms.VARIANTS / 2) { s.flag[k] = MindArrays.ABSENT.toByte(); continue }
             val raw = votes[off + k].toInt(); val noData = raw == RoomCtx.ABSTAIN; val rv = if (noData) 0 else raw
             if (rv != s.prevVote[k].toInt()) { s.prevVote[k] = rv.toByte(); s.voteSince[k] = time }
             val r = k / Rooms.SIZE; val bad = model.bad[k * RoomContext.COUNT + ctx]
-            s.flag[k] = (if (bad) MindArrays.CONTEXT else if (noData) MindArrays.NO_DATA else MindArrays.OK).toByte(); s.result[k] = Double.NaN
+            s.flag[k] = (if (bad) MindArrays.CONTEXT else if (noData) MindArrays.NO_DATA else MindArrays.OK).toByte(); s.result[k] = Double.NaN; s.veto[k] = 0
             if (s.losses[k] > 0 && ++s.sinceLoss[k] > FORGET_BARS) s.losses[k] = 0
             when (s.state[k].toInt()) {
                 IN_IDEA -> { val d = s.side[k].toInt(); s.age[k]++; s.timer[k] = max(0, model.horizon[r] - s.age[k])
-                    val res = (p.close - s.entry[k]) * d / s.entryAtr[k]; val dead = (p.close - s.invalid[k]) * d < 0
+                    val res = (p.close - s.entry[k]) * d / s.entryAtr[k]; val broken = breakNow == -d && Machines.consults(g, Machines.ESTRUTURA); val dead = (p.close - s.invalid[k]) * d < 0 || broken
+                    if (broken) s.veto[k] = (Machines.ESTRUTURA + 1).toByte()
                     if (dead || s.age[k] >= model.horizon[r]) { s.result[k] = res; s.spentSide[k] = d.toByte(); s.spentStamp[k] = stamp(s, k, r, p); s.conv[k] = Double.NaN
                         if (dead || res < 0) { s.losses[k] = min(s.losses[k] + 1, 99).toByte(); s.sinceLoss[k] = 0; s.timer[k] = model.cooling(k, s.losses[k].toInt()); s.state[k] = (if (dead) INVALIDATED else COOLING).toByte() }
                         else { s.losses[k] = 0; s.state[k] = WATCHING.toByte(); s.side[k] = 0; s.timer[k] = 0 } } }
                 INVALIDATED -> s.state[k] = COOLING.toByte()
                 COOLING -> if (--s.timer[k] <= 0) { s.state[k] = WATCHING.toByte(); s.side[k] = 0; s.timer[k] = 0 }
-                else -> think(p, s, k, r, rv, bad || noData, ev[r], sig, ctx)
+                else -> think(p, s, k, r, rv, bad || noData, ev[r] + mev, q)
             }
         }
     }
 
     /** WATCHING, STALKING and READY: is there a thesis, is the conviction there, did the trigger candle close. */
-    private fun think(p: Perception, s: MindArrays, k: Int, r: Int, rv: Int, skip: Boolean, ev: Double, sig: Int, ctx: Int) {
+    private fun think(p: Perception, s: MindArrays, k: Int, r: Int, rv: Int, skip: Boolean, ev: Double, q: Int) {
         val st0 = s.state[k].toInt(); val side0 = s.side[k].toInt()
-        fun watch() { s.state[k] = WATCHING.toByte(); s.side[k] = 0; s.timer[k] = 0; s.conv[k] = Double.NaN; s.intu[k] = 0.0 }
+        fun watch() { s.state[k] = WATCHING.toByte(); s.side[k] = 0; s.timer[k] = 0; s.conv[k] = Double.NaN }
         if (skip) { watch(); return }
         // the thesis: Impulso needs the structure (or a compression) to be there before its rule fires; in Reversão (thesis) and Tendência (bias) it is the trader's own rule, and it stays alive for the trader's patience after the rule goes quiet
         val ts = when (r) { 0 -> if (p.structure != 0) p.structure else if (p.compression) p.rangeSide else 0; else -> if (st0 != WATCHING && rv != -side0) side0 else rv }
@@ -440,12 +447,14 @@ class TraderMinds(val model: MindsModel = MindsModel.generated) {
             if (ts == s.spentSide[k].toInt() && cur == s.spentStamp[k]) { watch(); return }          // this very thesis was already used up: wait for a new one
             s.side[k] = ts.toByte(); s.timer[k] = model.patience(k)
         } else { if (--s.timer[k] <= 0) { s.spentSide[k] = ts.toByte(); s.spentStamp[k] = cur; watch(); return }; wasReady = st0 == READY }
-        val hunch = model.intuition(k, ts, sig, ctx); val kk = MindsModel.K_NEUTRAL + ts * ev + hunch
-        s.conv[k] = kk; s.intu[k] = hunch
+        val kk = MindsModel.K_NEUTRAL + ts * ev
+        s.conv[k] = kk
         if (kk < MindsModel.K_NEUTRAL) { s.spentSide[k] = ts.toByte(); s.spentStamp[k] = cur; watch(); return }
         if (kk < model.theta(k)) { s.state[k] = STALKING.toByte(); return }
         val trigger = when (r) { 0 -> rv == ts; 1 -> p.codes[2].toInt() == ts || (p.breakQuality < 0 && p.breakDir == -ts); else -> p.pullbackEnd == ts }
         if (!(wasReady && trigger)) { s.state[k] = READY.toByte(); return }
+        // a consulted machine may refuse the entry: the mind stays ready and its patience keeps running
+        if (model.machineVetoes) { val v = Machines.veto(k / SuperRooms.VARIANTS, ts, q); if (v >= 0) { s.veto[k] = (v + 1).toByte(); s.state[k] = READY.toByte(); return } }
         // the idea: entry at this close; wrong beyond the swing behind it or one ATR against it, whichever is nearer
         var lvl = p.close - ts * p.atr
         for (q in if (ts > 0) p.swingLows else p.swingHighs) if ((p.close - q) * ts > 0 && (q - lvl) * ts > 0) lvl = q
