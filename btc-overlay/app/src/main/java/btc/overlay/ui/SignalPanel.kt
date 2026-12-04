@@ -159,7 +159,7 @@ class SignalPanel(ctx: Context, private val prefs: Prefs) : FrameLayout(ctx), Fl
         strength = g?.strength?.coerceIn(0, 100) ?: 0; sStr = if (g != null) "$strength" else "–"
         sQual = if (g != null) "Qualidade ${g.quality.label}" else "sem dados válidos"
         sConf = if (g == null) "" else g.confidence?.let { "Acerto medido ${Math.round(it * 100)}%" } ?: "Acerto: sem medição"
-        sStrLine = if (g == null) "" else "Força $strength/100 (${arrow(g.dir)})  ·  ${g.quality.label}  ·  $sConf"
+        sStrLine = if (g == null) "" else "Força $strength/100 (${arrow(g.dir)}) · nota ${g.quality.label}" + (if (g.confidence != null) " · $sConf" else "")          // short enough to fit: the unmeasured case says nothing instead of being cut
         val sig = g != null && (g.state != ScalpState.AGUARDAR || g.early != 0); val du = g?.duration
         sDurShort = if (!sig || !prefs.showDuration) "" else if (du == null) "Duração: sem base estatística" else "Duração ${du.likely} · inversão ${du.reversalRisk.risk}"
         sDurLong = if (sDurShort.isEmpty() || du == null) sDurShort else "Duração ${du.likely} · esperado ${du.expected} · inversão ${du.reversalRisk.risk}"

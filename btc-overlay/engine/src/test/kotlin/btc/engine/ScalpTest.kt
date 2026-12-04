@@ -225,6 +225,6 @@ class ScalperSpecialistsTest {
         val vetoed = Specialists.panel(RF.ctx(up, spread = 500.0), null)
         assertTrue(vetoed.opinions[Specialists.RISK - 1].veto); assertTrue(vetoed.opinions.none { it.advice == Advice.ENTRAR }); assertTrue(vetoed.headlineAdvice != Advice.ENTRAR)
         val free = Specialists.panel(RF.ctx(up), null)
-        if (free.headlineAdvice == Advice.ENTRAR) { assertEquals(1, free.headlineDir); assertTrue("COMPRE" in free.headline) }
+        if (free.headlineAdvice == Advice.ENTRAR) { assertEquals(1, free.headlineDir); assertTrue("COMPRA" in free.headline) }
     }
 }

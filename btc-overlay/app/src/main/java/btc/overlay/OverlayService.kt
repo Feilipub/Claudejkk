@@ -268,6 +268,7 @@ class OverlayService : Service() {
         val f = if (stale || candles.size < ScalpDesk.MIN_CANDLES) null else btcDesk.features(candles)
         if (f != null) { val u = engine.updateDetailed(candles, closed, false, now, f); LiveState.out = u.display; LiveState.sources = src; LiveState.updatedAt = now }
         val q = RobotHub.screen?.takeIf { now - it.time < 3000 && it.confident && it.instrument == Instrument.BTCUSDT }?.quote
+        if (q != null && candles.isNotEmpty() && !stale) { LiveState.brokerOffset = (q.bid + q.ask) / 2 - candles.last().close; LiveState.brokerOffsetAt = now }
         if (q != null && q.time != spreadSeenAt && q.spread > 0 && q.spread < 500) noteSpread(q.spread, q.time, now)          // each reading once; an absurd value is a misread, not a spread
         val lc = candles.lastOrNull(); val rk = if (lc == null) 0L else lc.openTime * 31 + lc.close.toBits() * 7 + lc.volume.toBits() + candles.size
         roomViews["BTCUSDT"] = if (stale) null else if (rk == roomKey && roomMemo != null) roomMemo!!.copy(time = now)      // same candle, same votes: 150 rules are not run twice
@@ -349,7 +350,7 @@ class OverlayService : Service() {
 
     /** The one tag every window shows while the rooms are in an operation: side and time left, with the levels on the long form. */
     private fun roomTag(long: Boolean): String { val o = roomsDesk.op ?: return ""; val left = ((o.end - System.currentTimeMillis()) / 1000).coerceAtLeast(0)
-        val t = "SALA EM OPERAÇÃO: " + (if (o.dir > 0) "COMPRA" else "VENDA") + " · faltam " + left / 60 + ":" + String.format(java.util.Locale.US, "%02d", left % 60)
+        val t = "SALAS: " + (if (o.dir > 0) "COMPRA" else "VENDA") + " " + left / 60 + ":" + String.format(java.util.Locale.US, "%02d", left % 60)
         return if (long && !o.target.isNaN()) t + String.format(java.util.Locale("pt", "BR"), " · alvo %,.0f · stop %,.0f", o.target, o.stop) else t }
 
     private fun toTrade(t: ScalpTrade) = Trade(t.dir, t.entryTime, t.exitTime, t.entry, t.exit, t.pnlNet, t.bars, Grade.entries[minOf(t.quality.ordinal, 3)], t.regime, t.reason.replace(',', ' '), 0.0, 0.0)

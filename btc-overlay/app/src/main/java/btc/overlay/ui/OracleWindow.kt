@@ -1,5 +1,6 @@
 package btc.overlay.ui
 
+import btc.overlay.LiveState
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -618,10 +619,11 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
         if (o != null) {
             val dist = abs(o.target - v.price); val pr = o.projection
             grid.put(0, "Entrada", px(o.entry), th.text); grid.put(1, "Agora", px(v.price), th.text)
-            grid.put(2, if (o.projected) "Alvo" else "Alvo técnico", px(o.target), sig(o.dir))
+            val off = LiveState.offset(System.currentTimeMillis()).takeIf { btc && !it.isNaN() }          // broker prices when MetaTrader is being read: Binance and the broker can be far apart
+            grid.put(2, if (off != null) "Alvo no MT5" else if (o.projected) "Alvo" else "Alvo técnico", px(o.target + (off ?: 0.0)), sig(o.dir))
             grid.put(3, "Distância", if (v.price > 0.0) "${px(dist)} · ${opct(100.0 * dist / v.price)}" else px(dist), th.text)
             grid.put(4, "Candles", if (pr != null) "${v.opBars} de ${pr.barsLow}–${pr.barsHigh}" else v.opBars.toString(), th.text)
-            grid.put(5, "Stop", px(o.stop), Theme.EXIT)
+            grid.put(5, if (off != null) "Stop no MT5" else "Stop · distância", if (off != null) px(o.stop + off) else "${px(o.stop)} · ${px(abs(o.stop - v.price))}", Theme.EXIT)
             sb.append("Momentum: ${v.momentum.ifEmpty { "–" }} · Reversão: ${v.reversalRisk?.risk ?: "–"} · Força ${v.strength}")
             sb.append("\nResultado pelo preço: "); val s = sb.length; sb.append(osigned(v.opPnl, btc))
             if (v.opPnl != 0.0) sb.setSpan(ForegroundColorSpan(if (v.opPnl > 0.0) cols.buy else cols.sell), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)

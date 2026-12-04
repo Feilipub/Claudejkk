@@ -1,5 +1,6 @@
 package btc.overlay.ui
 
+import btc.overlay.LiveState
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -30,6 +31,15 @@ class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
     /** One tap on the strip: only the instruction and the countdown bar stay, so the chart is not covered. */
     var compact = false
         set(v) { field = v; val vis = if (v) GONE else VISIBLE; for (x in listOf(head, team, story, votes, stat)) x.visibility = vis; minimumWidth = context.dpi(if (v) 170 else 230); val mw = context.dpi(if (v) 250 else 300); for (x in listOf(head, big, team, story, votes, stat)) x.maxWidth = mw; big.maxLines = if (v) 4 else 6 }          // never as wide as the screen
+    /**
+     * The levels line. The levels are Binance prices and the broker can be far from them (USD against USDT): with MetaTrader being read
+     * they are shown as broker prices; otherwise as the distance from the price now, which is the same on any chart.
+     */
+    private fun levels(target: Double, stop: Double, price: Double, now: Long): String { if (target.isNaN()) return ""; val br = Locale("pt", "BR"); val off = LiveState.offset(now)
+        return if (!off.isNaN()) String.format(br, "\nALVO %,.0f · STOP %,.0f MT5", target + off, stop + off)
+            else if (price.isNaN()) String.format(br, "\nALVO %,.0f · STOP %,.0f", target, stop)
+            else if (compact) String.format(br, "\nALVO %+,.0f · STOP %+,.0f", target - price, stop - price)
+            else String.format(br, "\nALVO %+,.0f · STOP %+,.0f do preço\nBinance: %,.0f · %,.0f", target - price, stop - price, target, stop) }
     override fun onWindowVisibilityChanged(v: Int) { super.onWindowVisibilityChanged(v); removeCallbacks(tick); if (v == VISIBLE) post(tick) }          // no repaint loop while the window is not shown
     private val tick = object : Runnable { override fun run() { paint(); postDelayed(this, if (fast) 100 else 250) } }
 
@@ -55,7 +65,7 @@ class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
         val late = v == null || now - v.time > 15_000; val held = l?.op
         if (l != null && late && held != null) {            // in a trade without data: never hide the trade, say the data is late
             val left = ((held.end - now) / 1000).coerceAtLeast(0)
-            big.put((if (held.dir > 0) "SALAS: COMPRA" else "SALAS: VENDA") + "\nDADOS ATRASADOS" + (if (held.target.isNaN()) "" else String.format(Locale("pt", "BR"), "\nALVO %,.0f · STOP %,.0f", held.target, held.stop)) +          // the levels before the long words: they are never the line that is cut
+            big.put((if (held.dir > 0) "SALAS: COMPRA" else "SALAS: VENDA") + "\nDADOS ATRASADOS" + levels(held.target, held.stop, Double.NaN, now) +          // the levels before the long words: they are never the line that is cut
                 "\nfaltam " + left / 60 + ":" + String.format(Locale.US, "%02d", left % 60) + (if (compact) "" else " · gerencie pela corretora"))
             band(Theme.ACCENT); bar.color = Theme.ACCENT; bar.frac = (held.end - now).toFloat() / (held.minutes * 60_000f); bar.invalidate(); votes.put("sem leitura das salas"); team.put(""); story.put(""); stat.put(""); fast = true; return }
         val shut = l?.last
@@ -68,7 +78,7 @@ class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
                 val shutNow = l.closed?.takeIf { now - it.time < 12_000 }          // a close that came together with this entry is never hidden by it
                 big.put((if (shutNow != null) "FECHE A " + (if (shutNow.dir > 0) "COMPRA" else "VENDA") + " →\n" else "") +
                     (if (op.dir > 0) "SALAS: COMPRA · " else "SALAS: VENDA · ") + (if (compact) "" else "faltam ") + left / 60 + ":" + String.format(Locale.US, "%02d", left % 60) + (if (op.strong && !compact) " · ATR ALTO" else "") +
-                    (if (op.target.isNaN()) "" else String.format(Locale("pt", "BR"), "\nALVO %,.0f · STOP %,.0f", op.target, op.stop)) +
+                    levels(op.target, op.stop, v.price, now) +
                     // plain arithmetic with the user's own cost: a target closer than the cost loses even when it is hit
                     (if (op.target.isNaN() || Math.abs(op.target - op.entry) > prefs.costBtc) "" else if (compact) (if (shutNow != null) "" else "\nALVO NÃO PAGA O CUSTO") else String.format(Locale("pt", "BR"), "\nALVO A US$ %.1f NÃO PAGA O SEU CUSTO", Math.abs(op.target - op.entry))) +
                     (if (compact) "" else String.format(Locale("pt", "BR"), "\nentrada %,.0f · ", op.entry) + RoomsDesk.label(op.minutes)))

@@ -424,7 +424,7 @@ object Specialists {
             pos != null && cnt(Advice.SAIR) >= need -> Triple("${cnt(Advice.SAIR)} de $n scalpers: SAIA DA OPERAÇÃO", Advice.SAIR, 0)
             pos != null && cnt(Advice.SAIR) + cnt(Advice.CUIDADO) >= need -> Triple("${cnt(Advice.SAIR) + cnt(Advice.CUIDADO)} de $n scalpers: CUIDADO", Advice.CUIDADO, 0)
             pos == null -> { val bu = cnt(Advice.ENTRAR, 1); val se = cnt(Advice.ENTRAR, -1)
-                if (bu >= need && bu >= se + 2) Triple("$bu de $n scalpers: COMPRE", Advice.ENTRAR, 1) else if (se >= need && se >= bu + 2) Triple("$se de $n scalpers: VENDA", Advice.ENTRAR, -1)
+                if (bu >= need && bu >= se + 2) Triple("$bu de $n especialistas rápidos em COMPRA (opinião, não é sinal)", Advice.ENTRAR, 1) else if (se >= need && se >= bu + 2) Triple("$se de $n especialistas rápidos em VENDA (opinião, não é sinal)", Advice.ENTRAR, -1)
                 else if (bu > 0 && se > 0) Triple("Scalpers divididos: $bu compram, $se vendem. AGUARDE", Advice.AGUARDAR, 0) else Triple("${n - bu - se} de $n scalpers: AGUARDE", Advice.AGUARDAR, 0) }
             else -> said.groupingBy { it.advice!! }.eachCount().maxByOrNull { it.value }!!.let { Triple("${it.value} de $n scalpers: ${it.key.label}", it.key, 0) }
         }

@@ -25,5 +25,9 @@ object LiveState {
     val panels = java.util.concurrent.ConcurrentHashMap<String, SpecialistPanel>()
     val rooms = java.util.concurrent.ConcurrentHashMap<String, RoomsLive>()
     @Volatile var running = false
+    /** Broker price minus Binance price for BTC (US$), from MetaTrader's screen reading; NaN while it is not being read. Levels are computed on Binance and the broker can be far from it. */
+    @Volatile var brokerOffset = Double.NaN; @Volatile var brokerOffsetAt = 0L
+    /** [brokerOffset] while it is fresh (30 s), else NaN. */
+    fun offset(now: Long) = if (now - brokerOffsetAt < 30_000) brokerOffset else Double.NaN
     fun clear() { out = null; conn = null; sources = null; stale = true; updatedAt = 0; signals.clear(); panels.clear(); rooms.clear(); running = false }
 }
