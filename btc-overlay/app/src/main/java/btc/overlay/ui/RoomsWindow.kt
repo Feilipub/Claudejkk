@@ -36,7 +36,7 @@ class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
         orientation = VERTICAL; setPadding(ctx.dpi(10), ctx.dpi(7), ctx.dpi(10), ctx.dpi(8)); minimumWidth = ctx.dpi(230)
         background = frame
         head.text = "SALA DE OPERAÇÃO · 150 regras em 3 salas"; head.letterSpacing = 0.08f
-        big.background = bigBg; big.gravity = Gravity.CENTER; big.setPadding(ctx.dpi(8), ctx.dpi(7), ctx.dpi(8), ctx.dpi(7)); big.maxLines = 4; stat.maxLines = 4; story.maxLines = 2; votes.maxLines = 2; for (x in listOf(head, big, team, story, votes, stat)) x.maxWidth = ctx.dpi(300)
+        big.background = bigBg; big.gravity = Gravity.CENTER; big.setPadding(ctx.dpi(8), ctx.dpi(7), ctx.dpi(8), ctx.dpi(7)); big.maxLines = 4; stat.maxLines = 5; story.maxLines = 2; votes.maxLines = 2; for (x in listOf(head, big, team, story, votes, stat)) x.maxWidth = ctx.dpi(300)
         addView(head); addView(big, lp(5)); addView(bar, lp(4)); addView(team, lp(6)); addView(story, lp(2)); addView(votes, lp(5)); addView(stat, lp(2))
         paint()
     }
@@ -66,6 +66,8 @@ class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
                 // two short lines that always fit: side and time, then the levels; the entry price only on the expanded strip
                 big.put((if (op.dir > 0) "COMPRA" else "VENDA") + " · faltam " + left / 60 + ":" + String.format(Locale.US, "%02d", left % 60) + (if (op.strong) " · FORTE" else "") +
                     (if (op.target.isNaN()) "" else String.format(Locale("pt", "BR"), "\nALVO %,.0f · STOP %,.0f", op.target, op.stop)) +
+                    // plain arithmetic with the user's own cost: a target closer than the cost loses even when it is hit
+                    (if (op.target.isNaN() || Math.abs(op.target - op.entry) > prefs.costBtc) "" else String.format(Locale("pt", "BR"), "\nALVO A US$ %.1f: NÃO PAGA O SEU CUSTO", Math.abs(op.target - op.entry))) +
                     (if (compact) "" else String.format(Locale("pt", "BR"), "\nentrada %,.0f · ", op.entry) + RoomsDesk.label(op.minutes)))
                 band(if (left <= 10 && (now / 400) % 2 == 0L) Theme.ACCENT else if (op.dir > 0) Color.parseColor("#15803D") else Color.parseColor("#B91C1C")) }
             last != null && last.kind == RoomAlertKind.FECHE && now - last.time < 12_000 -> { big.put("FECHE A " + (if (last.dir > 0) "COMPRA" else "VENDA") + "\n" + last.why); band(if ((now / 400) % 2 == 0L) Theme.ACCENT else Color.parseColor("#7C2D12")) }
@@ -86,8 +88,9 @@ class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
         story.put(t?.story ?: "")
         votes.put(v.rooms.joinToString("  ") { it.name + " " + it.buy + "×" + it.sell + (if (it.dir > 0) " ▲" else if (it.dir < 0) " ▼" else " ·") })
         val p = op?.plan ?: v.plan
-        // what the machine pays at most (measured gross) against the user's own cost, then the session so far
-        val be = String.format(Locale("pt", "BR"), "paga custo de até US$ %.2f por BTC se sair exato no stop (medido); o seu: US$ %.2f", btc.engine.RoomStats.deskGross, prefs.costBtc)
+        // the measured gross with the exact stop and with the stop at the candle close, then the first against the user's own cost; the session so far comes after
+        val rs = btc.engine.RoomStats
+        val be = String.format(Locale("pt", "BR"), "Teste, por op. a 1 BTC: bruto %+.2f com stop exato; %+.2f com stop no fecho do candle. Seu custo %.2f: %+.2f", rs.deskGross, rs.deskGrossStopClose, prefs.costBtc, rs.deskGross - prefs.costBtc)
         stat.put(if (l.score.isEmpty()) be else be + "\n" + l.score)
     }
 }

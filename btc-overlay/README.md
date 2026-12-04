@@ -1,6 +1,24 @@
-# FRC Trader · BTC Signal 6.7 — central de scalping M1 com painéis flutuantes, 50 especialistas, 3 salas de operação e Oráculo de uma só voz
+# FRC Trader · BTC Signal 6.8 — central de scalping M1 com painéis flutuantes, 50 especialistas, 3 salas de operação e Oráculo de uma só voz
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
+
+## 6.8.0 — Ciclo 8: auditoria dos números da 6.7
+
+Um auditor de números leu o laboratório e os textos da 6.7 (nada foi rodado em aparelho). A conta estava certa; o que mudou foi a forma de dizer e o que entra na soma.
+
+**Corrigido**
+- O teste do stop não era um "limite pessimista". Agora são dois cenários lado a lado (`docs/rooms-lab.md` §6): stop sempre no fechamento do candle que o tocou, bruto de +2,30 para −0,60; só quando o fechamento é pior, −2,23. Nenhum é limite: a saída real pode ser pior.
+- A faixa das salas dizia "paga custo de até US$ 2,30", o que lia como vantagem para quem tem custo baixo. Agora mostra o bruto com stop exato, o bruto com stop no fechamento e a conta com o seu custo.
+- Placar da sessão: operação fechada sem preço conhecido (sem dados ou com o aplicativo fechado) fica fora da soma e é contada à parte; valores com uma casa decimal.
+- Horas: 02h, 03h, 15h e 16h passam de 3,00 nos dois períodos, mas o corte é fraco e nenhuma paga 6,40 (15h empata a 4,00). Não é filtro de horário.
+- As 67 perdas seguidas são em boa parte efeito do custo: em mercado parado o alvo é menor que o custo e toda operação perde.
+- O laboratório escolhia a duração no período de escolha, mas só guardava a combinação se ela aparecesse no teste; as rodadas de escolha agora não dependem do teste. Nenhum número mudou.
+
+**No aplicativo**
+- Com operação aberta, a faixa avisa "ALVO A US$ X: NÃO PAGA O SEU CUSTO" quando a distância até o alvo é menor que o custo informado. É só aritmética; nenhuma regra muda.
+- "Seu custo" também aparece na tela das salas e na tela de moedas (BTC). Estatísticas e laboratório continuam em US$ 6,40, e o texto do ajuste diz isso.
+
+**Não feito:** os mesmos itens da 6.7.0.
 
 ## 6.7.0 — Ciclo 7: custo, ponto de equilíbrio e placar da sessão
 
@@ -8,9 +26,9 @@ Revisão do gestor de risco (agente que leu o código e os relatórios; nada foi
 
 **Medido**
 - Ponto de equilíbrio da máquina de alertas das salas: +2,30 antes do custo. Só deixa de perder com custo total abaixo disso; com 6,40 perde 4,10.
-- Por hora do dia (UTC): bruto positivo nas 24 horas (0,85 a 4,29); nenhuma paga 6,40. Só 14h e 15h passam de 4,00 no teste, e 14h deu 2,87 na seleção: não é evidência.
+- Por hora do dia (UTC): bruto positivo nas 24 horas (0,85 a 4,29); nenhuma paga 6,40. Só 14h e 15h passam de 4,00 no teste; 14h deu 2,87 na seleção e 15h empata a 4,00 e perde a 6,40: não é evidência.
 - Dia a dia com custo de 6,40: 89% dos dias no prejuízo; dia mediano −1.071; pior dia −3.670; 67 perdas seguidas na pior sequência.
-- Stop realista: fechando no fechamento do candle que tocou o stop (hipótese pessimista, 16.039 de 66.762 operações), o bruto cai de +2,30 para −2,23. O pequeno sinal depende de sair exatamente no stop.
+- Stop realista: fechando no fechamento do candle que tocou o stop só quando ele é pior (16.039 de 66.762 operações), o bruto cai de +2,30 para −2,23; em todos os stops, para −0,60 (ver 6.8.0). O pequeno sinal depende de sair exatamente no stop.
 
 **No aplicativo**
 - Configurações › Avisos › "Seu custo": custo de uma operação a 1 BTC na sua corretora. Só é usado para mostrar resultados; nenhuma regra o lê.

@@ -77,7 +77,7 @@ class OracleMindTest {
         // reopened after the time ran out: no target or stop is claimed from today's price, even if it is beyond the old target
         val c = RoomsDesk(0, 0, 2.0, 1.0, 0.0, false, false); c.restore(saved)
         val late = c.update(RoomsView(0, emptyList(), 1, 0, RoomPlan(2, 1000, 0.4, -3.0), 110.0, 2.0), 110.0, 3_600_000, 110.0, 110.0).first()
-        assertTrue(late.why.contains("resultado desconhecido")); assertEquals("TEMPO", c.trades.single().why)
+        assertTrue(late.why.contains("resultado desconhecido")); assertEquals(RoomsDesk.NO_PRICE, c.trades.single().why)          // no known price: kept out of any sum
         // reopened in time: the extremes since the entry decide, stop first
         val d = RoomsDesk(0, 0, 2.0, 1.0, 0.0, false, false); d.restore(saved); assertTrue(d.restored)
         assertTrue(d.update(RoomsView(0, emptyList(), 1, 0, RoomPlan(2, 1000, 0.4, -3.0), 105.0, 2.0), 105.0, 60_000, 105.0, 97.0).single().why.startsWith("stop")); assertTrue(!d.restored)

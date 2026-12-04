@@ -134,11 +134,14 @@ class OverlayService : Service() {
         val ra = roomsDesk.update(null, btc?.signal?.price ?: o.entry, now, blind = dead); if (ra.isEmpty()) return
         lastRoomAlert = ra.last(); ra.forEach { a -> main.post { deliverRoom(a) } }; val prev = LiveState.rooms["BTCUSDT"]
         LiveState.rooms["BTCUSDT"] = RoomsLive(prev?.view, roomsDesk.op, lastRoomAlert, prev?.team); main.post(::render); val sv = roomsDesk.save(); savedRoom = sv; prefs.roomOp = sv }
-    private var scoreN = -1; private var scoreCost = 0f; private var scoreText = ""
+    private var scoreN = -1; private var scoreEnd = 0L; private var scoreCost = 0f; private var scoreText = ""
     /** The rooms' virtual trades of this session, with the user's own cost taken out. Rebuilt only when a trade closes or the cost changes. */
-    private fun roomScore(): String { val tr = roomsDesk.trades; val cost = prefs.costBtc; if (tr.size == scoreN && cost == scoreCost) return scoreText; scoreN = tr.size; scoreCost = cost
-        scoreText = if (tr.isEmpty()) "" else { val gross = tr.sumOf { (it.exit - it.entry) * it.dir }; val net = gross - cost * tr.size
-            String.format(ptBr, "Sessão das salas (virtual, sem ordens): %d op. · bruto %+.0f · custo %.0f · líquido %+.0f por 1 BTC (lote 0,01: US$ %+.2f)", tr.size, gross, cost * tr.size, net, net / 100) }
+    private fun roomScore(): String { val tr = roomsDesk.trades; val cost = prefs.costBtc; val last = tr.lastOrNull()?.end ?: 0L; if (tr.size == scoreN && last == scoreEnd && cost == scoreCost) return scoreText; scoreN = tr.size; scoreEnd = last; scoreCost = cost
+        // operations closed with no known price (no data, app closed) are counted apart and stay out of the sum
+        val known = tr.filter { it.why != RoomsDesk.NO_PRICE }; val blind = tr.size - known.size
+        scoreText = if (tr.isEmpty()) "" else { val gross = known.sumOf { (it.exit - it.entry) * it.dir }; val net = gross - cost * known.size
+            String.format(ptBr, "Sessão (virtual, sem ordens): %d op. · bruto %+.1f · custo %.1f · líquido %+.1f por BTC · lote 0,01: US$ %+.2f", known.size, gross, cost * known.size, net, net / 100) +
+                (if (blind > 0) " · $blind sem preço, fora da soma" else "") }
         return scoreText }
     private var staleWarned = false; private var troubleAt = 0L
     private val tick = object : Runnable { override fun run() { val now = System.currentTimeMillis(); if (now - aliveAt > 15_000) { aliveAt = now; prefs.alive = now }          // proves the worker loop is alive, with or without feed

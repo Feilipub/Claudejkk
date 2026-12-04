@@ -297,7 +297,7 @@ Candles de 1 hora montados dos mesmos dados. Nenhuma escolha de parâmetro foi f
 | 22 | 4084 | 4.54 | 2846 | 2.60 | 0.60 | -0.40 | -1.40 | -3.80 |
 | 23 | 4089 | 4.15 | 2771 | 1.81 | -0.19 | -1.19 | -2.19 | -4.59 |
 
-Horas com bruto acima de US$ 3,00 nos DOIS períodos: 02h, 03h, 15h, 16h. Com 24 cortes, uma ou duas horas boas por acaso são esperadas: uma hora isolada, sem as vizinhas, não é evidência.
+Horas com bruto acima de US$ 3,00 nos DOIS períodos: 02h, 03h, 15h, 16h. O corte de 3,00 é fraco (a média da seleção já passa dele) e, com 24 cortes, horas boas por acaso são esperadas. Bruto no teste dessas horas: 3.06 a 4.01. Nenhuma hora paga 6.40. Não é filtro de horário.
 
 ### Dia a dia no teste (custo de 6.40)
 
@@ -305,8 +305,16 @@ Horas com bruto acima de US$ 3,00 nos DOIS períodos: 02h, 03h, 15h, 16h. Com 24
 |---|---|---|---|---|---|
 | 281 | 89.0% | -3670.27 | -1071.11 | 1976.96 | 67 operações |
 
-Valores em US$ por 1 BTC seguindo todos os alertas do dia; no lote 0,01 divida por 100.
+Valores em US$ por 1 BTC seguindo todos os alertas do dia; no lote 0,01 divida por 100. A sequência de perdas é em boa parte efeito do custo: em mercado parado o alvo fica menor que 6.40 e toda operação perde, com qualquer leitura.
 
-### Stop no preço realista
+### Stop fora do nível exato
 
-O laboratório fecha o stop exatamente no nível. Fechando no fechamento do candle que tocou o stop, quando esse preço é pior (16039 de 66762 operações): bruto médio de 2.30 para -2.23; líquido a 6.40: -8.63. É um limite pessimista (o fechamento do candle pode estar longe do toque), mas mostra quanto do bruto depende de sair exatamente no stop.
+O laboratório fecha o stop exatamente no nível. Dois cenários com os mesmos 66762 alertas (21777 fecharam no stop):
+
+| Saída no stop | Bruto médio | Líquido a 6.40 |
+|---|---|---|
+| Exata no nível (o que o laboratório faz) | 2.30 | -4.10 |
+| No fechamento do candle que tocou o stop, sempre (melhor ou pior) | -0.60 | -7.00 |
+| No fechamento só quando é pior (16039 operações) | -2.23 | -8.63 |
+
+Nenhum dos dois é um limite: a saída real pode ser pior que o fechamento (o extremo do candle) e o aplicativo avisa no toque do preço, não no fechamento. A terceira linha é um cenário pessimista de um lado só. Servem para mostrar quanto do bruto depende de sair exatamente no stop.

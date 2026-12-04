@@ -239,7 +239,8 @@ class RoomsDesk(private val holdMs: Long = 3000, /** The opposite side must stan
     fun update(v: RoomsView?, price: Double, now: Long, high: Double = price, low: Double = price, blind: Boolean = true): List<RoomAlert> {
         if (v == null) {                                    // no reading (feed late or down): the clock still runs, so the time exit is never lost
             val c = op ?: return emptyList(); if (now < c.end) return emptyList()
-            trades += RoomTrade(c.dir, c.entry, price, c.start, now, c.minutes, "TEMPO", c.atr); op = null; val was = restored; restored = false
+            val was = restored; restored = false          // closed without a known price (app was closed, or no data): recorded apart, so no scoreboard sums a made-up result
+            trades += RoomTrade(c.dir, c.entry, price, c.start, now, c.minutes, if (was || blind) NO_PRICE else "TEMPO", c.atr); op = null
             // [blind] only chooses the words: the clock closed it with the feed alive (false) or without data (true)
             return listOf(RoomAlert(now, RoomAlertKind.FECHE, c.dir, c.minutes, "FECHE A OPERAÇÃO", if (was) "tempo encerrado com o aplicativo fechado · resultado desconhecido: confira na corretora"
                 else if (blind) "tempo encerrado · SEM DADOS: confira o preço na corretora" else "tempo do scalp de ${c.minutes} min encerrado"))
@@ -250,7 +251,7 @@ class RoomsDesk(private val holdMs: Long = 3000, /** The opposite side must stan
         val cur = op
         if (cur != null && restored && now >= cur.end) {          // the time ran out while the app was closed: what happened in between is not known, so no target or stop is claimed
             restored = false; out += RoomAlert(now, RoomAlertKind.FECHE, cur.dir, cur.minutes, "FECHE A OPERAÇÃO", "tempo encerrado com o aplicativo fechado · resultado desconhecido: confira na corretora")
-            trades += RoomTrade(cur.dir, cur.entry, price, cur.start, now, cur.minutes, "TEMPO", cur.atr); op = null
+            trades += RoomTrade(cur.dir, cur.entry, price, cur.start, now, cur.minutes, NO_PRICE, cur.atr); op = null
         } else if (cur != null) {
             restored = false
             val flipped = flipExit && v.dir == -cur.dir && now - seenSince >= flipMs
@@ -276,6 +277,8 @@ class RoomsDesk(private val holdMs: Long = 3000, /** The opposite side must stan
     }
 
     companion object {
+        /** [RoomTrade.why] of an operation closed by the clock with no trustworthy price. */
+        const val NO_PRICE = "SEM_PRECO"
         fun label(minutes: Int) = when (minutes) { 1 -> "SCALP RÁPIDO (1 MIN)"; 2 -> "FAÇA 2 MINUTOS DE SCALP"; else -> "SCALP LONGO — $minutes MINUTOS" }
     }
 }

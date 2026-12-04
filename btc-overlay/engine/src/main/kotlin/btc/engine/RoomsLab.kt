@@ -30,7 +30,7 @@ fun roomsLab(args: Array<String>) {
         return t }
     val sel = table(0, split); val tst = table(split, n)
     fun combo(k: Int) = (0 until 3).joinToString(", ") { r -> val d = k / intArrayOf(1, 3, 9)[r] % 3; Rooms.names[r] + (if (d == 2) " a favor" else if (d == 1) " neutra" else " contra") }
-    val plans = HashMap<Int, RoomPlan>()
+    val plans = HashMap<Int, RoomPlan>(); val selPlans = HashMap<Int, RoomPlan>()          // selPlans: holding times alone, so the selection runs never depend on which combinations had cases in the test period
     out("## 1. Duração por combinação de salas"); out()
     out("Entrada no candle em que as salas tomam um lado; saída depois de 1, 2 ou 5 candles. Expectativa em US$ por operação a 1 BTC, depois do custo. A duração escolhida é a de maior expectativa no período de escolha (mínimo de 200 casos).")
     out(); out("| Combinação | Casos (escolha) | 1 min | 2 min | 5 min | Escolhida | Teste: casos | Teste: acerto líquido | Teste: expectativa |"); out("|---|---|---|---|---|---|---|---|---|")
@@ -38,23 +38,24 @@ fun roomsLab(args: Array<String>) {
         val best = if (a[0].cnt >= 200) hs.indices.maxByOrNull { a[it].exp }!! else -1
         val t = if (best >= 0) tst[k][best] else null
         if (best >= 0 && t != null && t.cnt > 0) plans[k] = RoomPlan(hs[best], t.cnt, t.wr, t.exp)
+        if (best >= 0) selPlans[k] = RoomPlan(hs[best], 0, 0.0, 0.0)
         out("| ${combo(k)} | ${a[0].cnt} | ${f(a[0].exp)} | ${f(a[1].exp)} | ${f(a[2].exp)} | ${if (best >= 0) "${hs[best]} min" else "sem histórico"} | ${t?.cnt ?: "–"} | ${t?.let { f(it.wr * 100, 1) + "%" } ?: "–"} | ${t?.let { f(it.exp) } ?: "–"} |") }
 
     // ---- 2. the alert machine itself, on the test period ----
-    fun runDesk(a: Int, b: Int, tA: Double, sA: Double, flip: Boolean = true, rearm: Boolean = false): List<RoomTrade> { val dk = RoomsDesk(0, 0, tA, sA, 0.0, flip, rearm)
+    fun runDesk(a: Int, b: Int, tA: Double, sA: Double, flip: Boolean = true, rearm: Boolean = false, pl: Map<Int, RoomPlan> = plans): List<RoomTrade> { val dk = RoomsDesk(0, 0, tA, sA, 0.0, flip, rearm)
         for (i in maxOf(a, w) until b) { val d = dirs[i].toInt(); val k = if (d == 0) -1 else keys[i].toInt(); val t = candles[i].openTime + 60_000
-            dk.update(RoomsView(t, emptyList(), d, k, plans[k], c[i], atrs[i]), c[i], t, candles[i].high, candles[i].low) }
+            dk.update(RoomsView(t, emptyList(), d, k, pl[k], c[i], atrs[i]), c[i], t, candles[i].high, candles[i].low) }
         return dk.trades.toList() }
     fun expOf(l: List<RoomTrade>) = if (l.isEmpty()) Double.NaN else l.sumOf { (it.exit - it.entry) * it.dir - cost } / l.size
     // exits by price: chosen on the selection period only
     val variants = listOf(0.0 to 0.0, 0.75 to 0.75, 1.0 to 1.0, 1.5 to 1.0, 2.0 to 1.0, 1.0 to 1.5, 2.0 to 2.0, 3.0 to 1.5)
-    val selExp = variants.map { expOf(runDesk(0, split, it.first, it.second)) }
+    val selExp = variants.map { expOf(runDesk(0, split, it.first, it.second, pl = selPlans)) }
     val bestV = variants[selExp.indices.maxByOrNull { selExp[it] }!!]
     // early close on a turn of the rooms, and re-entry on the same side: chosen on the selection period only
     val modes = listOf(true to false, false to false, true to true, false to true)
-    val modeSel = modes.map { expOf(runDesk(0, split, bestV.first, bestV.second, it.first, it.second)) }
+    val modeSel = modes.map { expOf(runDesk(0, split, bestV.first, bestV.second, it.first, it.second, pl = selPlans)) }
     val bestM = modes[modeSel.indices.maxByOrNull { modeSel[it] }!!]
-    val selTrades = runDesk(0, split, bestV.first, bestV.second, bestM.first, bestM.second)
+    val selTrades = runDesk(0, split, bestV.first, bestV.second, bestM.first, bestM.second, pl = selPlans)
     val q = selTrades.map { it.atr }.filter { !it.isNaN() }.sorted(); val cuts = listOf(q[q.size / 4], q[q.size / 2], q[q.size * 3 / 4])
     fun bucket(a: Double) = cuts.count { a >= it }
     val selBy = (0..3).map { b -> expOf(selTrades.filter { bucket(it.atr) == b }) }
@@ -129,9 +130,10 @@ fun roomsLab(args: Array<String>) {
     teamSection("## 4. Equipe inteira (150 traders) por maioria simples, período de teste", "Lado = vantagem de ${Team.MIN_LEAD} votos ou mais. Sinal = candle em que o lado muda.", candles, split, hs, "min", 5)
     val h1 = candles.groupBy { it.openTime / 3_600_000 }.values.filter { it.size == 60 }.map { g -> Candle(g[0].openTime, g[0].open, g.maxOf { it.high }, g.minOf { it.low }, g.last().close, g.sumOf { it.volume }, g.sumOf { it.trades }, g.sumOf { it.takerBuy }, g.last().perpClose) }
     teamSection("## 5. Swing trade: a mesma equipe em candles de 1 hora, período de teste", "Candles de 1 hora montados dos mesmos dados. Nenhuma escolha de parâmetro foi feita para o swing.", h1, (h1.size * 0.6).toInt(), intArrayOf(4, 12, 24), "h")
+    var stopWorse = 0.0; var stopClose = 0.0
     // ---- 6. what a risk manager asks before trading it: hour of day at several costs, the day-by-day distribution, stops at a realistic price ----
     run {
-        val selD = runDesk(0, split, bestV.first, bestV.second, bestM.first, bestM.second); val tst = desk.trades
+        val selD = runDesk(0, split, bestV.first, bestV.second, bestM.first, bestM.second, pl = selPlans); val tst = desk.trades
         fun g(t: RoomTrade) = (t.exit - t.entry) * t.dir
         fun hr(t: RoomTrade) = ((t.start / 3_600_000) % 24).toInt()
         fun avg(l: List<RoomTrade>) = if (l.isEmpty()) Double.NaN else l.sumOf { g(it) } / l.size
@@ -142,7 +144,7 @@ fun roomsLab(args: Array<String>) {
         for (h in 0..23) { val a0 = selD.filter { hr(it) == h }; val b0 = tst.filter { hr(it) == h }; val ga = avg(a0); val gb = avg(b0)
             if (ga > 3.0 && gb > 3.0) good += h
             out("| ${"%02d".format(h)} | ${a0.size} | ${f(ga)} | ${b0.size} | ${f(gb)} | ${f(gb - 2)} | ${f(gb - 3)} | ${f(gb - 4)} | ${f(gb - cost)} |") }
-        out(); out("Horas com bruto acima de US$ 3,00 nos DOIS períodos: " + (if (good.isEmpty()) "nenhuma" else good.joinToString(", ") { "%02d".format(it) + "h" }) + ". Com 24 cortes, uma ou duas horas boas por acaso são esperadas: uma hora isolada, sem as vizinhas, não é evidência.")
+        out(); out("Horas com bruto acima de US$ 3,00 nos DOIS períodos: " + (if (good.isEmpty()) "nenhuma" else good.joinToString(", ") { "%02d".format(it) + "h" }) + ". O corte de 3,00 é fraco (a média da seleção já passa dele) e, com 24 cortes, horas boas por acaso são esperadas." + (if (good.isEmpty()) "" else " Bruto no teste dessas horas: " + f(good.minOf { h -> avg(tst.filter { hr(it) == h }) }) + " a " + f(good.maxOf { h -> avg(tst.filter { hr(it) == h }) }) + ".") + " Nenhuma hora paga ${f(cost)}. Não é filtro de horário.")
         // day by day, test period
         val days6 = tst.groupBy { it.start / 86_400_000 }.toSortedMap().values.map { d -> d.sumOf { g(it) - cost } }
         var streak = 0; var worstStreak = 0; for (t in tst) { if (g(t) - cost < 0) { streak++; if (streak > worstStreak) worstStreak = streak } else streak = 0 }
@@ -150,17 +152,26 @@ fun roomsLab(args: Array<String>) {
         out(); out("### Dia a dia no teste (custo de ${f(cost)})"); out()
         out("| Dias | Dias com perda | Pior dia | Dia mediano | Melhor dia | Maior sequência de perdas seguidas |"); out("|---|---|---|---|---|---|")
         if (days6.isNotEmpty()) out("| ${days6.size} | ${f(days6.count { it < 0 } * 100.0 / days6.size, 1)}% | ${f(sorted.first())} | ${f(sorted[sorted.size / 2])} | ${f(sorted.last())} | $worstStreak operações |")
-        out(); out("Valores em US$ por 1 BTC seguindo todos os alertas do dia; no lote 0,01 divida por 100.")
+        out(); out("Valores em US$ por 1 BTC seguindo todos os alertas do dia; no lote 0,01 divida por 100. A sequência de perdas é em boa parte efeito do custo: em mercado parado o alvo fica menor que ${f(cost)} e toda operação perde, com qualquer leitura.")
         // stops filled at the close of the candle that touched them, instead of exactly at the stop level
         val at = HashMap<Long, Int>(n * 2); for (i in 0 until n) at[candles[i].openTime + 60_000] = i
-        var moved = 0; val real = tst.map { t -> val i = at[t.end]; if (t.why.startsWith("STOP", ignoreCase = true) && i != null) { val x = (c[i] - t.entry) * t.dir; if (x < g(t)) { moved++; x } else g(t) } else g(t) }
-        out(); out("### Stop no preço realista"); out()
-        out("O laboratório fecha o stop exatamente no nível. Fechando no fechamento do candle que tocou o stop, quando esse preço é pior (${moved} de ${tst.size} operações): bruto médio de ${f(avg(tst))} para ${f(if (real.isEmpty()) Double.NaN else real.average())}; líquido a ${f(cost)}: ${f(if (real.isEmpty()) Double.NaN else real.average() - cost)}. É um limite pessimista (o fechamento do candle pode estar longe do toque), mas mostra quanto do bruto depende de sair exatamente no stop.")
+        var moved = 0; val stops = tst.count { it.why == "STOP" }
+        val real = tst.map { t -> val i = at[t.end]; if (t.why == "STOP" && i != null) { val x = (c[i] - t.entry) * t.dir; if (x < g(t)) { moved++; x } else g(t) } else g(t) }
+        val both = tst.map { t -> val i = at[t.end]; if (t.why == "STOP" && i != null) (c[i] - t.entry) * t.dir else g(t) }
+        stopWorse = if (real.isEmpty()) 0.0 else real.average(); stopClose = if (both.isEmpty()) 0.0 else both.average()
+        out(); out("### Stop fora do nível exato"); out()
+        out("O laboratório fecha o stop exatamente no nível. Dois cenários com os mesmos ${tst.size} alertas ($stops fecharam no stop):"); out()
+        out("| Saída no stop | Bruto médio | Líquido a ${f(cost)} |"); out("|---|---|---|")
+        out("| Exata no nível (o que o laboratório faz) | ${f(avg(tst))} | ${f(avg(tst) - cost)} |")
+        out("| No fechamento do candle que tocou o stop, sempre (melhor ou pior) | ${f(stopClose)} | ${f(stopClose - cost)} |")
+        out("| No fechamento só quando é pior ($moved operações) | ${f(stopWorse)} | ${f(stopWorse - cost)} |")
+        out(); out("Nenhum dos dois é um limite: a saída real pode ser pior que o fechamento (o extremo do candle) e o aplicativo avisa no toque do preço, não no fechamento. A terceira linha é um cenário pessimista de um lado só. Servem para mostrar quanto do bruto depende de sair exatamente no stop.")
     }
     File(args[2]).writeText(sb.toString())
 
     val g = StringBuilder("package btc.engine\n\n/** Calibration of the operation rooms. GENERATED by `Backtest rooms` from real data (${day(w)} to ${day(n - 1)}); do not edit by hand. */\nobject RoomStats {\n")
     g.append("    /** The alert machine on the test period before any cost, USD per 1 BTC per trade: the highest total cost it pays (break-even). */\n    const val deskGross = ${f(if (desk.trades.isEmpty()) 0.0 else desk.trades.sumOf { (it.exit - it.entry) * it.dir } / desk.trades.size)}\n")
+    g.append("    /** The same before-cost average with every stop filled at the close of the candle that touched it ([deskGrossStopClose]), and only when that close is worse ([deskGrossStopWorse]). Scenarios, not bounds. */\n    const val deskGrossStopClose = ${f(stopClose)}; const val deskGrossStopWorse = ${f(stopWorse)}\n")
     g.append("    const val targetAtr = ${bestV.first}; const val stopAtr = ${bestV.second}; const val strongAtr = ${f(strongAtr, 2)}; const val flipExit = ${bestM.first}; const val rearm = ${bestM.second}\n")
     g.append("    /** [Rooms.key] -> holding time chosen on the selection period, with its out-of-sample cases, net hit rate and expectancy (USD per 1 BTC after cost). */\n")
     g.append("    val plans: Map<Int, RoomPlan> = mapOf(" + plans.toSortedMap().entries.joinToString(", ") { e -> e.key.toString() + " to RoomPlan(" + e.value.minutes + ", " + e.value.n + ", " + f(e.value.win, 4) + ", " + f(e.value.exp) + ")" } + ")\n")
