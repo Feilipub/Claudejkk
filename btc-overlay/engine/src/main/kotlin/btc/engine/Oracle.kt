@@ -164,6 +164,8 @@ class OracleTick(
     val second: Int = 60, val eventMs: Long = 0, val receivedMs: Long = 0,
     /** Side of the three operation rooms right now, asked only when an entry is about to be called (null = not available). */
     val rooms: (() -> Int)? = null,
+    /** Market facts for the council ([OracleCouncil.market]); null = the council reads without them. */
+    val market: CouncilMarket? = null,
 )
 
 /** Live facts the app adds to an update. */
@@ -207,6 +209,8 @@ data class OracleView(
     val cost: Double = 0.0,
     /** The lab's measured target-before-stop count for [level]; null = not measured for this instrument. */
     val measuredHit: MeasuredHit? = null,
+    /** What the interpreters and prophets read right now; null = no council attached to the desk, or no valid data. */
+    val council: CouncilView? = null,
 )
 
 object Oracle {
@@ -369,7 +373,9 @@ class OracleDesk(val inst: Instrument, var level: OracleLevel = OracleLevel.AGRE
                  /** The Oráculo's own rules about its own behaviour; each one only vetoes when the lab switched it on. */
                  val wisdom: OracleWisdom = OracleWisdom(),
                  /** Target, stop, filters and exits of the signal; [OracleSignal.LEGACY] restores the behaviour before the signal lab. */
-                 val signal: OracleSignal = OracleSignal(), private val config: () -> EngineConfig) {
+                 val signal: OracleSignal = OracleSignal(),
+                 /** Interpreters and prophets. They are only described in the view, unless the lab adopted a veto ([CouncilVeto]); null = none. */
+                 val council: OracleCouncil? = null, private val config: () -> EngineConfig) {
     /** Round-trip cost per unit used by the cost gates, the virtual results and the display fields; the app may set the user's own. */
     @Volatile var cost: Double = inst.defaultCost
     private val history = ArrayDeque<OracleMessage>()
@@ -383,9 +389,19 @@ class OracleDesk(val inst: Instrument, var level: OracleLevel = OracleLevel.AGRE
     private val saidOnce = HashSet<String>(); private var saidBlock = ""
     private var state = OracleState.ANALISANDO; private var command = OracleCommand.NENHUM; private var commandMsg: OracleMessage? = null
     private var tick: OracleTick? = null; private var memBar = Long.MIN_VALUE
+    /** Side and detector (CONSENSO, RAPIDA, MOTOR) of the last update's reading; 0 and empty = no side. */
+    var readDir = 0; private set
+    var readKind = ""; private set
+    /** Price at which the reading being held appeared (NaN = none). */
+    var formPrice = Double.NaN; private set
+    /** Families that supported the side of the current operation when it was opened. */
+    var entryFamilies: List<String> = emptyList(); private set
+    /** What the council read at the decision of the last entry called (null = no council, or no entry yet). */
+    var entryCouncil: CouncilView? = null; private set
 
     fun reset() { wisdom.reset(); history.clear(); op = null; done.clear(); record = OracleRecord(); formDir = 0; fresh = false; blockDir = 0; blockUntilBar = Long.MIN_VALUE; flipDir = 0; flipUntilBar = Long.MIN_VALUE; saidOnce.clear(); saidBlock = ""
-        state = OracleState.ANALISANDO; command = OracleCommand.NENHUM; commandMsg = null; tick = null }
+        state = OracleState.ANALISANDO; command = OracleCommand.NENHUM; commandMsg = null; tick = null
+        readDir = 0; readKind = ""; formPrice = Double.NaN; entryFamilies = emptyList(); entryCouncil = null }
     fun drainTrades(): List<OracleTrade> { val l = done.toList(); done.clear(); return l }
 
     private fun fmt(x: Double) = String.format(java.util.Locale.US, if (inst == Instrument.BTCUSDT) "%,.0f" else "%,.2f", x).replace(',', '.')
@@ -436,12 +452,13 @@ class OracleDesk(val inst: Instrument, var level: OracleLevel = OracleLevel.AGRE
         }
         // ---- stage 1: fast detection, held for the level's time inside an open candle ----
         val (det, how, kind) = detect(t)
-        if (det != 0) { if (det != formDir) { formDir = det; formSince = t.time; formBar = t.bar; fresh = true; saidBlock = "" }; formSeen = t.time }
+        readDir = det; readKind = kind
+        if (det != 0) { if (det != formDir) { formDir = det; formSince = t.time; formBar = t.bar; formPrice = t.price; fresh = true; saidBlock = "" }; formSeen = t.time }
         else if (formDir != 0 && (t.closed || t.time - formSeen > 3000)) formDir = 0          // a one-tick flicker does not restart the clock
         val ready = det != 0 && det == formDir && (t.closed || (lv.intrabar && t.time - formSince >= lv.holdSeconds * 1000L))
         // ---- exits by reading ----
         op?.let { o ->
-            val limit = if (sg.timeByProjection) o.projection?.let { it.barsHigh + 1 } ?: Oracle.HORIZON else Oracle.HORIZON
+            val limit = timeLimit(o)
             if (sg.flipExit && ready && det == -o.dir) { close(o, t.price, "Leitura virou para ${side(det)} ($how).", "REVERSAO", out); if (sg.flipWait > 0) { flipDir = det; flipUntilBar = t.bar + sg.flipWait - 1 } }
             else if ((t.closed && t.bar - o.bar >= limit) || t.bar - o.bar > limit) close(o, t.price, "Movimento não chegou ao alvo em $limit candles.", "TEMPO", out)
         }
@@ -451,7 +468,7 @@ class OracleDesk(val inst: Instrument, var level: OracleLevel = OracleLevel.AGRE
         if (cur == null && ready && fresh && t.bar - formBar <= Oracle.FRESH_BARS && !(det == blockDir && t.bar <= blockUntilBar) && !(det == flipDir && t.bar <= flipUntilBar)) {
             val stopDist = sg.stopAtr * t.atr; val p = project(det, c.strong); val fixed = sg.targetAtr > 0
             val target = if (fixed) t.price + det * sg.targetAtr * t.atr else p?.target?.let { t.price + det * abs(it - p.price) } ?: (t.price + det * Oracle.INVALID_ATR * t.atr)
-            val why = when {
+            var why = when {
                 t.block.isNotEmpty() -> t.block
                 t.atr.isNaN() || t.atr <= 0 -> "volatilidade não medida"
                 stopDist < 2 * cost -> "stop de ${fmt(stopDist)} ficaria dentro do custo"
@@ -460,12 +477,16 @@ class OracleDesk(val inst: Instrument, var level: OracleLevel = OracleLevel.AGRE
                 abs(c.score) >= sg.scoreCap -> "consenso esticado demais para entrar"
                 else -> wisdom.veto(det, t.time, t.rooms?.invoke() ?: 0)
             }
+            // the council is read at the decision; it changes the decision only when a veto was adopted by the lab
+            val cv = if (why.isEmpty() && council != null) council.read(councilInput(t, det, kind, null, formPrice, target, t.price - det * stopDist, p)) else null
+            if (cv != null && cv.veto.isNotEmpty()) why = cv.veto
             if (why.isNotEmpty()) {
                 if (saidBlock != why) { saidBlock = why; out += say(OracleState.BLOQUEADA, OracleCommand.ATENCAO, "$name: ATENÇÃO. Entrada de ${side(det)} bloqueada: $why.", det, 0) }
             } else {
                 val strength = (100 * minOf(1.0, maxOf(abs(c.score), abs(c.fast)) / 0.8)).roundToInt()
                 val o = OracleOp(det, t.price, t.time, t.bar, t.atr, t.price - det * stopDist, target, p != null && !fixed, p, how, strength, maxOf(abs(c.score), 0.05), t.second, lv, kind, cost, MeasuredHit.of(inst.symbol, lv))
                 op = o; saidOnce.clear(); fresh = false; wisdom.onEntry(t.time)
+                entryFamilies = c.families.filter { it.value * det >= OracleCouncil.FAMILY }.keys.toList(); entryCouncil = cv
                 val tgt = if (fixed) "Alvo fixo ${fmt(target)} (${String.format(java.util.Locale.US, "%.2f", sg.targetAtr)} ATR)" else if (p != null) "Alvo projetado ${fmt(target)} em ${p.barsLow} a ${p.barsHigh} candles (chance histórica ${(p.probability * 100).roundToInt()}%)" else "Alvo técnico ${fmt(target)} (1 ATR, sem histórico para projetar)"
                 out += say(OracleState.ATIVA, if (det > 0) OracleCommand.COMPRA else OracleCommand.VENDA,
                     "$name: ${side(det).uppercase()} VALIDADA a ${fmt(t.price)}. Entre no scalp. Motivo: $how. $tgt. Stop técnico ${fmt(o.stop)}. Força $strength.$roomsNote", det, o.time)
@@ -494,6 +515,13 @@ class OracleDesk(val inst: Instrument, var level: OracleLevel = OracleLevel.AGRE
         }
         return out
     }
+
+    private fun timeLimit(o: OracleOp) = if (signal.timeByProjection) o.projection?.let { it.barsHigh + 1 } ?: Oracle.HORIZON else Oracle.HORIZON
+
+    /** What the council reads at tick [t]: about operation [o] when there is one, else about an entry on [side] with that target and stop. */
+    private fun councilInput(t: OracleTick, side: Int, kind: String, o: OracleOp?, signalPrice: Double, target: Double, stop: Double, p: Projection?) =
+        CouncilInput(t.time, t.price, t.atr, cost, level, t.cons.takeIf { it.voters > 0 }, side, kind, o, if (o != null) (t.bar - o.bar).toInt().coerceAtLeast(0) else 0, o?.entry ?: t.price, signalPrice, target, stop, p,
+            t.second, t.closed, if (o != null) timeLimit(o) else Oracle.HORIZON, if (o != null) entryFamilies else emptyList(), t.market)
 
     /** Live update: builds the tick from the desk's signal and panel, runs [step] and describes everything for the window. */
     fun update(sig: ScalpSignal, panel: SpecialistPanel?, f: Features?, inp: OracleInput): Pair<OracleView, List<OracleMessage>> {
@@ -525,7 +553,8 @@ class OracleDesk(val inst: Instrument, var level: OracleLevel = OracleLevel.AGRE
         }
         val second = ((now - sig.time) / 1000).toInt().coerceIn(0, 60)
         var why = ""
-        val t = OracleTick(now, sig.time / 60_000, px, if (inp.high.isNaN()) px else maxOf(px, inp.high), if (inp.low.isNaN()) px else minOf(px, inp.low), inp.closed, f.atr[i], cons, sig.pos?.dir ?: sig.early, block, sig.reversal && sig.pos?.dir == op?.dir, if (inp.closed) 60 else second, inp.eventMs, inp.receivedMs, inp.rooms?.let { r -> { r.dir } })
+        val t = OracleTick(now, sig.time / 60_000, px, if (inp.high.isNaN()) px else maxOf(px, inp.high), if (inp.low.isNaN()) px else minOf(px, inp.low), inp.closed, f.atr[i], cons, sig.pos?.dir ?: sig.early, block, sig.reversal && sig.pos?.dir == op?.dir, if (inp.closed) 60 else second, inp.eventMs, inp.receivedMs, inp.rooms?.let { r -> { r.dir } },
+            if (council != null) OracleCouncil.market(f, i, inp.closed, cfg) else null)
         val said = step(t) { d, strong -> Oracle.project(inst.symbol, f, i, d, strong, cfg) { why = it } }
         // what the window shows as projection: the operation's own, else the indicative one of the side being read
         val o = op; val look = if (o != null) 0 else if (formDir != 0) formDir else cons.dir
@@ -533,7 +562,9 @@ class OracleDesk(val inst: Instrument, var level: OracleLevel = OracleLevel.AGRE
             ?: if (look != 0) Oracle.project(inst.symbol, f, i, look, cons.strong, cfg) { why = it } else null
         val un = if (shown != null) "" else if (o != null) "Alvo técnico de 1 ATR: sem histórico para projetar" + (if (why.isNotEmpty()) " ($why)" else "")
             else if (look == 0) "Sem direção predominante: consenso em ${String.format(java.util.Locale.US, "%+.2f", cons.score)}" else "Projeção indisponível" + (if (why.isNotEmpty()) ": $why" else "")
-        return view(sig, cons, shown, path, un, audit(panel, cons, shown), block, now) to said
+        val cv = council?.let { cn -> val side = o?.dir ?: look; val p = o?.projection ?: shown
+            cn.read(councilInput(t, side, o?.kind ?: (if (readDir == side) readKind else ""), o, o?.entry ?: (if (side != 0 && formDir == side) formPrice else Double.NaN), o?.target ?: shown?.target ?: Double.NaN, o?.stop ?: shown?.invalidation ?: Double.NaN, p)) }
+        return view(sig, cons, shown, path, un, audit(panel, cons, shown), block, now, cv) to said
     }
 
     /** Decision auditor: what is questionable about the specialists' reading right now. */
@@ -549,7 +580,7 @@ class OracleDesk(val inst: Instrument, var level: OracleLevel = OracleLevel.AGRE
         return a.take(6)
     }
 
-    private fun view(sig: ScalpSignal, cons: OracleConsensus?, proj: Projection?, path: List<Double>, un: String, audit: List<String>, blocked: String, now: Long): OracleView {
+    private fun view(sig: ScalpSignal, cons: OracleConsensus?, proj: Projection?, path: List<Double>, un: String, audit: List<String>, blocked: String, now: Long, cv: CouncilView? = null): OracleView {
         val o = op; val px = sig.price
         val mom = if (cons == null) "" else if (o == null) (if (abs(cons.fast) >= 0.5) "forte" else if (abs(cons.fast) >= 0.25) "moderado" else "fraco")
             else (cons.fast * o.dir).let { if (it >= 0.25) "favorável" else if (it > -0.25) "perdendo força" else "contra a operação" }
@@ -557,7 +588,7 @@ class OracleDesk(val inst: Instrument, var level: OracleLevel = OracleLevel.AGRE
         val held = if (formDir != 0 && o == null) ((now - formSince) / 1000).toInt().coerceAtLeast(0) else 0
         return OracleView(inst.symbol, now, state, history.firstOrNull(), cons, proj, un, history.toList(), path, if (o != null) listOf(o.target) else emptyList(), px,
             command, commandMsg, o, if (o != null) (sig.time / 60_000 - o.bar).toInt().coerceAtLeast(0) else 0, if (o != null) (px - o.entry) * o.dir else 0.0, level,
-            if (o == null) formDir else 0, held, level.holdSeconds, strength, mom, proj?.reversalRisk, record, audit, blocked, cost, MeasuredHit.of(inst.symbol, level))
+            if (o == null) formDir else 0, held, level.holdSeconds, strength, mom, proj?.reversalRisk, record, audit, blocked, cost, MeasuredHit.of(inst.symbol, level), cv)
     }
 
     companion object { /** Exchange event -> app delay above which no entry is called. */ const val MAX_FEED_LATENCY = 1500L; /** An operation without any valid data for this long is dropped. */ const val NO_DATA_MS = 120_000L }
