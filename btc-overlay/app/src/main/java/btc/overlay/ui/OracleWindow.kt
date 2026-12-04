@@ -604,7 +604,7 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
             band.content(label, col, ink, 0, prog, ink) }
         symbol.oput(if (roomTag.isEmpty()) v.symbol else roomTag); tint(col)
         // the rooms closing, or on the other side of the open operation: the tag takes the warning colour
-        val tagWarn = roomTag.startsWith("SALAS: FECHE") || (o != null && ((roomTag.contains("COMPRA") && o.dir < 0) || (roomTag.contains("VENDA") && o.dir > 0))); val tagCol = if (tagWarn) Theme.REVERSAL else th.muted; if (symbol.currentTextColor != tagCol) symbol.setTextColor(tagCol)
+        val tagWarn = roomTag.contains("FECHE") || (o != null && ((roomTag.contains("COMPRA") && o.dir < 0) || (roomTag.contains("VENDA") && o.dir > 0))); val tagCol = if (tagWarn) Theme.REVERSAL else th.muted; if (symbol.currentTextColor != tagCol) symbol.setTextColor(tagCol)
         // real events only: a new command animates the band once, a new headline pulses the avatar
         val ck = if (cm == null) 0L else cm.time * 31 + cm.command.ordinal + 1
         if (ck != cmdKey) { cmdKey = ck
@@ -617,7 +617,7 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
         // the Oráculo speaks as one: its own sentence first, then what the whole says; the raw message stays in the history
         val mv = mind; val top = mv?.talk?.firstOrNull(); val said = (mv?.talk?.firstOrNull { it.time == top?.time && it.spoken.isNotEmpty() } ?: top)?.text          // at an exit the command is the headline, not the scoreboard said in the same second
         val head = if (said != null) "“$said”\n${mv!!.verdict}" + mv.talk.drop(1).take(2).joinToString("") { "\n${clock(it.time)}  ${it.text}" } else h?.text?.takeIf { it.isNotEmpty() } ?: WAITING
-        line.oput(if (o != null) (if (mv != null && mv.voices.any { it.name == "Salas" && it.dir == -o.dir }) "SALAS CONTRA · " else "") + "alvo ${px(o.target)} · ${px(abs(o.target - v.price))} · ${v.opBars} c"
+        line.oput(if (o != null) (if (mv != null && mv.voices.any { it.name == "Salas" && it.dir == -o.dir }) "SALAS CONTRA · " else "") + LiveState.offset(System.currentTimeMillis()).takeIf { btc && !it.isNaN() }.let { f -> if (f != null) "alvo MT5 ${px(o.target + f)}" else "alvo ${px(o.target)}" } + " · ${px(abs(o.target - v.price))} · ${v.opBars} c"
             else if (head.length > LINE_CHARS) head.substring(0, LINE_CHARS).trimEnd() + "…" else head)
         if (minimized) { updateLoop(); return }
 

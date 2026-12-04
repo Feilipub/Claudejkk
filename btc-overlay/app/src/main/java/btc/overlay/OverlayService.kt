@@ -123,7 +123,11 @@ class OverlayService : Service() {
     @Volatile private var btc: ScalpDesk.Update? = null
     @Volatile private var gold: ScalpDesk.Update? = null
     @Volatile private var conn: ConnStatus? = null
-    private var lastAlert = ""; private var lastAlertAt = 0L
+    private var lastAlert = ""; private var lastAlertAt = 0L; private var lastAlertExit = false
+    /** The notice line of the panel (main thread). For 10 s after an exit text, anything that is not an exit is added after it instead of erasing it. */
+    private fun note(text: String, exit: Boolean, at: Long) {
+        if (!exit && lastAlertExit && at - lastAlertAt in 0 until 10_000) { lastAlert = lastAlert.substringBefore(" → ") + " → " + text; return }
+        lastAlert = text; lastAlertAt = at; lastAlertExit = exit }
     private var lastRobotState: RobotState? = null
     /** Once a second: with the feed silent no update arrives, so the rooms' clock is run from here and the time exit is still announced. */
     private fun silentClock() { val now = System.currentTimeMillis(); val dead = feed?.isStale() == true
@@ -299,7 +303,7 @@ class OverlayService : Service() {
         // entries follow the switches and the strip; a FECHE always leaves its text (the panel and the Oráculo show the rooms' operation even with the strip hidden)
         if (!feche && (!sound || !prefs.roomsVisible)) return
         val txt = if (feche) "FECHE A " + (if (a.dir > 0) "COMPRA" else "VENDA") + " · " + a.why else a.text          // every exit names its source and its side
-        lastAlert = if (!feche && lastAlert.startsWith("Salas BTC: FECHE") && a.time - lastAlertAt < 3000) "$lastAlert → $txt" else "Salas BTC: $txt"; lastAlertAt = a.time          // an entry in the same second does not erase the close
+        note("Salas BTC: $txt", feche, a.time)          // an entry in the same second does not erase the close
         if (feche) { if (sound) { runCatching { tts?.stop() }; alert(4, EXIT) } } else alert(2, if (a.dir > 0) BUY else SELL, a.dir)          // the side is felt; the minutes are in the text
         renderSoon()
     }
@@ -370,7 +374,8 @@ class OverlayService : Service() {
         if (pn != null && (closedCandle || sym !in settled || pn.headlineAdvice == Advice.SAIR || pn.headlineAdvice == Advice.CUIDADO))
             settled[sym] = Triple(pn.overall, pn.headline, pn.headlineAdvice?.takeIf { it != Advice.AGUARDAR && it != Advice.MANTER }?.let { it.name + pn.headlineDir } ?: "")
         val set = settled[sym] ?: Triple(0, "", "")
-        val fired = alerts.update(AlertSnapshot(sym, now, g.state, g.quality, g.early, g.exit, g.attention, g.reversal, connected, stale, spreadHigh,
+        val fired = alerts.update(AlertSnapshot(sym, now, g.state, g.quality, g.early, g.exit && g.pos == null, g.attention || (g.exit && g.pos != null), g.reversal,          /* the hard exit alert only for a close decided at the candle close; on the open candle it is a warning, which can still be taken back */
+            connected, stale, spreadHigh,
             pn?.opinions?.firstOrNull { it.id == Specialists.RISK }?.veto == true, set.first, g.duration?.takeIf { g.state != ScalpState.AGUARDAR }?.likely ?: "", pos,
             if (g.exit) g.exitWhy else if (g.state != ScalpState.AGUARDAR) "força ${g.strength}" else "",
             set.second, set.third))
@@ -407,7 +412,8 @@ class OverlayService : Service() {
     /** The one tag every window shows while the rooms are in an operation: side and time left, with the levels on the long form. */
     private fun roomTag(long: Boolean): String { val o = roomsDesk.op ?: return ""; val left = ((o.end - System.currentTimeMillis()) / 1000).coerceAtLeast(0)
         val t = "SALAS: " + (if (o.dir > 0) "COMPRA" else "VENDA") + " " + left / 60 + ":" + String.format(java.util.Locale.US, "%02d", left % 60)
-        return if (long && !o.target.isNaN()) t + String.format(java.util.Locale("pt", "BR"), " · alvo %,.0f · stop %,.0f", o.target, o.stop) else t }
+        val off = LiveState.offset(System.currentTimeMillis())          // the same rule as the strip: broker prices when MetaTrader is being read, otherwise named as Binance
+        return if (long && !o.target.isNaN()) t + String.format(java.util.Locale("pt", "BR"), " · alvo %,.0f · stop %,.0f ", o.target + (if (off.isNaN()) 0.0 else off), o.stop + (if (off.isNaN()) 0.0 else off)) + (if (off.isNaN()) "Binance" else "MT5") else t }
 
     private fun toTrade(t: ScalpTrade) = Trade(t.dir, t.entryTime, t.exitTime, t.entry, t.exit, t.pnlNet, t.bars, Grade.entries[minOf(t.quality.ordinal, 3)], t.regime, t.reason.replace(',', ' '), 0.0, 0.0)
 
@@ -451,8 +457,8 @@ class OverlayService : Service() {
 
     private fun deliver(a: Alert) {
         if (destroyed) return
-        lastAlert = (if (a.type == AlertType.MENSAGEM || a.type == AlertType.OPINIAO_MUDOU) "Especialistas: " else "Painel: ") + a.text;          // the source that said it: the specialists' count is not the panel's signal
-        lastAlertAt = System.currentTimeMillis(); log.event("ALERT_" + a.type.name, a.time, a.text.replace(',', ' '))
+        note((if (a.type == AlertType.MENSAGEM || a.type == AlertType.OPINIAO_MUDOU) "Especialistas: " else "Painel: ") + a.text, a.type == AlertType.SAIDA, System.currentTimeMillis())          // the source that said it: the specialists' count is not the panel's signal
+        log.event("ALERT_" + a.type.name, a.time, a.text.replace(',', ' '))
         val kind = when (a.type) { AlertType.COMPRA, AlertType.VENDA -> 0; AlertType.SAIDA, AlertType.REVERSAO, AlertType.PERDEU_FORCA, AlertType.INVALIDADO -> 1
             AlertType.CONEXAO_PERDIDA, AlertType.DADOS_ATRASADOS, AlertType.SPREAD_ELEVADO, AlertType.RISCO_EXCESSIVO -> 2; else -> 3 }
         when { a.type == AlertType.SAIDA -> { runCatching { tts?.stop() }; alert(4, EXIT) }; kind == 1 -> alert(3, WARN); kind == 0 -> alert(2, if (a.type == AlertType.VENDA) SELL else BUY, if (a.type == AlertType.VENDA) -1 else 1)
@@ -469,8 +475,9 @@ class OverlayService : Service() {
         m.emittedMs = System.currentTimeMillis()
         log.event("ORACLE_" + (if (m.command == OracleCommand.NENHUM) m.state.name else m.command.name), m.time,
             m.text.replace(',', ' ') + " | evento=${m.eventMs} recebido=${m.receivedMs} calculado=${m.computedMs} exibido=${m.emittedMs} total_ms=${m.totalLatency}")
+        if (m.command == OracleCommand.SAIA && !audible) { note("Oráculo: " + m.text, true, m.emittedMs); renderSoon() }          // with its sound switched off an exit still leaves its text
         if (m.command != OracleCommand.NENHUM && audible) {
-            lastAlert = "Oráculo: " + m.text; lastAlertAt = m.emittedMs
+            note("Oráculo: " + m.text, m.command == OracleCommand.SAIA, m.emittedMs)
             val blocked = m.state == OracleState.BLOQUEADA && m.emittedMs - blockBuzzAt < 60_000          // the reason of a blocked entry changes often: one buzz a minute
             when { m.command == OracleCommand.SAIA -> alert(4, if (m.state == OracleState.ALVO) EXIT_TARGET else EXIT); m.command == OracleCommand.COMPRA -> alert(2, BUY, 1); m.command == OracleCommand.VENDA -> alert(2, SELL, -1)
                 !blocked -> { if (m.state == OracleState.BLOQUEADA) blockBuzzAt = m.emittedMs; alert(1, WARN) } }
@@ -618,7 +625,7 @@ class OverlayService : Service() {
         val secs = (60 - (System.currentTimeMillis() / 1000) % 60).toInt()
         val alert = lastAlert.takeIf { System.currentTimeMillis() - lastAlertAt < 10_000 } ?: ""
         panel.apply(PanelData(up?.signal, if (gold) null else conn, secs, if (gold) "Corretora (tela do MetaTrader)" else "Binance", alert, if (gold) goldRecent else btcRecent, if (gold) "" else roomTag(true)))
-        icon?.set(up?.panel); spec?.set(up?.panel, desk.timeline.changes); oracleWin?.set(oracleViews[sym], mindViews[sym], if (gold) "" else roomTag(false).ifEmpty { lastRoomClose?.takeIf { System.currentTimeMillis() - it.time < 12_000 }?.let { "SALAS: FECHE A " + (if (it.dir > 0) "COMPRA" else "VENDA") } ?: "" }, LiveState.superRooms[sym])          // a close of the rooms is named on the Oráculo too, for as long as the strip blinks it
+        icon?.set(up?.panel); spec?.set(up?.panel, desk.timeline.changes); oracleWin?.set(oracleViews[sym], mindViews[sym], if (gold) "" else roomTag(false).let { t -> val c = lastRoomClose?.takeIf { System.currentTimeMillis() - it.time < 12_000 }; if (c == null) t else if (t.isEmpty()) "SALAS: FECHE A " + (if (c.dir > 0) "COMPRA" else "VENDA") else "FECHE → $t" }, LiveState.superRooms[sym])          // a close of the rooms is named on the Oráculo too, for as long as the strip blinks it
         roomsWin?.set(LiveState.rooms[sym], LiveState.superRooms[sym])
         LiveState.conn = conn; LiveState.stale = feed?.isStale() ?: true
         val ro = RobotHub.output; strip?.apply(ro)

@@ -153,7 +153,7 @@ class SignalPanel(ctx: Context, private val prefs: Prefs) : FrameLayout(ctx), Fl
         }
         col = newCol
         val full = raw?.symbol ?: prefs.symbol; sSym = full.removeSuffix("USDT")
-        sTitle = when { raw == null -> "CARREGANDO"; g == null -> "SEM LEITURA"; g.exit -> "SAIA DA OPERAÇÃO"; else -> g.state.label }
+        sTitle = when { raw == null -> "CARREGANDO"; g == null -> "SEM LEITURA"; g.exit && g.pos != null -> "SAÍDA PROVÁVEL"; g.exit -> "SAIA DA OPERAÇÃO"; else -> g.state.label }          // on the open candle the exit is not decided yet
         sPrice = if (prefs.showPrice && raw != null) price(raw.price) else ""
         secs = d.secondsToClose.coerceIn(0, 60); sCount = "fecha em ${d.secondsToClose}s"; sCountShort = "${d.secondsToClose}s"
         strength = g?.strength?.coerceIn(0, 100) ?: 0; sStr = if (g != null) "$strength" else "–"
@@ -169,10 +169,10 @@ class SignalPanel(ctx: Context, private val prefs: Prefs) : FrameLayout(ctx), Fl
         sMom = if (sig) "Momentum ${g!!.momentum.weak}" else "Momentum · sem sinal"
 
         val w = StringBuilder(); val i1 = StringBuilder(); val i2 = StringBuilder()
+        if (g != null && g.exit && g.exitWhy.isNotEmpty()) w.line((if (g.pos != null) "Candle aberto, pode voltar atrás: " else "Motivo da saída: ") + g.exitWhy)          // the exit reason is never pushed out by a notice
         if (d.lastAlert.isNotEmpty()) w.line("Aviso: ${d.lastAlert}")          // the newest alert is the first warning line: the block is cut at its end
         if (raw != null && g == null) w.line(raw.blocked)
         if (g != null) {
-            if (g.exit && g.exitWhy.isNotEmpty()) w.line("Motivo da saída: ${g.exitWhy}")
             if (g.early != 0) w.line("SINAL EM FORMAÇÃO: ${arrow(g.early)} (não confirmado)")
             if (g.attention) w.line("ATENÇÃO: o sinal perdeu força (risco ${g.risk}/100)")
             if (g.reversal) w.line("POSSÍVEL REVERSÃO contra a operação")
