@@ -222,8 +222,8 @@ class RobotRunner(private val ctx: Context, private val worker: Handler, private
     fun stop() { stopped = true; settings.savePerformance(perf); pool.shutdownNow(); if (RobotHub.controller === this) RobotHub.controller = null }
 
     // ---- RobotController: every command hops to the worker thread ----
-    override fun start() { cmd { robot.paused = false; step() } }
-    override fun pause() { cmd { robot.paused = true; exec.disableAuto(); exec.reject(); step() } }
+    override fun start() { cmd { screenBroker.halt = false; robot.paused = false; step() } }
+    override fun pause() { screenBroker.halt = true; cmd { robot.paused = true; exec.disableAuto(); exec.reject(); step() } }
     override fun setAuto(on: Boolean, done: (String?) -> Unit) { cmd {
         // the strip stays on the panel while a position is open even with assisted execution off: its AUTO button must not arm anything then
         val why = if (on && !active) "Execução assistida está desligada nas Configurações" else if (on) exec.enableAuto(System.currentTimeMillis()) else { exec.disableAuto(); null }
@@ -235,7 +235,7 @@ class RobotRunner(private val ctx: Context, private val worker: Handler, private
         screenBroker.userAsked()                              // the user's own FECHAR gives the automatic close a fresh set of attempts
         val msg = if (exec.broker is PaperBroker || screenBroker.canClose) robot.closeByUser(now).let { if ("falhou" in it) "$it. Se você já fechou no MetaTrader, deixe a aba Negociação aberta por alguns segundos: o robô registra o fechamento quando a posição não aparece mais lá." else it } else { screenBroker.forget(); robot.markClosed(lastQuote, now) + ". Confira no MetaTrader que ela foi mesmo fechada." }
         step(); main.post { done(msg) } } }
-    override fun emergency(done: (List<String>) -> Unit) { cmd {
+    override fun emergency(done: (List<String>) -> Unit) { screenBroker.halt = true; cmd {
         val log = exec.emergency(System.currentTimeMillis(), instrument, settings.closeOnEmergency); robot.paused = true
         step(); main.post { done(log) } } }
     override fun clearEmergency() { cmd { protection.clearEmergency(System.currentTimeMillis()); step() } }

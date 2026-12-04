@@ -76,8 +76,11 @@ class ScreenBroker(private val venueOf: () -> Venue, private val closesDone: () 
         return BrokerSnapshot(s.platform, s.platform?.let { venue.label }, s.symbolText, s.timeframe, s.quote, seen ?: believed, 0, s.confident, s.issues, s.time)
     }
 
+    /** Set at once by PAUSAR / emergency, from the thread of the tap: an entry that is waiting in the robot's queue, or still checking the screen, is not sent. Closing is never blocked. */
+    @Volatile var halt = false
     override fun open(req: OrderRequest): OrderResult {
         fun no(m: String) = OrderResult(OrderState.RECUSADA, message = m)
+        if (halt) return no("robô parado pelo usuário: a ordem não foi enviada")
         val acc = RobotHub.accessibility ?: return no("serviço de acessibilidade desligado")
         closeFails = 0
         val s = fresh() ?: return OrderResult(OrderState.RECUSADA, message = "tela do MetaTrader não está visível")
@@ -93,6 +96,7 @@ class ScreenBroker(private val venueOf: () -> Venue, private val closesDone: () 
         if ((listOfNotNull(RobotHub.panelBox) + RobotHub.overlayBoxes).any { it.intersects(box) }) return no("o painel do BTC Signal está por cima do botão do MetaTrader: afaste o painel")
         gone = 0; byMessage = false; asked = null
         // the element itself is pressed (node action) when the platform exposes it; the gesture is only the fallback
+        if (halt) return no("robô parado pelo usuário: a ordem não foi enviada")
         if (!acc.press(box, false, strict = true)) return no("o toque não foi executado pelo Android")
         // one tap was sent; from here on we only read
         repeat(8) {
