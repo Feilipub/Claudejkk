@@ -1,6 +1,14 @@
-# FRC Trader · BTC Signal 7.0 — central de scalping M1 com painéis flutuantes, 50 especialistas, 3 salas de operação e Oráculo de uma só voz
+# FRC Trader · BTC Signal 7.1 — central de scalping M1 com painéis flutuantes, 50 especialistas, 3 salas de operação e Oráculo de uma só voz
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
+
+## 7.1.0 — Design da faixa das salas e saídas mais claras
+
+Exibição e alertas; nenhum resultado de sinal muda. As telas foram desenhadas fora do aparelho (as classes reais do app, com dados de exemplo e fonte Roboto); nada foi rodado em um telefone.
+
+- **Faixa das salas redesenhada** no mesmo estilo do painel e do Oráculo: vidro escuro tingido com a cor do lado, o lado e o tempo grandes na cor (verde, vermelho, laranja no FECHE), "SALAS:" pequeno, níveis em uma linha menor. A faixa passa a ter a largura do texto: antes ocupava 320 dp e cobria o eixo de preços.
+- **Saídas** (auditoria de saídas da 7.0.5): um aviso de FECHE/SAIA não é apagado por outro aviso durante 10 s; saída em candle aberto aparece como "SAÍDA PROVÁVEL" com alerta de atenção (o alerta forte fica para a saída decidida no fechamento); alvo e stop dizem "MT5" ou "Binance" em todas as janelas; fechar e virar no mesmo instante aparece como "FECHE → SALAS: …" no Oráculo.
+- **Não feito:** chave separada para "saída sempre toca"; checar stop e alvo antes da análise completa (muda o momento do alerta em relação ao que o laboratório mediu).
 
 ## 7.0.5 — Correção da 7.0.4 (auditoria de travamentos)
 
