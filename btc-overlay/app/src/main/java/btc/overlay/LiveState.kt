@@ -23,6 +23,19 @@ class SuperLive(val view: btc.engine.SuperView, /** Wall-clock time of this publ
                 val findings: List<btc.engine.AuditFinding>, /** Closed candles the audit holds from this session (at most its window). */ val readings: Int,
                 val memory: btc.engine.TraderMemory, val audit: btc.engine.SuperAudit, /** The rooms' alerts are being fed with the weighted consensus (opt-in). */ val alerts: Boolean)
 
+/**
+ * Trader minds of one symbol: the 150 traders as small state machines (thesis, conviction, trigger, invalidation, pause). INFORMATION ONLY:
+ * nothing of it feeds an alert while [alerts] is false, and this version has no path that would. Built whole by the analysis thread and never
+ * changed after it is published; [view] is a snapshot whose texts are built on demand from its own numbers, so any thread may read it.
+ */
+class MindsLive(val view: btc.engine.MindsView, /** Wall-clock time of this publication. */ val at: Long,
+                /** The data was late when this was published: [view] is the last reading, not the market now. */ val stale: Boolean,
+                /** Measured on real history for this instrument (BTCUSDT); false = a neutral model with nothing calibrated (XAUUSD was not measured). */ val measured: Boolean,
+                /** The lab's switch, [btc.engine.MindStats.mindsDriveAlerts], as generated. */ val alerts: Boolean = btc.engine.MindStats.mindsDriveAlerts) {
+    /** True = the reading of a closed candle (committed); false = a tentative reading of the forming candle, which the lab did not measure. */
+    val closed get() = view.closed
+}
+
 /** Latest engine output, shared in-process between the overlay service and the screens. */
 object LiveState {
     @Volatile var out: Output? = null
@@ -37,6 +50,8 @@ object LiveState {
     val rooms = java.util.concurrent.ConcurrentHashMap<String, RoomsLive>()
     /** Super Salas per symbol; absent when the feature is off, not measured for the instrument, or there is no reading yet. */
     val superRooms = java.util.concurrent.ConcurrentHashMap<String, SuperLive>()
+    /** Trader minds per symbol (information only); absent until there are enough candles, or after repeated errors in this session. */
+    val minds = java.util.concurrent.ConcurrentHashMap<String, MindsLive>()
     @Volatile var running = false
     /** The Super Salas switched themselves off after repeated errors in this session (reset when the engines are rebuilt). */
     @Volatile var superOff = false
@@ -44,5 +59,5 @@ object LiveState {
     @Volatile var brokerOffset = Double.NaN; @Volatile var brokerOffsetAt = 0L
     /** [brokerOffset] while it is fresh (30 s), else NaN. */
     fun offset(now: Long) = if (now - brokerOffsetAt < 30_000) brokerOffset else Double.NaN
-    fun clear() { out = null; conn = null; sources = null; stale = true; updatedAt = 0; signals.clear(); panels.clear(); rooms.clear(); superRooms.clear(); running = false }
+    fun clear() { out = null; conn = null; sources = null; stale = true; updatedAt = 0; signals.clear(); panels.clear(); rooms.clear(); superRooms.clear(); minds.clear(); running = false }
 }

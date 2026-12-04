@@ -43,6 +43,9 @@ import btc.engine.RoomsView
 import btc.engine.SuperAudit
 import btc.engine.SuperModel
 import btc.engine.SuperRooms
+import btc.engine.TraderMinds
+import btc.engine.MindsModel
+import btc.engine.RoomCtx
 import btc.engine.SuperView
 import btc.engine.TraderMemory
 import btc.overlay.ui.RoomsWindow
@@ -215,7 +218,7 @@ class OverlayService : Service() {
         val c = prefs.engineConfig(); val sc = prefs.scalpConfig()
         engine = LiveEngine(c); btcDesk = ScalpDesk(Instrument.BTCUSDT, c, sc); goldDesk = ScalpDesk(Instrument.XAUUSD, c, sc)
         alerts.prefs = prefs.alertPrefs(); oracleViews.clear()
-        superOn = prefs.superRooms; superAlerts = superOn && prefs.superAlerts; superFails = 0; LiveState.superOff = false
+        superOn = prefs.superRooms; superAlerts = superOn && prefs.superAlerts; superFails = 0; LiveState.superOff = false; mindsFails.clear()
         btcMind.reset(); goldMind.reset(); mindViews.clear()
         for (o in listOf(btcOracle, goldOracle)) { if (o.op == null) o.reset()          // a settings change never drops an operation being followed
             o.level = prefs.oracleLevel; o.memory.restore(prefs.oracleMemory(o.inst.symbol)) }
@@ -285,6 +288,37 @@ class OverlayService : Service() {
         return v
     }
 
+    // ---- trader minds: INFORMATION ONLY. The lab's switch (MindStats.mindsDriveAlerts) is read and published with every reading, and nothing here feeds
+    // RoomsDesk, superDesk or any alert: the rooms' alerts keep their source whatever the switch says. Worker thread only; the screens read the MindsLive ----
+    // one set of 150 minds per instrument, never mixed. Gold was not measured: its minds run on the neutral model (nothing calibrated), and the screens say so
+    private val btcMinds: TraderMinds? by lazy { runCatching { TraderMinds() }.getOrNull() }
+    private val goldMinds: TraderMinds? by lazy { runCatching { TraderMinds(MindsModel.neutral(Instrument.XAUUSD.defaultCost)) }.getOrNull() }
+    private val mindsTried = HashMap<String, Long>(); private val mindsPeekAt = HashMap<String, Long>(); private val mindsFails = HashMap<String, Int>()
+
+    /**
+     * Worker thread, after this update's alerts are out. [candles] end in a closed candle when [lastClosed], else in the forming one. Every closed candle is
+     * stepped once and in order; at start, after a gap or after a reading that could not be made, the state is rebuilt by replaying the closed history the
+     * service already holds. The forming candle is only peeked (nothing is committed), at most once a second. A failure is logged and costs nothing else;
+     * at the third in a row the minds of that symbol stay off until the engines are rebuilt.
+     */
+    private fun mindsStep(sym: String, candles: List<Candle>, lastClosed: Boolean, stale: Boolean, now: Long) {
+        if (destroyed || (mindsFails[sym] ?: 0) >= 3) return
+        runCatching {
+            val gold = sym == "XAUUSD"; val m = (if (gold) goldMinds else btcMinds) ?: return; val prev = LiveState.minds[sym]
+            if (stale) { if (prev != null && !prev.stale) LiveState.minds[sym] = MindsLive(prev.view, prev.at, true, prev.measured); return }          // the last reading stays, marked late; late data is neither stepped nor peeked
+            val done = if (lastClosed) candles else candles.subList(0, maxOf(0, candles.size - 1)); val lc = done.lastOrNull()
+            if (lc != null && lc.openTime > (m.last?.time ?: Long.MIN_VALUE) && lc.openTime != mindsTried[sym]) { mindsTried[sym] = lc.openTime; val c = m.last
+                if (done.size < RoomCtx.MIN_BARS) m.reset()          // a gap left too little history: the old state is not carried over it
+                else if (c != null && lc.openTime == c.time + TraderMinds.BAR_MS) m.step(done) else m.replay(done) }
+            val v = if (lastClosed) m.last?.takeIf { it.time == lc?.openTime }
+                else if (candles.size < RoomCtx.MIN_BARS) null
+                else if (prev != null && !prev.stale && !prev.closed && prev.view.time == candles.last().openTime && now - (mindsPeekAt[sym] ?: 0L) < 1000) prev.view          // the screens refresh at 1 Hz
+                else { mindsPeekAt[sym] = now; m.peek(candles) }
+            if (v == null) LiveState.minds.remove(sym) else LiveState.minds[sym] = MindsLive(v, now, false, !gold)
+            mindsFails[sym] = 0
+        }.onFailure { mindsFails[sym] = (mindsFails[sym] ?: 0) + 1; LiveState.minds.remove(sym); runCatching { log.event("MINDS_ERROR", now, sym + " " + it.toString().replace(',', ' ')) } }
+    }
+
     private fun showRooms() {
         if (roomsWin != null || !prefs.roomsVisible) return
         val p = overlayParams(wrap(), wrap(), prefs.roomsX, prefs.roomsY); clamp(p, null)
@@ -337,6 +371,7 @@ class OverlayService : Service() {
         publish(up, now, conn?.state != ConnStatus.State.RECONECTANDO, stale, q?.let { it.spread > Instrument.BTCUSDT.maxSpread } ?: false, closed, fd?.lastEventAt ?: 0L, fd?.lastReceivedAt ?: 0L, fd?.feedLatency ?: -1L)
         btc = up
         if (!superAlerts) superStep()
+        mindsStep("BTCUSDT", candles, closed, stale, now)          // information only, after everything that alerts
         main.post(::render)
         runCatching { runner?.onBtcCandles(candles, closed, stale) }          // a handoff to the robot's own thread, after this update's alerts are out
     }
@@ -357,6 +392,7 @@ class OverlayService : Service() {
         roomViews["XAUUSD"] = if (stale) null else runCatching { Rooms.evaluate(cs, now, emptyMap()) }.getOrNull()      // no calibration for gold: reading only, no instruction
         val newBar = cs.size != goldBars; goldBars = cs.size
         publish(up, now, reading, stale, q?.let { it.spread > Instrument.XAUUSD.maxSpread } ?: false, newBar, 0L, if (q != null) now else 0L, -1L)     // the broker's screen carries no event time: never estimated
+        mindsStep("XAUUSD", cs, false, stale, now)
         gold = up; main.post(::render)
     }
 
@@ -626,7 +662,7 @@ class OverlayService : Service() {
         val alert = lastAlert.takeIf { System.currentTimeMillis() - lastAlertAt < 10_000 } ?: ""
         panel.apply(PanelData(up?.signal, if (gold) null else conn, secs, if (gold) "Corretora (tela do MetaTrader)" else "Binance", alert, if (gold) goldRecent else btcRecent, if (gold) "" else roomTag(true)))
         icon?.set(up?.panel); spec?.set(up?.panel, desk.timeline.changes); oracleWin?.set(oracleViews[sym], mindViews[sym], if (gold) "" else roomTag(false).let { t -> val c = lastRoomClose?.takeIf { System.currentTimeMillis() - it.time < 12_000 }; if (c == null) t else if (t.isEmpty()) "SALAS: FECHE A " + (if (c.dir > 0) "COMPRA" else "VENDA") else "FECHE → $t" }, LiveState.superRooms[sym])          // a close of the rooms is named on the Oráculo too, for as long as the strip blinks it
-        roomsWin?.set(LiveState.rooms[sym], LiveState.superRooms[sym])
+        roomsWin?.set(LiveState.rooms[sym], LiveState.superRooms[sym], LiveState.minds[sym])
         LiveState.conn = conn; LiveState.stale = feed?.isStale() ?: true
         val ro = RobotHub.output; strip?.apply(ro)
         if (root.isAttachedToWindow) { val loc = IntArray(2); root.getLocationOnScreen(loc); RobotHub.panelBox = Box(loc[0], loc[1], loc[0] + root.width, loc[1] + root.height) } else RobotHub.panelBox = null

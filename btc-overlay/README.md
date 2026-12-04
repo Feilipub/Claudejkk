@@ -1,6 +1,18 @@
-# FRC Trader · BTC Signal 7.1 — central de scalping M1 com painéis flutuantes, 50 especialistas, 3 salas de operação e Oráculo de uma só voz
+# FRC Trader · BTC Signal 7.2 — central de scalping M1 com painéis flutuantes, 50 especialistas, 3 salas de operação e Oráculo de uma só voz
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
+
+## 7.2.0 — Comissão de 10 analistas: Oráculo refeito, mentes dos traders, Miami de verdade
+
+Conferido em imagens geradas fora do aparelho e nos laboratórios; nada foi rodado em um telefone. Nenhuma estratégia paga o custo.
+
+- **Comissão:** dez revisores (estatístico-chefe, price action, microestrutura, sinal e interface do Oráculo, mente do trader, regime, saídas, quant e execução manual) em `.claude/agents/comite-*.md`.
+- **Janela do Oráculo:** os seis números da operação ficam fixos sob a faixa (entrada, alvo, stop, resultado, candles, alvo ÷ stop com o acerto necessário para empatar); o resto é uma coluna rolável com seções (porquê, gráfico, confiança, sessão, salas, histórico). Nenhum texto abaixo de 10 sp. A barra pequena diz o lado e a entrada na faixa. "Força" saiu; entra o histórico medido do nível.
+- **Sinal do Oráculo (`docs/oracle-signal-lab.md`):** 38 alternativas medidas, nenhuma adotada. O ganho de alvo 3 ATR / stop 0,75 ATR some quando alvo e stop são pagos no fechamento do candle e aparece igual com as direções invertidas: é contabilidade de saída, não direção.
+- **Custo do usuário:** o Oráculo usa o custo das Configurações nos filtros de custo e no resultado virtual. Fora de US$ 6,40, não medido.
+- **Mentes dos traders (`docs/minds-lab.md`):** cada um dos 150 traders tem percepção de estrutura, estado (observando, espreitando, pronto, na ideia, invalidado, esfriando), convicção, paciência, invalidação e um pensamento. No teste perderam menos que as salas (−2,91 contra −4,10 por operação) operando menos, mas a vantagem some com stop no fechamento do candle e a rodada que passou foi uma rodada corrigida: as mentes são informação e não definem alertas. A intuição não melhorou o resultado.
+- **Miami:** tema Miami Neon nas janelas; fotos reais de licença livre (Ocean Drive à noite, palmeiras ao pôr do sol) no banner, na abertura e no fundo das telas; fontes Mr Dafoe, Tilt Neon e Righteous (OFL). Créditos nas Configurações e em `assets/licenses`. Nenhuma imagem de filme ou de jogo.
+- **Não medido:** XAUUSD, candle em formação, atraso do toque manual.
 
 ## 7.1.3 — Design: revisão de operador de mesa
 

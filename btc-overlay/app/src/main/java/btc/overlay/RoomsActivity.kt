@@ -21,6 +21,11 @@ import android.widget.ScrollView
 import android.widget.TextView
 import btc.engine.Assistant
 import btc.engine.Assistants
+import btc.engine.MindState
+import btc.engine.MindStats
+import btc.engine.MindsView
+import btc.engine.RoomCtx
+import btc.engine.TraderMinds
 import btc.engine.RoomContext
 import btc.engine.RoomStats
 import btc.engine.Rooms
@@ -84,6 +89,9 @@ class RoomsActivity : Activity() {
     private var shownView: SuperView? = null; private var shownLate = false; private var shownCtx = -1; private var shownFindings: Any? = null; private var shownReadings = -1; private var superState = -1
     /** Refills the open trader × assistant dialog; null while none is open. The only place a pair's review text is asked for. */
     private var dialogFill: ((SuperLive?) -> Unit)? = null
+    // ---- trader minds (information only): two lines per row, rewritten only when the published reading (or its lateness) changes ----
+    private lateinit var mindsHead: TextView; private val mindLines = ArrayList<TextView>(); private val thoughtViews = ArrayList<TextView>()
+    private var shownMinds: MindsView? = null; private var shownMindsLate = false; private var mindsState = -1
     private fun n1(x: Double) = String.format(br, "%.1f", x).replace("-", "−"); private fun n2(x: Double) = String.format(br, "%.2f", x).replace("-", "−")
     private fun sideWord(d: Int) = if (d > 0) "COMPRA" else if (d < 0) "VENDA" else "NEUTRO"
     private fun TextView.put(s: CharSequence) { if (!TextUtils.equals(text, s)) text = s }
@@ -93,6 +101,7 @@ class RoomsActivity : Activity() {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this); superOn = prefs.superRooms && prefs.symbol == "BTCUSDT" && assistants != null
         superHead = text("", 12.5f, Theme.TEXT, Theme.REGULAR).apply { setLineSpacing(dpi(3).toFloat(), 1f) }; auditTv = text("", 12.5f, Theme.TEXT, Theme.REGULAR).apply { setLineSpacing(dpi(3).toFloat(), 1f) }
+        mindsHead = text("", 12.5f, Theme.MUTED, Theme.REGULAR).apply { setLineSpacing(dpi(3).toFloat(), 1f); fontFeatureSettings = Theme.TNUM }
         status = text("", 14f, Theme.TEXT, Theme.MEDIUM).apply { setLineSpacing(dpi(3).toFloat(), 1f) }
         roomHead = text("", 13f, Theme.TEXT, Theme.MEDIUM); list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val col = LinearLayout(this).apply {
@@ -118,16 +127,22 @@ class RoomsActivity : Activity() {
                 addView(card().apply { addView(text("Auditoria das contagens das Super Salas", 15f, Theme.TEXT, Theme.MEDIUM)); addView(auditTv, lp(top = 6)) }, lp(top = 14))
             } else addView(text(if (!prefs.superRooms) "Super Salas desligadas em Configurações: abaixo, as salas atuais, sem assistentes revisores." else if (prefs.symbol != "BTCUSDT") "Super Salas: não medido para ${prefs.symbol}. Só há histórico de BTCUSDT; abaixo, as salas atuais, sem assistentes revisores."
                 else "Super Salas indisponíveis: a tabela dos assistentes revisores não pôde ser lida. Abaixo, as salas atuais.", 12f, Theme.MUTED, Theme.REGULAR), lp(top = 14))
+            addView(card(stroke = Color.parseColor("#78350F"), fill = Color.parseColor("#1C1408")).apply {
+                addView(text("O que o laboratório mediu: mentes dos traders", 15f, Color.parseColor("#FBBF24"), Theme.MEDIUM))
+                addView(folded(text(mindsLabText(), 13f, Theme.TEXT, Theme.REGULAR)), lp(top = 6))
+            }, lp(top = 14))
             addView(card().apply {
                 addView(text(if (superOn) "Super Sala: traders e assistentes revisores" else "Traders", 15f, Theme.TEXT, Theme.MEDIUM))
                 addView(segmented(Rooms.names.map { "Sala $it" }, 0) { room = it; build() }, lp(top = 10))
                 addView(roomHead, lp(top = 10))
                 if (superOn) { addView(superHead, lp(top = 10)); addView(text("Toque em um par para ver o trader e o assistente lado a lado.", 11.5f, Theme.MUTED, Theme.REGULAR), lp(top = 8)) }
                 addView(text("Depois de cada regra: em quantos % das chamadas dela houve lucro depois do custo, e de quantas chamadas (segurando 2 min, período de teste).", 11.5f, Theme.MUTED, Theme.REGULAR), lp(top = 8))
+                addView(mindsHead, lp(top = 10))
+                addView(text("Em cada trader, a mente dele: estado, lado, convicção contra o limite do próprio trader, o que ela faz e o que ela diria. Toque na frase para ler inteira.", 11.5f, Theme.MUTED, Theme.REGULAR), lp(top = 8))
                 addView(list, lp(top = 6))
             }, lp(top = 14))
         }
-        setContentView(ScrollView(this).apply { setBackgroundColor(Theme.BG); addView(col) })
+        setContentView(ScrollView(this).apply { background = btc.overlay.ui.Miami.backdrop(context); addView(col) })
         build()
     }
 
@@ -139,7 +154,7 @@ class RoomsActivity : Activity() {
         setOnClickListener { val open = tv.maxLines > 6; tv.maxLines = if (open) 6 else Int.MAX_VALUE; more.text = if (open) "Ler tudo ▾" else "Mostrar menos ▴" } }
 
     private fun build() {
-        list.removeAllViews(); voteViews.clear(); revViews.clear(); avatars.clear(); shownView = null; shownCtx = -1; superState = -1
+        list.removeAllViews(); voteViews.clear(); revViews.clear(); avatars.clear(); shownView = null; shownCtx = -1; superState = -1; mindLines.clear(); thoughtViews.clear(); shownMinds = null; mindsState = -1
         for (t in Rooms.traders.filter { it.room == room }) {
             val st = RoomStats.traders[t.id]
             val measured = if (st == null) "sem medição" else String.format(br, "%.1f%% de %,d chamadas", st.second * 100, st.first)
@@ -158,6 +173,10 @@ class RoomsActivity : Activity() {
                     addView(text(t.rule, 12f, Theme.MUTED, Theme.REGULAR), lp(top = 2))
                     addView(text(measured, 11.5f, Theme.MUTED, Theme.REGULAR).apply { fontFeatureSettings = Theme.TNUM }, lp(top = 2))
                     if (a != null) { val rv = text("Assistente revisor: ${a.specialty}", 11.5f, Theme.MUTED, Theme.MEDIUM); revViews += rv; addView(rv, lp(top = 3)) }
+                    val ml = text("Mente: aguardando candles", 11.5f, Theme.MUTED, Theme.MEDIUM).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; fontFeatureSettings = Theme.TNUM }; mindLines += ml; addView(ml, lp(top = 3))
+                    // the thought is one line until it is tapped; the tap belongs to the sentence, not to the row
+                    val th = text("", 11.5f, Theme.MUTED, Theme.REGULAR).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; visibility = View.GONE; setPadding(0, dpi(2), 0, dpi(2)); setOnClickListener { maxLines = if (maxLines == 1) Int.MAX_VALUE else 1 } }
+                    thoughtViews += th; addView(th, lp(top = 0))
                 }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                 if (a != null) { isClickable = true; foreground = getDrawable(android.R.drawable.list_selector_background); setOnClickListener { openPair(t.id - 1) } }
             })
@@ -166,7 +185,7 @@ class RoomsActivity : Activity() {
     }
 
     private fun refresh() {
-        if (superOn) refreshSuper()
+        refreshMinds(); if (superOn) refreshSuper()
         val live = LiveState.rooms[prefs.symbol]; val v = live?.view?.takeIf { System.currentTimeMillis() - it.time < 15_000 }
         if (v == null) { status.text = if (live?.op != null) (if (live.op.dir > 0) "COMPRA" else "VENDA") + " · DADOS ATRASADOS · gerencie pela corretora" else if (LiveState.running) "Aguardando dados: as salas precisam de 140 candles de M1." else "A central está parada. Inicie a central para ver as salas ao vivo."
             roomHead.text = Rooms.focus[room]; voteViews.forEach { it.text = "–"; it.setTextColor(Theme.MUTED) }; avatars.forEach { it.ring(Theme.STROKE) }; hud.set(0, 0, 0, "AGUARDANDO", ""); return }
@@ -181,6 +200,59 @@ class RoomsActivity : Activity() {
             tv.put(if (!t.available) "SEM DADOS" else if (t.dir > 0) "▲ COMPRA" else if (t.dir < 0) "▼ VENDA" else "· NEUTRO")
             tv.setTextColor(if (!t.available) Theme.MUTED else if (t.dir > 0) Theme.BUY else if (t.dir < 0) Theme.SELL else Theme.TEXT)
             avatars.getOrNull(k)?.ring(if (!t.available || t.dir == 0) Theme.STROKE else if (t.dir > 0) Theme.BUY else Theme.SELL) }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Trader minds: information only
+    // ---------------------------------------------------------------------------------------------
+
+    /** The measured facts of the minds lab, every number from the generated [MindStats] (`docs/minds-lab.md` has the full tables). What the generated file does not carry is said without a number. */
+    private fun mindsLabText(): String { val st = MindStats
+        fun mon(d: String) = d.substring(5, 7) + "/" + d.substring(0, 4)
+        fun sg(x: Double) = String.format(br, "%+.2f", x).replace("-", "−")
+        val fewer = st.mindsTestPerDay < st.baseTestPerDay; val lessLoss = st.mindsTestNet > st.baseTestNet
+        // the measured result first: it is what stays visible while the card is folded
+        val head = "Resultado no teste, depois do custo: salas atuais ${n2(st.baseTestNet)} por operação, ${n1(st.baseTestPerDay)} operações por dia; mentes ${n2(st.mindsTestNet)} por operação, ${n1(st.mindsTestPerDay)} por dia. " +
+            (if (fewer && lessLoss && !st.paysCost) "As mentes operaram menos e perderam menos que as salas, mas nada paga o custo: perdem menos, não ganham. " else if (!st.paysCost) "Nada paga o custo. " else "") +
+            (if (st.mindsDriveAlerts) "" else "As mentes aparecem só como informação: não comandam alertas.") + "\n\n"
+        return head + "Cada um dos 150 traders ganhou uma mente: uma sequência fixa de estados (" + MindState.values().joinToString(", ") { it.label } + ") com tese, convicção, gatilho, invalidação e pausa, calculada dos mesmos candles de M1. " +
+            "São agentes de regras, não pessoas: as frases de cada mente são montadas dos números da própria leitura e da regra publicada do trader.\n\n" +
+            "BTCUSDT M1 real, simulação em histórico, não operação real. Tudo que foi ajustado saiu do período de escolha (${mon(st.selFrom)} a ${mon(st.selTo)}); o teste vai de ${mon(st.testFrom)} a ${mon(st.testTo)}. Custo de US$ ${n2(st.cost)} por operação a 1 BTC. " +
+            "Mentes no teste: ${n2(st.mindsTestNet)} por operação depois do custo (${n2(st.mindsTestGross)} antes), ${Math.round(st.mindsTestWin * 100)}% das operações com ganho depois do custo. " +
+            "Diferença para as salas atuais: ${sg(st.testDiff)} por operação, com erro-padrão de ${n2(st.testDiffSe)}. Em ${st.walkForwardFolds} trechos seguidos, as mentes ficaram acima das salas em ${st.walkForwardBetter}.\n\n" +
+            "Essa vantagem depende de sair exatamente no nível do stop: com o stop preenchido no fechamento do candle que o tocou, ela desaparece (fica dentro do ruído). " +
+            "O termo de intuição (o histórico do trader no contexto e a memória de padrões) não ajudou: sem ele o resultado no teste não foi pior.\n\n" +
+            (if (st.ruleMetOnCorrectedRun && !st.mindsDriveAlerts) "A rodada em que a regra de decisão valeu foi uma segunda rodada, feita depois de corrigir dois defeitos com os números do teste da primeira já vistos. Na primeira, a única intocada, a diferença foi de ${sg(st.firstRunTestDiff)} com erro-padrão de ${n2(st.firstRunTestDiffSe)}: dentro do ruído. " +
+                "Uma rodada repetida não basta para ligar as mentes aos alertas; por isso elas são mostradas como informação e os alertas continuam vindo das salas.\n\n"
+            else if (!st.mindsDriveAlerts) "A regra de decisão do laboratório não valeu: as mentes são mostradas como informação e os alertas continuam vindo das salas.\n\n"
+            else "O laboratório gravou a chave das mentes como ligada, mas esta versão do aplicativo não liga as mentes aos alertas: eles continuam vindo das salas.\n\n") +
+            "Não medido: XAUUSD (no ouro as mentes rodam com um modelo neutro, sem nada calibrado), o candle em formação (marcado aqui como leitura antecipada), o tempo de avaliação no celular (no computador do laboratório: ${st.benchMeanMicros} µs em média) e qualquer execução real. Não garantem resultado." }
+
+    /** "31 observando", "4 prontos": the engine's own label of the state, in the plural where the word has one. */
+    private fun stateCount(s: MindState, n: Int) = "$n " + (if (n != 1 && s.label.endsWith("o") && !s.label.endsWith("ndo")) s.label + "s" else s.label)
+
+    /** Once a second. The header and the 50 pairs of lines are rewritten only when the published reading (or its lateness) changed: 50 thoughts are built then, on this thread, never in the service. */
+    private fun refreshMinds() {
+        val m = LiveState.minds[prefs.symbol]; val now = System.currentTimeMillis(); val title = "MENTES DOS TRADERS · informação, não comandam alertas"
+        if (m == null) {
+            if (mindsState != 0) { mindsState = 0; shownMinds = null
+                mindsHead.put(title + "\n" + (if (LiveState.running) "Aguardando candles: as mentes precisam de ${RoomCtx.MIN_BARS} candles de M1 seguidos." else "A central está parada. Inicie a central para ver as mentes ao vivo."))
+                mindLines.forEach { it.put("Mente: aguardando candles"); it.setTextColor(Theme.MUTED) }; thoughtViews.forEach { it.put(""); it.visibility = View.GONE } }
+            return }
+        mindsState = 1; val late = m.stale || now - m.at > 15_000; val v = m.view
+        if (v === shownMinds && late == shownMindsLate) return
+        shownMinds = v; shownMindsLate = late; val r = v.rooms[room]
+        fun hm(t: Long, f: String) = java.text.SimpleDateFormat(f, Locale.US).format(java.util.Date(t))
+        mindsHead.put(title + "\n" + (if (late) "DADOS ATRASADOS: esta é a leitura das ${hm(m.at, "HH:mm:ss")}, não o mercado agora.\n" else "") +
+            (if (v.warmedUp) "" else "Aquecendo: ${v.warm} de ${TraderMinds.REPLAY_BARS} candles vividos desde a última partida das mentes.\n") +
+            "${r.name}: " + MindState.values().filter { it == MindState.WATCHING || r.states[it.ordinal] > 0 }.joinToString(" · ") { stateCount(it, r.states[it.ordinal]) } + "\n" +
+            "Na ideia e votando: ${r.buy} compra · ${r.sell} venda · fora da contagem: ${r.noVote}\n" +
+            v.perception.summary + "\n" + "Contexto: ${v.contextLabel} · " + (if (v.closed) "candle fechado das ${hm(v.time, "HH:mm")}" else "candle em formação: leitura antecipada, não medida no laboratório") +
+            (if (m.measured) "" else "\n${prefs.symbol}: não medido. Aqui as mentes rodam com um modelo neutro, sem nada calibrado em histórico."))
+        for (i in 0 until Rooms.SIZE) { val k = room * Rooms.SIZE + i; val tv = mindLines.getOrNull(i) ?: break; val st = v.state(k); val sd = if (st == MindState.WATCHING) 0 else v.side(k); val cv = if (st == MindState.WATCHING) Double.NaN else v.conviction(k)
+            tv.put("Mente: ${st.label}" + (if (sd > 0) " · compra" else if (sd < 0) " · venda" else "") + (if (cv.isNaN()) "" else " · convicção ${n2(cv)} de ${n2(v.theta(k))}") + (if (v.available(k)) "" else " · não vota"))
+            tv.setTextColor(if (late) Theme.MUTED else when (st) { MindState.READY, MindState.IN_IDEA -> Theme.TEXT; MindState.INVALIDATED -> Theme.EXIT; else -> Theme.MUTED })
+            thoughtViews.getOrNull(i)?.let { it.put("O que a mente faz: ${v.action(k)} · ${v.thought(k)}"); if (it.visibility != View.VISIBLE) it.visibility = View.VISIBLE } }
     }
 
     // ---------------------------------------------------------------------------------------------

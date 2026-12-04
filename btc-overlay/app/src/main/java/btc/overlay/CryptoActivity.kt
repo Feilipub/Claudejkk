@@ -75,7 +75,7 @@ class CryptoActivity : Activity() {
                 addView(text("• O preço é o da Binance: confira os níveis no gráfico da sua corretora.\n• Medido: scalp M1, swing H1 e H4 perdem depois do custo em todas as moedas; o D1 positivo não prova vantagem do sinal.\n• Níveis e lados são leitura do que já aconteceu, não previsão. Nenhuma ordem é enviada.\n• O scalp do BTC usa custo de US$ 6,40 por BTC; as outras medições supõem 0,20% de taxa: não compare uma com a outra.", 13f, Theme.MUTED, Theme.REGULAR).apply { setLineSpacing(dpi(3).toFloat(), 1f) }, lp(top = 4))
             }, lp(top = 14))
         }
-        setContentView(ScrollView(this).apply { setBackgroundColor(Theme.BG); addView(col) })
+        setContentView(ScrollView(this).apply { background = btc.overlay.ui.Miami.backdrop(context); addView(col) })
         restart()
     }
 

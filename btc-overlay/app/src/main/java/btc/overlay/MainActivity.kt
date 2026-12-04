@@ -47,7 +47,7 @@ class MainActivity : Activity() {
             addView(warningCard(), lp(top = 14))
             addView(text("${IntroActivity.CREDIT_1}\n${IntroActivity.CREDIT_2}", 11f, Theme.MUTED, Theme.MEDIUM).apply { gravity = Gravity.CENTER; letterSpacing = 0.08f }, lp(top = 22))
         }
-        setContentView(ScrollView(this).apply { setBackgroundColor(Theme.BG); addView(col) })
+        setContentView(ScrollView(this).apply { background = btc.overlay.ui.Miami.backdrop(context); addView(col) })
     }
 
     private fun header() = btc.overlay.ui.NoirBanner(this, "BTC Signal ${runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: ""} · scalp M1 · swing · 3 salas · Oráculo")

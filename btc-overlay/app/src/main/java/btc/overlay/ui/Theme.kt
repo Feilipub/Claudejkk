@@ -6,12 +6,12 @@ import android.graphics.Typeface
 
 /** Visual tokens shared by the overlay and the setup screen. */
 object Theme {
-    val BG = Color.parseColor("#070506")          // app background: warm black (Miami noir)
+    val BG = Color.parseColor("#0D0221")          // app background: Miami night (the screens put a photograph under it)
     val SURFACE = Color.parseColor("#EB120B0D")   // glass card (92% alpha)
-    val CARD = Color.parseColor("#150E10")
-    val STROKE = Color.parseColor("#4A3A1E")          // dark gold line
+    val CARD = Color.parseColor("#D9150A28")       // card: night glass over the photograph
+    val STROKE = Color.parseColor("#6B2F78")          // dim neon line
     val TEXT = Color.parseColor("#FAF5E6")
-    val MUTED = Color.parseColor("#B8A88A")
+    val MUTED = Color.parseColor("#C9BBDD")
     val BUY = Color.parseColor("#22C55E")
     val BUY_SOFT = Color.parseColor("#3322C55E")
     val SELL = Color.parseColor("#EF4444")

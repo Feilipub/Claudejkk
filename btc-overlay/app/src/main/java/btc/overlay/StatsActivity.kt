@@ -32,7 +32,7 @@ class StatsActivity : Activity() {
             addView(segmented(periods.map { it.first }, 0) { show(periods[it].second) }, lp(top = 18))
             addView(body, lp(top = 6))
         }
-        setContentView(ScrollView(this).apply { setBackgroundColor(Theme.BG); addView(col) })
+        setContentView(ScrollView(this).apply { background = btc.overlay.ui.Miami.backdrop(context); addView(col) })
         show(1.0)
     }
 

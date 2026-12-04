@@ -58,7 +58,7 @@ class IndicatorsActivity : Activity() {
             for (g in Group.entries) addView(groupCard(g), lp(top = 12))
             addView(text("Peso = participação do indicador no consenso ponderado neste momento. Indicadores muito parecidos dividem um voto só. “Indisponível” = a fonte real não entregou dados; o indicador sai da conta e os pesos são redistribuídos. Nada é simulado.", 12f, Theme.MUTED, Theme.REGULAR).apply { maxLines = 8 }, lp(top = 16))
         }
-        setContentView(ScrollView(this).apply { setBackgroundColor(Theme.BG); addView(col) })
+        setContentView(ScrollView(this).apply { background = btc.overlay.ui.Miami.backdrop(context); addView(col) })
     }
 
     private fun groupCard(g: Group) = card().apply {

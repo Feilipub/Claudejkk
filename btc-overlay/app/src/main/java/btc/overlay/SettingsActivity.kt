@@ -159,8 +159,9 @@ class SettingsActivity : Activity() {
                 AlertDialog.Builder(this@SettingsActivity).setTitle("Restaurar o padrão?").setMessage("Volta sinais, painéis, avisos e aparência ao padrão. Layouts salvos e histórico são mantidos.")
                     .setPositiveButton("Restaurar") { _, _ -> prefs.restoreDefaults(); changed(); push(); say("Padrão restaurado"); build() }.setNegativeButton("Cancelar", null).show()
             }, lp(top = 16, h = 48))
+            addView(text(btc.overlay.ui.Miami.CREDITS, 11f, Theme.MUTED, Theme.REGULAR), lp(top = 16))
         }
-        setContentView(ScrollView(this).apply { setBackgroundColor(Theme.BG); addView(col) })
+        setContentView(ScrollView(this).apply { background = btc.overlay.ui.Miami.backdrop(context); addView(col) })
     }
 
     private fun say(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()

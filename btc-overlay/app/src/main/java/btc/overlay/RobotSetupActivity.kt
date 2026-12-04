@@ -58,7 +58,7 @@ class RobotSetupActivity : Activity() {
             addView(venueCard(), lp(top = 12))
             addView(privacyCard(), lp(top = 12))
         }
-        setContentView(ScrollView(this).apply { setBackgroundColor(Theme.BG); addView(col) })
+        setContentView(ScrollView(this).apply { background = btc.overlay.ui.Miami.backdrop(context); addView(col) })
     }
 
     private fun para(t: String) = text(t, 12.5f, Theme.MUTED, Theme.REGULAR).apply { maxLines = 12 }
