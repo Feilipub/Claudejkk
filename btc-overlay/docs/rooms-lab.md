@@ -265,3 +265,48 @@ Candles de 1 hora montados dos mesmos dados. Nenhuma escolha de parâmetro foi f
 | 4 h | 930 | 48.0% | -9.91 | -3.51 |
 | 12 h | 930 | 47.4% | -20.32 | -13.92 |
 | 24 h | 930 | 50.5% | 9.08 | 15.48 |
+
+## 6. Hora do dia, custo, dias e stop realista (máquina de alertas)
+
+"Bruto" é o resultado médio por operação antes de qualquer custo, em US$ por 1 BTC: é também o custo máximo que a operação paga (ponto de equilíbrio). No total: seleção 3.83, teste 2.30. Com o custo suposto de 6.40 perde; só passaria a ganhar com custo total abaixo do bruto.
+
+| Hora UTC | Op. seleção | Bruto seleção | Op. teste | Bruto teste | Líquido teste a 2,00 | a 3,00 | a 4,00 | a 6.40 |
+|---|---|---|---|---|---|---|---|---|
+| 00 | 3988 | 5.41 | 2835 | 2.27 | 0.27 | -0.73 | -1.73 | -4.13 |
+| 01 | 4032 | 3.84 | 2760 | 2.77 | 0.77 | -0.23 | -1.23 | -3.63 |
+| 02 | 4010 | 3.94 | 2719 | 3.06 | 1.06 | 0.06 | -0.94 | -3.34 |
+| 03 | 3971 | 4.79 | 2735 | 3.22 | 1.22 | 0.22 | -0.78 | -3.18 |
+| 04 | 4140 | 3.44 | 2849 | 2.15 | 0.15 | -0.85 | -1.85 | -4.25 |
+| 05 | 4114 | 3.29 | 2742 | 2.11 | 0.11 | -0.89 | -1.89 | -4.29 |
+| 06 | 4067 | 2.67 | 2817 | 1.55 | -0.45 | -1.45 | -2.45 | -4.85 |
+| 07 | 4033 | 2.30 | 2814 | 2.09 | 0.09 | -0.91 | -1.91 | -4.31 |
+| 08 | 4148 | 4.04 | 2744 | 1.46 | -0.54 | -1.54 | -2.54 | -4.94 |
+| 09 | 4030 | 4.32 | 2745 | 2.47 | 0.47 | -0.53 | -1.53 | -3.93 |
+| 10 | 4259 | 3.22 | 2852 | 2.11 | 0.11 | -0.89 | -1.89 | -4.29 |
+| 11 | 4132 | 3.61 | 2810 | 1.56 | -0.44 | -1.44 | -2.44 | -4.84 |
+| 12 | 4246 | 1.27 | 2814 | 1.43 | -0.57 | -1.57 | -2.57 | -4.97 |
+| 13 | 4134 | 2.63 | 2704 | 2.66 | 0.66 | -0.34 | -1.34 | -3.74 |
+| 14 | 3898 | 2.87 | 2604 | 4.29 | 2.29 | 1.29 | 0.29 | -2.11 |
+| 15 | 3913 | 3.99 | 2562 | 4.01 | 2.01 | 1.01 | 0.01 | -2.39 |
+| 16 | 4039 | 4.08 | 2791 | 3.07 | 1.07 | 0.07 | -0.93 | -3.33 |
+| 17 | 3947 | 3.53 | 2719 | 2.28 | 0.28 | -0.72 | -1.72 | -4.12 |
+| 18 | 4139 | 4.68 | 2848 | 1.67 | -0.33 | -1.33 | -2.33 | -4.73 |
+| 19 | 4054 | 5.19 | 2917 | 0.85 | -1.15 | -2.15 | -3.15 | -5.55 |
+| 20 | 4023 | 3.91 | 2880 | 1.08 | -0.92 | -1.92 | -2.92 | -5.32 |
+| 21 | 3998 | 6.30 | 2884 | 3.00 | 1.00 | -0.00 | -1.00 | -3.40 |
+| 22 | 4084 | 4.54 | 2846 | 2.60 | 0.60 | -0.40 | -1.40 | -3.80 |
+| 23 | 4089 | 4.15 | 2771 | 1.81 | -0.19 | -1.19 | -2.19 | -4.59 |
+
+Horas com bruto acima de US$ 3,00 nos DOIS períodos: 02h, 03h, 15h, 16h. Com 24 cortes, uma ou duas horas boas por acaso são esperadas: uma hora isolada, sem as vizinhas, não é evidência.
+
+### Dia a dia no teste (custo de 6.40)
+
+| Dias | Dias com perda | Pior dia | Dia mediano | Melhor dia | Maior sequência de perdas seguidas |
+|---|---|---|---|---|---|
+| 281 | 89.0% | -3670.27 | -1071.11 | 1976.96 | 67 operações |
+
+Valores em US$ por 1 BTC seguindo todos os alertas do dia; no lote 0,01 divida por 100.
+
+### Stop no preço realista
+
+O laboratório fecha o stop exatamente no nível. Fechando no fechamento do candle que tocou o stop, quando esse preço é pior (0 de 66762 operações): bruto médio de 2.30 para 2.30; líquido a 6.40: -4.10. É um limite pessimista (o fechamento do candle pode estar longe do toque), mas mostra quanto do bruto depende de sair exatamente no stop.

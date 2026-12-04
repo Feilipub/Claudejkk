@@ -119,6 +119,8 @@ class SettingsActivity : Activity() {
                 sw("Entradas só para sinais A+ e A", prefs.alertTopOnly) { prefs.alertTopOnly = it }
                 sw("Avisos de BTCUSDT", prefs.alertBtc) { prefs.alertBtc = it }
                 sw("Salas: som e vibração de entrada e FECHE", prefs.roomsAlerts) { prefs.roomsAlerts = it }
+                label("Seu custo")
+                sl("Custo de uma operação a 1 BTC (spread + comissão da sua corretora)", 5, 200, (prefs.costBtc * 10).toInt(), 1, { String.format(java.util.Locale("pt", "BR"), "US$ %.1f", it / 10f) }) { prefs.costBtc = it / 10f }
                 sw("Avisos de XAUUSD", prefs.alertGold) { prefs.alertGold = it }
                 sl("Não repetir o mesmo aviso por", 10, 600, prefs.alertRepeatSec, 10, { "$it s" }) { prefs.alertRepeatSec = it }
                 label("Som e vibração")

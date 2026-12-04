@@ -154,6 +154,8 @@ class Prefs(ctx: Context) {
     /** The Oráculo says its entry, exit and warning sentences aloud with the phone's own speech engine. */
     var oracleVoice: Boolean get() = b("ovoice", true); set(v) = set("ovoice", v)
     /** Sound and vibration of the rooms' entries and FECHE; the strip keeps showing them. */
+    /** The user's own cost of one round trip at 1 BTC (spread + commission), USD. Only used to show results; no rule reads it. */
+    var costBtc: Float get() = p.getFloat("costbtc", 6.4f); set(v) { p.edit().putFloat("costbtc", v).apply() }
     var askedNotif: Boolean get() = b("asknotif", false); set(v) = set("asknotif", v)
     var roomsAlerts: Boolean get() = b("ralerts", true); set(v) = set("ralerts", v)
     var sound: Boolean get() = b("sound", true); set(v) = set("sound", v)

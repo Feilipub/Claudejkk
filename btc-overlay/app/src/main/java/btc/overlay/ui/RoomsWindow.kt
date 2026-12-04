@@ -25,6 +25,7 @@ class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
     private val bigBg = GradientDrawable().apply { cornerRadius = ctx.dp(10f) }
     /** Band colour and a text ink that can be read on it (dark on the gold band). */
     private fun band(c: Int) { bigBg.setColor(c); val ink = if (0.299f * Color.red(c) + 0.587f * Color.green(c) + 0.114f * Color.blue(c) > 140f) Color.parseColor("#1F1300") else Color.WHITE; if (big.currentTextColor != ink) big.setTextColor(ink) }
+    private val prefs by lazy { btc.overlay.Prefs(context) }
     private var live: RoomsLive? = null; private var fast = false; private var strokeW = -1; private var strokeC = 0
     /** One tap on the strip: only the instruction and the countdown bar stay, so the chart is not covered. */
     var compact = false
@@ -35,7 +36,7 @@ class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
         orientation = VERTICAL; setPadding(ctx.dpi(10), ctx.dpi(7), ctx.dpi(10), ctx.dpi(8)); minimumWidth = ctx.dpi(230)
         background = frame
         head.text = "SALA DE OPERAÇÃO · 150 regras em 3 salas"; head.letterSpacing = 0.08f
-        big.background = bigBg; big.gravity = Gravity.CENTER; big.setPadding(ctx.dpi(8), ctx.dpi(7), ctx.dpi(8), ctx.dpi(7)); big.maxLines = 4; stat.maxLines = 2; story.maxLines = 2; votes.maxLines = 2; for (x in listOf(head, big, team, story, votes, stat)) x.maxWidth = ctx.dpi(300)
+        big.background = bigBg; big.gravity = Gravity.CENTER; big.setPadding(ctx.dpi(8), ctx.dpi(7), ctx.dpi(8), ctx.dpi(7)); big.maxLines = 4; stat.maxLines = 4; story.maxLines = 2; votes.maxLines = 2; for (x in listOf(head, big, team, story, votes, stat)) x.maxWidth = ctx.dpi(300)
         addView(head); addView(big, lp(5)); addView(bar, lp(4)); addView(team, lp(6)); addView(story, lp(2)); addView(votes, lp(5)); addView(stat, lp(2))
         paint()
     }
@@ -85,6 +86,8 @@ class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
         story.put(t?.story ?: "")
         votes.put(v.rooms.joinToString("  ") { it.name + " " + it.buy + "×" + it.sell + (if (it.dir > 0) " ▲" else if (it.dir < 0) " ▼" else " ·") })
         val p = op?.plan ?: v.plan
-        stat.put(if (p == null) "compra × venda em cada sala de 50" else String.format(Locale("pt", "BR"), "só pelo tempo: %.0f%% no lucro, US$ %+.2f por op. (%d casos) · com alvo/stop: 38%%, US$ -4,10", p.win * 100, p.exp, p.n))
+        // what the machine pays at most (measured gross) against the user's own cost, then the session so far
+        val be = String.format(Locale("pt", "BR"), "paga custo de até US$ %.2f por BTC (medido); o seu: US$ %.2f", btc.engine.RoomStats.deskGross, prefs.costBtc)
+        stat.put(if (l.score.isEmpty()) be else be + "\n" + l.score)
     }
 }

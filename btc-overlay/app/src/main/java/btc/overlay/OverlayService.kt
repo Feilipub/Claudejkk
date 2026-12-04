@@ -134,6 +134,12 @@ class OverlayService : Service() {
         val ra = roomsDesk.update(null, btc?.signal?.price ?: o.entry, now, blind = dead); if (ra.isEmpty()) return
         lastRoomAlert = ra.last(); ra.forEach { a -> main.post { deliverRoom(a) } }; val prev = LiveState.rooms["BTCUSDT"]
         LiveState.rooms["BTCUSDT"] = RoomsLive(prev?.view, roomsDesk.op, lastRoomAlert, prev?.team); main.post(::render); val sv = roomsDesk.save(); savedRoom = sv; prefs.roomOp = sv }
+    private var scoreN = -1; private var scoreCost = 0f; private var scoreText = ""
+    /** The rooms' virtual trades of this session, with the user's own cost taken out. Rebuilt only when a trade closes or the cost changes. */
+    private fun roomScore(): String { val tr = roomsDesk.trades; val cost = prefs.costBtc; if (tr.size == scoreN && cost == scoreCost) return scoreText; scoreN = tr.size; scoreCost = cost
+        scoreText = if (tr.isEmpty()) "" else { val gross = tr.sumOf { (it.exit - it.entry) * it.dir }; val net = gross - cost * tr.size
+            String.format(ptBr, "Sessão das salas (virtual, sem ordens): %d op. · bruto %+.0f · custo %.0f · líquido %+.0f por 1 BTC (lote 0,01: US$ %+.2f)", tr.size, gross, cost * tr.size, net, net / 100) }
+        return scoreText }
     private var staleWarned = false; private var troubleAt = 0L
     private val tick = object : Runnable { override fun run() { val now = System.currentTimeMillis(); if (now - aliveAt > 15_000) { aliveAt = now; prefs.alive = now }          // proves the worker loop is alive, with or without feed
         runCatching { runner?.tick() }.onFailure { err("ROBOT_TICK", it) }; runCatching { goldTick() }.onFailure { err("GOLD_TICK", it) }; runCatching { silentClock() }.onFailure { err("CLOCK", it) }; workerH.postDelayed(this, 1000) } }
@@ -313,7 +319,7 @@ class OverlayService : Service() {
             val ra = roomsDesk.update(if (stale || !connected) null else rv, g.price, now, maxOf(g.price, ex?.first ?: g.price), minOf(g.price, ex?.second ?: g.price))      // without data only the clock runs: the time exit is still announced
             if (ra.isNotEmpty()) { lastRoomAlert = ra.last(); ra.forEach { a -> main.post { deliverRoom(a) } }       // both texts at once; the gate replays the entry's buzz when the FECHE buzz ends
                 roomsDesk.op?.let { o -> workerH.postDelayed({ runCatching { silentClock() } }, (o.end - now + 20).coerceAtLeast(20)) } }          // the time exit is checked at the very second it is due
-            LiveState.rooms[sym] = RoomsLive(rv, roomsDesk.op, lastRoomAlert, rv?.team(pn?.buyers?.size ?: 0, pn?.sellers?.size ?: 0))
+            LiveState.rooms[sym] = RoomsLive(rv, roomsDesk.op, lastRoomAlert, rv?.team(pn?.buyers?.size ?: 0, pn?.sellers?.size ?: 0), roomScore())
             val sv = roomsDesk.save(); if (sv != savedRoom) { savedRoom = sv; prefs.roomOp = sv }          // written at once (commit): a FECHE is not repeated after a kill
         } else LiveState.rooms[sym] = RoomsLive(rv, null, null, rv?.team(pn?.buyers?.size ?: 0, pn?.sellers?.size ?: 0))
         if (sym == "BTCUSDT" && ((!(stale || !connected) && up.panel != null && up.features != null) || (roomsDesk.op == null && od.op == null))) { carryHigh = Double.NaN; carryLow = Double.NaN }          // gold never clears what BTC carries
