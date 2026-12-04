@@ -593,7 +593,7 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
         else { val ink = oink(col); val age = if (cm == null) 0L else System.currentTimeMillis() - cm.time
             // the band is a command only while it is fresh: later it says where the Oráculo is, not "enter now" or "leave" again
             val label = if ((cmd == OracleCommand.COMPRA || cmd == OracleCommand.VENDA) && o != null && age > 10_000) "NA " + (if (o.dir > 0) "COMPRA" else "VENDA") + " · " + v.state.label
-                else if (cmd == OracleCommand.SAIA && o == null && age > 10_000) "SAÍDA há " + age / 1000 + " s" else cmd.label
+                else if (cmd == OracleCommand.SAIA && o == null && age > 10_000) (if (age < 60_000) "SAÍDA há " + age / 1000 + " s" else "SAÍDA há mais de 1 min") else cmd.label
             band.content(label, col, ink, 0, prog, ink) }
         symbol.oput(if (roomTag.isEmpty()) v.symbol else roomTag); tint(col)
         // real events only: a new command animates the band once, a new headline pulses the avatar
@@ -707,7 +707,7 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
         var sChart = full && chart.hasContent; var sBar = full && hasCons; var sMeta = full && metaHas; var sAudit = full && auditHas; var sHist = full && histN > 0
         var sHead = true                                      // the Oráculo's own sentence: the last thing to go
         val hGrid = if (sGrid) mh(grid, 5) else 0; val hInfo = if (sInfo) mh(info, 5) else 0; val hBlock = if (sBlock) mh(blockedTv, 4) else 0
-        val hk = headTv.text.toString() + "|" + width + "|" + rest          // the full sentence is tried again only when the text or the room for it changes
+        val hk = headTv.text.toString() + "|" + width + "|" + rest + "|" + (hGrid + hInfo + hBlock)          // the full sentence is tried again only when the text or the room for it changes
         if (hk != headKey) { headKey = hk; if (headTv.maxLines != 9) headTv.maxLines = 9 }
         var hHead = mh(headTv, 5); var headLines = headTv.maxLines; val hDisc = mh(disclaimer, 4); val hBar = context.dpi(8)
         val hMeta = if (sMeta) mh(meta, 5) else 0; val hAudit = if (sAudit) mh(audit, 4) else 0

@@ -1,6 +1,26 @@
-# FRC Trader · BTC Signal 6.5 — central de scalping M1 com painéis flutuantes, 50 especialistas, 3 salas de operação e Oráculo de uma só voz
+# FRC Trader · BTC Signal 6.6 — central de scalping M1 com painéis flutuantes, 50 especialistas, 3 salas de operação e Oráculo de uma só voz
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
+
+## 6.6.0 — Ciclo 6: auditoria de regressão das versões 6.2–6.5
+
+Um auditor (agente de revisão que leu o código; nada foi rodado em aparelho) procurou erros criados pelas próprias correções recentes.
+
+**Corrigido**
+- Alarme falso "DADOS ATRASADOS com operação aberta" a cada reinício com operação das salas restaurada (o feed ainda não tinha recebido a primeira mensagem).
+- Uma entrada cortada por uma saída era tocada de novo depois dela: a última coisa sentida depois de um SAIA podia ser "compra". Não é mais repetida.
+- A frase do Oráculo podia ficar encurtada depois que sobrava espaço.
+- Faixa das salas com dados atrasados: ALVO e STOP vêm antes do texto longo, para nunca serem a linha cortada.
+- O aviso de notificação é pedido uma vez, não a cada abertura. Resposta ruim da Binance não impede mais a conexão nem cancela a consulta periódica.
+
+**Novo (sobras das auditorias anteriores)**
+- Interruptor "Salas: som e vibração de entrada e FECHE".
+- Permissão de notificação pedida ao iniciar, com o motivo.
+- Com o feed parado, a regra "sem dados" do Oráculo roda pelo relógio: aviso e, depois de 2 minutos, encerramento do acompanhamento com resultado desconhecido.
+
+**Não feito (pedem medição ou aparelho):** tirar os toques do robô da thread de análise; proteger contra um candle fechado processado duas vezes numa corrida rara; posição inicial da faixa das salas em relação aos botões do MetaTrader.
+
+**Não verificado:** nada foi executado em aparelho.
 
 ## 6.5.0 — Ciclo 5: uma só voz de verdade e primeiro minuto
 

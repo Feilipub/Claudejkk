@@ -75,7 +75,7 @@ class BinanceFeed(
 
     fun start() {
         running = true
-        exec.execute { syncHistory(); connect() }
+        exec.execute { try { syncHistory() } catch (_: Exception) { }; connect() }          // a bad REST answer must not stop the feed from ever connecting
         watchdog = exec.scheduleWithFixedDelay(::checkStale, 1, 1, TimeUnit.SECONDS)
         if (futWsHosts.isNotEmpty()) exec.execute { syncPerpHistory(); connectFutures() }
         if (futRestHosts.isNotEmpty()) exec.scheduleWithFixedDelay(::pollOpenInterest, 0, oiPollMs, TimeUnit.MILLISECONDS)
@@ -149,8 +149,8 @@ class BinanceFeed(
 
     private fun pollOpenInterest() {
         if (!running) return
-        val oi = get("/fapi/v1/openInterest?symbol=$symbol", futRestHosts)?.let { BinanceParse.openInterest(it) } ?: return
-        micro.onOpenInterest(clock() + clockOffset, oi.first, clock())
+        try { val oi = get("/fapi/v1/openInterest?symbol=$symbol", futRestHosts)?.let { BinanceParse.openInterest(it) } ?: return
+            micro.onOpenInterest(clock() + clockOffset, oi.first, clock()) } catch (_: Exception) { }          // an exception would cancel this periodic poll for good
     }
 
     private fun connectFutures() {

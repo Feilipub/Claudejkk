@@ -160,6 +160,7 @@ class OverlayService : Service() {
         tone = runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, prefs.soundVolume) }.getOrNull()
         if (prefs.oracleVoice) tts = runCatching { android.speech.tts.TextToSpeech(this) { st -> ttsOk = st == android.speech.tts.TextToSpeech.SUCCESS && runCatching { (tts?.setLanguage(java.util.Locale("pt", "BR")) ?: -2) >= 0 }.getOrDefault(false); runCatching { tts?.setSpeechRate(1.15f); tts?.setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build()) } } }.getOrNull()
         feed = BinanceFeed("BTCUSDT", ::onCandles, { s -> conn = s; main.post(::render) }, staleMs = engine.config.staleMs).also { it.start() }
+        staleAt = System.currentTimeMillis()          // the feed is "stale" until its first message: no dead-feed alarm in the first 30 s
         workerH.postDelayed(tick, 1000); main.post(clock); LiveState.running = true
     }
 
@@ -224,7 +225,7 @@ class OverlayService : Service() {
         v.setOnTouchListener(Dragger(v, p, pinch = false, onTap = { prefs.roomsMin = !prefs.roomsMin; v.compact = prefs.roomsMin }, onLong = { runCatching { startActivity(Intent(this, RoomsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }) { clamp(p, v); runCatching { wm.updateViewLayout(v, p) }; prefs.roomsX = p.x; prefs.roomsY = p.y })
         if (runCatching { wm.addView(v, p) }.isSuccess) { roomsWin = v; roomsParams = p
             // the strip grows when an operation starts: keep its whole width on the screen
-            v.addOnLayoutChangeListener { _, l, _, rt, _, ol, _, ort, _ -> if (rt - l != ort - ol) { val max = resources.displayMetrics.widthPixels - (rt - l); if (p.x > max && max >= 0) { p.x = max; runCatching { wm.updateViewLayout(v, p) }; prefs.roomsX = p.x } } } }
+            v.addOnLayoutChangeListener { _, l, _, rt, _, ol, _, ort, _ -> if (rt - l != ort - ol) { val x0 = p.x; clamp(p, v); if (p.x != x0) { runCatching { wm.updateViewLayout(v, p) }; prefs.roomsX = p.x } } } }          // same bound as a drag
     }
 
     /** An instruction of the rooms reaches the user: its own vibration and tone, so it is recognised without looking. */
@@ -347,7 +348,7 @@ class OverlayService : Service() {
             if (b.pri < c.pri) { if (b.pri == 2) main.postDelayed({ buzz(b) }, buzzUntil - now + 20); return }
             if (b.pri == c.pri) { if (b.tag == c.tag && (b.pri < 3 || now - buzzAt < 300)) return
                 if (b.pri == 2) { main.postDelayed({ buzz(b) }, buzzUntil - now + 20); return }; if (b.pri < 2) return }
-            else if (c.pri == 2) main.postDelayed({ buzz(c) }, b.dur + 170)          // an entry cut short by an exit is replayed after it
+            // an entry cut short by an exit is not replayed: the last thing felt after an exit must not be "buy" or "sell"
         }
         buzzUntil = now + b.dur + 150; buzzAt = now; buzzNow = b; runCatching(b.play) }
     /** One table of shapes for every source, so the same command always feels and sounds the same. */

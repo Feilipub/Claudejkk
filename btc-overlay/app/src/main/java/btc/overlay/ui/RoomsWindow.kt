@@ -53,8 +53,8 @@ class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
         val late = v == null || now - v.time > 15_000; val held = l?.op
         if (l != null && late && held != null) {            // in a trade without data: never hide the trade, say the data is late
             val left = ((held.end - now) / 1000).coerceAtLeast(0)
-            big.put((if (held.dir > 0) "COMPRA" else "VENDA") + " · DADOS ATRASADOS\nfaltam " + left / 60 + ":" + String.format(Locale.US, "%02d", left % 60) + " · gerencie pela corretora" +
-                (if (held.target.isNaN()) "" else String.format(Locale("pt", "BR"), "\nALVO %,.0f · STOP %,.0f", held.target, held.stop)))
+            big.put((if (held.dir > 0) "COMPRA" else "VENDA") + " · DADOS ATRASADOS" + (if (held.target.isNaN()) "" else String.format(Locale("pt", "BR"), "\nALVO %,.0f · STOP %,.0f", held.target, held.stop)) +          // the levels before the long words: they are never the line that is cut
+                "\nfaltam " + left / 60 + ":" + String.format(Locale.US, "%02d", left % 60) + (if (compact) "" else " · gerencie pela corretora"))
             band(Theme.ACCENT); bar.color = Theme.ACCENT; bar.frac = (held.end - now).toFloat() / (held.minutes * 60_000f); bar.invalidate(); votes.put("sem leitura das salas"); team.put(""); story.put(""); stat.put(""); fast = true; return }
         val shut = l?.last
         if (l != null && (v == null || late) && shut != null && shut.kind == RoomAlertKind.FECHE && now - shut.time < 12_000) { big.put("FECHE A " + (if (shut.dir > 0) "COMPRA" else "VENDA") + "\n" + shut.why); band(if ((now / 400) % 2 == 0L) Theme.ACCENT else Color.parseColor("#7C2D12")); team.put(""); story.put(""); stat.put(""); fast = true; return }          // a FECHE without data is still shown
