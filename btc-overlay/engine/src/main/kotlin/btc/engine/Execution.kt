@@ -133,6 +133,13 @@ class ExecutionEngine(val broker: Broker, val protection: CapitalProtection, var
     private var unconfirmed: OrderRequest? = null
     /** An order was sent and the platform never confirmed it: the user has to check ([reconcile]). */
     val hasUnconfirmed get() = unconfirmed != null
+    /** The order that was sent and never confirmed, with its own stop and target (null = none). */
+    val unconfirmedRequest get() = unconfirmed
+    /**
+     * Called with the request immediately BEFORE it goes to the broker, so the intent can be written to disk first:
+     * the memory of this object dies with the process, and an order whose tap landed must be findable after a restart.
+     */
+    var onSend: ((OrderRequest) -> Unit)? = null
 
     fun enableAuto(now: Long): String? {
         if (mode != Mode.AUTONOMO) return "selecione o modo Autônomo"
@@ -191,7 +198,8 @@ class ExecutionEngine(val broker: Broker, val protection: CapitalProtection, var
         readiness.allows(broker.venue)?.let { return ExecOutcome(ExecStatus.BLOQUEADA, message = it, request = req) }
         val v = validate(req, broker.snapshot(req.instrument), now, dataAgeMs)
         if (v.any { !it.ok }) return ExecOutcome(ExecStatus.BLOQUEADA, v, v.first { !it.ok }.let { "${it.name}: ${it.note}" }, request = req)
-        sent += req.id                                    // marked before sending: a crash can never cause a second send
+        sent += req.id                                    // marked before sending: no path in this process sends the same id twice
+        onSend?.invoke(req)                               // [sent] dies with the process: only this written intent survives a kill between the tap and the confirmation
         val r = broker.open(req)
         if (r.state == OrderState.RECUSADA) return ExecOutcome(ExecStatus.RECUSADA, v, "ordem recusada: ${r.message}", request = req)
         // confirm through the broker, whatever the click/API said
@@ -220,6 +228,21 @@ class ExecutionEngine(val broker: Broker, val protection: CapitalProtection, var
 
     /** The user checked the platform and tells the robot what is really there; clears the unconfirmed order. */
     fun reconcile(now: Long) { unconfirmed = null; protection.leaveSafeState(now) }
+
+    /**
+     * The platform now shows the position of the unconfirmed order (the tap landed late) and the robot took it over:
+     * the order is no longer unconfirmed and the trade is counted. The safe state and AUTO off are kept: the user still has to look.
+     */
+    fun adopt(now: Long, lots: Double) { unconfirmed = null; protection.onOpen(now, lots) }
+
+    /**
+     * After a restart: an order had been sent and the process died before any confirmation. Nothing is assumed about
+     * its result: it is unconfirmed again, AUTO is off and entries are blocked until the user checks ([reconcile]).
+     */
+    fun restoreUnconfirmed(req: OrderRequest, now: Long) {
+        unconfirmed = req; sent += req.id; autoEnabled = false; pending = null
+        protection.enterSafeState(now, CapitalProtection.UNCONFIRMED_BEFORE_RESTART)
+    }
 
     /** EMERGÊNCIA / STOP ALL. Returns what was done, for the log shown to the user. */
     fun emergency(now: Long, inst: Instrument?, closePositions: Boolean): List<String> {

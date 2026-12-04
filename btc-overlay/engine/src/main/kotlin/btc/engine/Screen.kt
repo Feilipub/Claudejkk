@@ -52,6 +52,13 @@ object ScreenReader {
     private val posRx = Regex("(?i)(buy|sell|compra|venda|acquisto|vendita)\\s+([0-9]+[.,][0-9]+)")
     private val okRx = Regex("(?i)\\b(done|conclu[íi]do|executad[oa]|eseguito|order placed|filled)\\b")
     private val badRx = Regex("(?i)(requote|off quotes|not enough money|no money|market (is )?closed|mercado fechado|trade (is )?disabled|invalid (stops|volume|price)|rejected|rejeitad[oa]|recusad[oa]|sem conex[ãa]o|no connection|fundos insuficientes|timeout)")
+    private val unknownRx = Regex("(?i)(timeout|no connection|sem conex[ãa]o)")
+
+    /**
+     * true = the platform's message after an order ("Timeout", "No connection") does not say what happened to it: the
+     * order may have been filled. Such a message is never a refusal; the caller must treat the result as unknown.
+     */
+    fun outcomeUnknown(feedbackText: String?): Boolean = feedbackText != null && unknownRx.containsMatchIn(feedbackText)
 
     /** @param zones privacy zones: text inside them is dropped before anything is read. */
     fun read(frame: ScreenFrame, zones: List<Box> = emptyList(), referencePrice: Double = Double.NaN): ScreenState {

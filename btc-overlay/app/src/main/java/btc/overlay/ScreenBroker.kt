@@ -8,6 +8,7 @@ import btc.engine.Instrument
 import btc.engine.OrderRequest
 import btc.engine.OrderResult
 import btc.engine.OrderState
+import btc.engine.ScreenReader
 import btc.engine.ScreenState
 import btc.engine.ScreenText
 import btc.engine.Venue
@@ -16,14 +17,16 @@ import kotlin.math.abs
 /**
  * Sends an order by tapping MetaTrader's one-click BUY/SELL button, found in a frame read at
  * that very moment (never a stored coordinate). It taps once, then only reads: if the platform
- * does not show the result, the answer is DESCONHECIDO and nothing is tapped again. It refuses to
+ * does not show the result (or only says "timeout" / "no connection"), the answer is DESCONHECIDO
+ * and the opening tap is never repeated. It refuses to
  * tap when the reading is older than [MAX_FRAME_AGE_MS], when one of this app's own windows covers
  * the button, or when an order message is already on the screen before the tap.
  *
  * Closing ([close]) walks MetaTrader 5's own screens: Trade tab, long press on the position,
  * "Close position", "Close with profit/loss". Every step re-reads the window and presses only an
  * element identified by its text in that reading; anything unexpected stops the sequence and the
- * user is told to close by hand. It cannot place a stop on the platform: the robot's stop only
+ * user is told to close by hand. A close that was not confirmed is tried again from the first step
+ * (at most [MAX_FAILS] attempts, [RETRY_MS] apart), each time on a new reading. It cannot place a stop on the platform: the robot's stop only
  * works while MetaTrader is in front and this app is running.
  *
  * On a real account the automatic mode is only offered after [NEED_CLOSES] closes were completed
@@ -39,16 +42,28 @@ class ScreenBroker(private val venueOf: () -> Venue, private val closesDone: () 
     /** true while [believed] rests only on a platform message: the position itself was never read on the screen. */
     @Volatile private var byMessage = false
     private var gone = 0; private var goneAt = 0L
+    /** The order whose result the platform never showed, and when it was tapped: its position may still appear (the tap can land late). */
+    private var asked: OrderRequest? = null; private var askedAt = 0L
+    /** true once this process has read a position line on the Trade tab: only then is an empty list evidence that a position is gone. */
+    private var rowRead = false
     override val positionUnverified get() = byMessage
     /** The automatic close gave up: only the user can close now. */
     val mustCloseByHand get() = closeFails >= MAX_FAILS
-    fun forget() { believed = null; closeFails = 0; gone = 0; byMessage = false }
+    fun forget() { believed = null; closeFails = 0; gone = 0; byMessage = false; asked = null }
+    /**
+     * After a restart: the position that was saved on disk. It is believed but flagged as never read on the screen
+     * ([positionUnverified]) until a frame shows it or its line is read on the Trade tab.
+     */
+    fun restore(p: BrokerPosition) { believed = p; byMessage = true; gone = 0; asked = null }
     /** The user pressed FECHAR: the automatic close may try again (the retry interval still applies). */
     fun userAsked() { closeFails = 0 }
 
     override fun snapshot(inst: Instrument): BrokerSnapshot? {
         val s = fresh() ?: return null
         val seen = s.position?.takeIf { it.symbol == inst.symbol }
+        // the position of an order that got no answer shows up after all: it is believed from now on, so one frame without its label cannot settle it as closed
+        val a = asked
+        if (seen != null && believed == null && a != null && a.instrument == inst && a.dir == seen.dir && s.time - askedAt < ASKED_MS) { believed = seen; byMessage = false; asked = null }
         if (seen != null) { gone = 0; if (seen.dir == believed?.dir) byMessage = false }
         else if (believed != null) {
             // "Balance/Saldo" on one frame with no parsed row proves nothing (list still loading, another screen with the same word).
@@ -76,13 +91,15 @@ class ScreenBroker(private val venueOf: () -> Venue, private val closesDone: () 
         val age = System.currentTimeMillis() - RobotHub.screenDataAt
         if (age > MAX_FRAME_AGE_MS) return no("a leitura da tela tem $age ms: velha demais para tocar com segurança")
         if ((listOfNotNull(RobotHub.panelBox) + RobotHub.overlayBoxes).any { it.intersects(box) }) return no("o painel do BTC Signal está por cima do botão do MetaTrader: afaste o painel")
-        gone = 0; byMessage = false
+        gone = 0; byMessage = false; asked = null
         // the element itself is pressed (node action) when the platform exposes it; the gesture is only the fallback
         if (!acc.press(box, false, strict = true)) return no("o toque não foi executado pelo Android")
         // one tap was sent; from here on we only read
         repeat(8) {
             Thread.sleep(500)
             val after = fresh() ?: return@repeat
+            // "timeout" / "no connection" is not a refusal: the order may have reached the server. Unknown, so the robot stops and never sends again by itself
+            if (after.feedback == Feedback.RECUSADA && ScreenReader.outcomeUnknown(after.feedbackText)) { asked = req; askedAt = System.currentTimeMillis(); return OrderResult(OrderState.DESCONHECIDO, message = "a plataforma respondeu “${after.feedbackText}”: não se sabe se a ordem entrou") }
             if (after.feedback == Feedback.RECUSADA) return OrderResult(OrderState.RECUSADA, message = after.feedbackText ?: "recusada pela plataforma")
             val p = after.position?.takeIf { it.symbol == req.instrument.symbol && it.dir == req.dir }
             if (p != null) { believed = p; byMessage = false; return OrderResult(OrderState.EXECUTADA, if (p.entryPrice.isNaN()) (if (req.dir > 0) s.ask else s.bid) else p.entryPrice) }
@@ -93,6 +110,7 @@ class ScreenBroker(private val venueOf: () -> Venue, private val closesDone: () 
                 return OrderResult(OrderState.EXECUTADA, px, "confirmada por mensagem, posição não lida")
             }
         }
+        asked = req; askedAt = System.currentTimeMillis()
         return OrderResult(OrderState.DESCONHECIDO, message = "a plataforma não mostrou o resultado da ordem")
     }
 
@@ -117,7 +135,7 @@ class ScreenBroker(private val venueOf: () -> Venue, private val closesDone: () 
         fun no(m: String) = OrderResult(OrderState.RECUSADA, message = "$m: feche manualmente no MetaTrader")
         val acc0 = RobotHub.accessibility ?: return no("serviço de acessibilidade desligado")
         // every press of this sequence goes through here, so close() knows whether the screen was touched
-        val acc = object { fun press(b: btc.engine.Box, long: Boolean) = acc0.press(b, long).also { if (it) tapped = true }; fun back() = acc0.back() }
+        val acc = object { fun press(b: btc.engine.Box, long: Boolean) = acc0.press(b, long).also { if (it) tapped = true } }
         fun see() = look(acc0)
         fun quit(r: OrderResult) = leave(acc0, r)
         val start = fresh()
@@ -132,7 +150,17 @@ class ScreenBroker(private val venueOf: () -> Venue, private val closesDone: () 
             items = see() ?: return no("o MetaTrader saiu da frente")
             rows = positionRows(items, inst)
         }
-        if (rows.isEmpty()) return quit(no("posição de ${inst.symbol} não encontrada na aba Negociação"))
+        if (rows.isEmpty()) {
+            // An earlier closing tap may have landed after its answer was given up on: the position is then really gone and no
+            // retry can ever find it. That is only accepted when this is positively the Trade tab, it lists no position of
+            // this instrument in three readings in a row, and a position line has been read here before (the list is readable).
+            var empty = if (rowRead && emptyTrade(items, inst)) 1 else 0
+            while (empty in 1 until GONE_READS) { Thread.sleep(GONE_GAP_MS); val again = see(); empty = if (again != null && emptyTrade(again, inst)) empty + 1 else 0 }
+            // the text does not start with "confirmada": this never counts toward the demo requirement
+            if (empty >= GONE_READS) return quit(OrderResult(OrderState.EXECUTADA, px, "posição sumiu da lista (preço aproximado pela cotação)"))
+            return quit(no("posição de ${inst.symbol} não encontrada na aba Negociação"))
+        }
+        rowRead = true
         if (rows.size > 1) return quit(no("há ${rows.size} posições de ${inst.symbol}: o robô só fecha quando existe exatamente uma"))
         val row = rows[0]
         if (want != 0 && row.second != want) return quit(no("a posição na tela é ${if (row.second > 0) "compra" else "venda"}, diferente da registrada"))
@@ -141,23 +169,28 @@ class ScreenBroker(private val venueOf: () -> Venue, private val closesDone: () 
         Thread.sleep(800)
         items = see() ?: return no("o MetaTrader saiu da frente")
         val menu = only(items, closeItem)
-        if (menu == null) { acc.back(); return quit(no("opção “Fechar posição” não identificada")) }
-        if (!acc.press(menu.box, false)) { acc.back(); return quit(no("o toque em “Fechar posição” não foi executado")) }
+        // no BACK here: when the long press did not land this is still the plain Trade tab, and BACK there could send MetaTrader
+        // to the background and blind the robot. leave() sends one BACK only when it sees neither tab.
+        if (menu == null) return quit(no("opção “Fechar posição” não identificada"))
+        if (!acc.press(menu.box, false)) return quit(no("o toque em “Fechar posição” não foi executado"))
         Thread.sleep(1000)
         items = see() ?: return no("o MetaTrader saiu da frente")
         val confirm = only(items, closeWith)
         if (confirm == null || items.none { inst.matches(it.text.substringBefore(',').trim()) || it.text.uppercase().contains(inst.symbol.take(6)) }) {
-            acc.back(); return quit(no("botão “Fechar com lucro/prejuízo” de ${inst.symbol} não identificado")) }
-        if (!acc.press(confirm.box, false)) { acc.back(); return quit(no("o toque de confirmação não foi executado")) }
+            return quit(no("botão “Fechar com lucro/prejuízo” de ${inst.symbol} não identificado")) }
+        if (!acc.press(confirm.box, false)) return quit(no("o toque de confirmação não foi executado"))
         // the closing tap was sent once; from here on we only read
         var result: OrderResult? = null; var empty = 0
         for (k in 0 until 10) {
             Thread.sleep(500)
             val after = see() ?: continue
             val bad = after.firstOrNull { badRx.containsMatchIn(it.text) }
+            // "timeout" / "no connection" does not say whether the position was closed: unknown, never "refused"
+            if (bad != null && ScreenReader.outcomeUnknown(bad.text)) { result = OrderResult(OrderState.DESCONHECIDO, message = "a plataforma respondeu “${bad.text}”: não se sabe se a posição foi fechada"); break }
             if (bad != null) { result = OrderResult(OrderState.RECUSADA, message = "a plataforma recusou o fechamento (${bad.text}): feche manualmente no MetaTrader"); break }
             val listed = only(after, tradeTab, bottom = true) != null && after.none { closeWith.containsMatchIn(it.text) }
-            val said = after.any { okRx.containsMatchIn(it.text) }
+            // a "done"-like word only counts once the close screen itself is gone
+            val said = after.any { okRx.containsMatchIn(it.text) } && after.none { closeWith.containsMatchIn(it.text) }
             empty = if (listed && positionRows(after, inst).isEmpty()) empty + 1 else 0
             // the platform's own "done", or the position missing from the list in three readings in a row (one empty reading can be a list still loading)
             if (said || empty >= 3) { result = OrderResult(OrderState.EXECUTADA, px, (if (said) "confirmada pela plataforma" else "posição sumiu da lista") + " (preço aproximado pela cotação)"); break }
@@ -175,6 +208,10 @@ class ScreenBroker(private val venueOf: () -> Venue, private val closesDone: () 
         }
         return r
     }
+
+    /** true only when [items] are positively the Trade tab (its tab, the account line, no close dialog) and list no position of [inst]. */
+    private fun emptyTrade(items: List<ScreenText>, inst: Instrument) = only(items, tradeTab, bottom = true) != null && items.any { accountRx.containsMatchIn(it.text.trim()) } &&
+        items.none { closeWith.containsMatchIn(it.text) } && positionRows(items, inst).isEmpty()
 
     /** The single element whose whole text matches [rx]; null when there is none or more than one. */
     private fun only(items: List<ScreenText>, rx: Regex, bottom: Boolean = false): ScreenText? {
@@ -198,6 +235,10 @@ class ScreenBroker(private val venueOf: () -> Venue, private val closesDone: () 
         /** An order button is only tapped when it was read at most this long ago. */
         private const val MAX_FRAME_AGE_MS = 1_500L
         private const val GONE_READS = 3; private const val GONE_GAP_MS = 700L
+        /** How long after an unanswered order its position is still recognised when it appears (same window as the robot's own take-over). */
+        private const val ASKED_MS = 60_000L
+        /** The account line that only the Trade tab shows (same words the screen reader uses for "a position would be listed here"). */
+        private val accountRx = Regex("(?i)^(balance|saldo|equity|patrim[ôo]nio|margem livre|free margin|margine libero)\\b")
         private val sideRx = Regex("(?i)\\b(buy|sell|compra|venda|acquisto|vendita)\\s+[0-9]+[.,][0-9]+")
         private val tradeTab = Regex("(?i)(trade|negocia[çc][ãa]o|negociar|negocia[çc][õo]es|trading)")
         private val chartTab = Regex("(?i)(charts?|gr[áa]ficos?|grafici)")

@@ -122,5 +122,12 @@ class CapitalProtection(var limits: RiskLimits?, state: ProtectionState = Protec
 
     private fun fmt(x: Double) = String.format(java.util.Locale.US, "%.2f", x)
 
-    companion object { /** The only safe-state reason that a reconnection may clear by itself. */ const val CONNECTION_LOST = "conexão perdida" }
+    companion object {
+        /** The only safe-state reason that a reconnection may clear by itself. */
+        const val CONNECTION_LOST = "conexão perdida"
+        /** Set when a saved position is restored after a restart; cleared only when the platform shows that position again (or by the user). */
+        const val RECOVERED = "posição restaurada após reinício: ainda NÃO confirmada no MetaTrader"
+        /** An order was sent before a restart and its result was never seen: only the user can clear it (CONFERI). */
+        const val UNCONFIRMED_BEFORE_RESTART = "ordem enviada antes do reinício, sem confirmação: confira o MetaTrader"
+    }
 }
