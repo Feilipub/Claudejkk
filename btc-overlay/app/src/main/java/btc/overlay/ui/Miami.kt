@@ -31,10 +31,12 @@ object Miami {
     const val CREDITS = "Fotos: “Ocean Drive by night” de Gzzz (Wikimedia Commons, CC BY-SA 4.0, recortadas e escurecidas); palmeiras ao pôr do sol de Stuart Guest-Smith (CC0). " +
         "Fontes: Mr Dafoe, Tilt Neon e Righteous (SIL Open Font License 1.1). Nenhuma imagem de filme ou de jogo é usada."
 
+    /** Off-device image checks only: a folder to read the assets from when there is no packaged APK. Never set on a phone. */
+    private val DIR: String? = System.getProperty("btc.assets")
     private val fonts = HashMap<String, Typeface>(); private val photos = HashMap<String, Bitmap?>()
 
     private fun font(ctx: Context, file: String, fallback: Typeface): Typeface = synchronized(fonts) {
-        fonts.getOrPut(file) { runCatching { Typeface.createFromAsset(ctx.applicationContext.assets, "fonts/$file") }.getOrDefault(fallback) } }
+        fonts.getOrPut(file) { runCatching { val dir = DIR; if (dir != null) Typeface.createFromFile(java.io.File(dir, "fonts/$file")) else Typeface.createFromAsset(ctx.applicationContext.assets, "fonts/$file") }.getOrDefault(fallback) } }
     /** Neon script, for the name only. */
     fun script(ctx: Context) = font(ctx, "MrDafoe-Regular.ttf", Typeface.create(Typeface.SERIF, Typeface.BOLD_ITALIC))
     /** Rounded neon-tube face, for short headings. */
@@ -44,7 +46,7 @@ object Miami {
 
     /** The photograph [name] (assets/miami), decoded once at half memory cost; null when it cannot be read. */
     fun photo(ctx: Context, name: String): Bitmap? = synchronized(photos) {
-        photos.getOrPut(name) { runCatching { ctx.applicationContext.assets.open("miami/$name").use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }) } }.getOrNull() } }
+        photos.getOrPut(name) { runCatching { (DIR?.let { java.io.File(it, "miami/$name").inputStream() } ?: ctx.applicationContext.assets.open("miami/$name")).use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }) } }.getOrNull() } }
 
     /** Screen background: the photo cropped to fill, under a night scrim strong enough for body text ([top]..[bottom] alpha 0..255). */
     fun backdrop(ctx: Context, name: String = BG_PALMS, top: Int = 150, bottom: Int = 236): Drawable = Backdrop(photo(ctx, name), top, bottom)

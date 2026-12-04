@@ -252,7 +252,7 @@ class RoomsActivity : Activity() {
         for (i in 0 until Rooms.SIZE) { val k = room * Rooms.SIZE + i; val tv = mindLines.getOrNull(i) ?: break; val st = v.state(k); val sd = if (st == MindState.WATCHING) 0 else v.side(k); val cv = if (st == MindState.WATCHING) Double.NaN else v.conviction(k)
             tv.put("Mente: ${st.label}" + (if (sd > 0) " · compra" else if (sd < 0) " · venda" else "") + (if (cv.isNaN()) "" else " · convicção ${n2(cv)} de ${n2(v.theta(k))}") + (if (v.available(k)) "" else " · não vota"))
             tv.setTextColor(if (late) Theme.MUTED else when (st) { MindState.READY, MindState.IN_IDEA -> Theme.TEXT; MindState.INVALIDATED -> Theme.EXIT; else -> Theme.MUTED })
-            thoughtViews.getOrNull(i)?.let { it.put("O que a mente faz: ${v.action(k)} · ${v.thought(k)}"); if (it.visibility != View.VISIBLE) it.visibility = View.VISIBLE } }
+            thoughtViews.getOrNull(i)?.let { it.put("Faz: ${v.action(k)} · ${v.thought(k)}"); if (it.visibility != View.VISIBLE) it.visibility = View.VISIBLE } }
     }
 
     // ---------------------------------------------------------------------------------------------

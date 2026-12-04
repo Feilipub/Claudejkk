@@ -131,7 +131,6 @@ class IntroActivity : Activity() {
         private val pink = btc.overlay.ui.Miami.PINK; private val cyan = btc.overlay.ui.Miami.CYAN; private val white = 0xFFFDF4FF.toInt(); private val soft = 0xFFD9CCEE.toInt()
         private var shade: Shader? = null
 
-        init { setLayerType(LAYER_TYPE_SOFTWARE, null) }          // blur shadows on text (the neon glow) need the software layer
 
         private fun ease(x: Float) = x.coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
         /** 0 before [a], 1 after [b], eased in between. */
@@ -152,8 +151,8 @@ class IntroActivity : Activity() {
             // 2. the name switches on like a neon sign: two short flickers, then steady
             val on = seg(0.24f, 0.40f); val flick = if ((progress > 0.30f && progress < 0.32f) || (progress > 0.35f && progress < 0.36f)) 0.25f else 1f; val ty = h * 0.66f
             if (on > 0f) { txt.typeface = script; txt.letterSpacing = 0f; txt.textSize = w * 0.19f
-                txt.color = alpha(pink, on * flick); txt.setShadowLayer(22 * d, 0f, 0f, alpha(pink, on * flick)); c.drawText("FRC Trader", cx, ty, txt)
-                txt.color = alpha(0xFFFFE3F3.toInt(), on * flick); txt.setShadowLayer(4 * d, 0f, 0f, alpha(pink, on * flick)); c.drawText("FRC Trader", cx, ty, txt) }
+                txt.color = alpha(pink, on * flick); txt.setShadowLayer(22 * d, 0f, 0f, alpha(pink, on * flick)); c.drawText("FRC  Trader", cx, ty, txt)
+                txt.color = alpha(0xFFFFE3F3.toInt(), on * flick); txt.setShadowLayer(4 * d, 0f, 0f, alpha(pink, on * flick)); c.drawText("FRC  Trader", cx, ty, txt) }
             // 3. tag line and product line
             val tag = seg(0.48f, 0.64f)
             if (tag > 0f) { txt.typeface = deco; txt.letterSpacing = 0.22f; txt.textSize = w * 0.044f; txt.color = alpha(cyan, tag); txt.setShadowLayer(8 * d, 0f, 0f, alpha(cyan, tag)); c.drawText("O MERCADO É SEU", cx, ty + w * 0.10f, txt)

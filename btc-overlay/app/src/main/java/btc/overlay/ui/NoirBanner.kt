@@ -26,7 +26,6 @@ class NoirBanner(ctx: Context, private val sub: String) : View(ctx) {
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
         clip.rewind(); clip.addRoundRect(0f, 0f, w.toFloat(), h.toFloat(), 18 * d, 18 * d, Path.Direction.CW)
         shade = LinearGradient(0f, 0f, 0f, h.toFloat(), intArrayOf(0x660D0221, 0x330D0221, 0xF20D0221.toInt()), floatArrayOf(0f, 0.35f, 1f), Shader.TileMode.CLAMP)
-        setLayerType(LAYER_TYPE_SOFTWARE, null)          // the neon glow is a blur shadow on text: drawn once, the view never animates
     }
 
     override fun onDraw(c: Canvas) {
@@ -37,8 +36,8 @@ class NoirBanner(ctx: Context, private val sub: String) : View(ctx) {
         // the name, as a neon sign
         txt.typeface = script; txt.textAlign = Paint.Align.LEFT; txt.letterSpacing = 0f; txt.textSize = h * 0.34f
         val x = 18 * d; val y = h * 0.60f
-        txt.color = Miami.PINK; txt.setShadowLayer(14 * d, 0f, 0f, Miami.PINK); c.drawText("FRC Trader", x, y, txt)
-        txt.color = 0xFFFFE3F3.toInt(); txt.setShadowLayer(3 * d, 0f, 0f, Miami.PINK); c.drawText("FRC Trader", x, y, txt)
+        txt.color = Miami.PINK; txt.setShadowLayer(14 * d, 0f, 0f, Miami.PINK); c.drawText("FRC  Trader", x, y, txt)
+        txt.color = 0xFFFFE3F3.toInt(); txt.setShadowLayer(3 * d, 0f, 0f, Miami.PINK); c.drawText("FRC  Trader", x, y, txt)
         txt.typeface = deco; txt.letterSpacing = 0.20f; txt.textSize = h * 0.075f; txt.color = Miami.CYAN; txt.setShadowLayer(6 * d, 0f, 0f, Miami.CYAN); c.drawText("O MERCADO É SEU", x + 2 * d, h * 0.76f, txt)
         txt.clearShadowLayer(); txt.typeface = Theme.MEDIUM; txt.letterSpacing = 0.02f; txt.textSize = h * 0.066f; txt.color = 0xFFE9DDF7.toInt()
         val sw = txt.measureText(sub); if (sw > w - 2 * x) txt.textSize *= (w - 2 * x) / sw
