@@ -133,6 +133,14 @@ class Prefs(ctx: Context) {
     /** The stop was already announced by a notification (the card on the main screen stays until the user acts). */
     var killNotified: Boolean get() = run.getBoolean("knot", false); set(v) { run.edit().putBoolean("knot", v).apply() }
     var alive: Long get() = run.getLong("alive", 0L); set(v) { run.edit().putLong("alive", v).apply() }
+    /** Super Salas on: assistant reviewers, weighted report and audit are computed and shown. Off = nothing of it is computed and every screen shows the plain rooms (the way back). */
+    var superRooms: Boolean get() = b("super", true); set(v) = set("super", v)
+    /** Opt-in: the rooms' alerts follow the weighted consensus of the Super Salas instead of the plain rooms. Off by default: the lab could not separate the two. */
+    var superAlerts: Boolean get() = b("superAlerts", false); set(v) = set("superAlerts", v)
+    // the device layer of the reviewers' memory has its own file: up to a few KB, written at most once a minute, and not rewritten with every other preference
+    private val sup by lazy { ctx.getSharedPreferences("btc_super", Context.MODE_PRIVATE) }
+    /** What this device saw of each trader per context, as written by `TraderMemory.save` ("" = nothing yet). Shown and audited only; no vote or weight reads it. */
+    var superMemory: String get() = sup.getString("live", "") ?: ""; set(v) { sup.edit().putString("live", v).apply() }
     var roomsMin: Boolean get() = b("rmin", true); set(v) = set("rmin", v)
     var roomsX: Int get() = i("rx", dpx(8)); set(v) = set("rx", v)
     var roomsY: Int get() = i("ry", dpx(70)); set(v) = set("ry", v)

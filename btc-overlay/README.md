@@ -1,6 +1,36 @@
-# FRC Trader · BTC Signal 6.11 — central de scalping M1 com painéis flutuantes, 50 especialistas, 3 salas de operação e Oráculo de uma só voz
+# FRC Trader · BTC Signal 7.0 — central de scalping M1 com painéis flutuantes, 50 especialistas, 3 salas de operação e Oráculo de uma só voz
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
+
+## 7.0.0 — Super Salas: 150 assistentes revisores, consenso ponderado e auditoria
+
+Pedido "Supreme Scalping Intelligence". Feito de verdade no motor e medido; **o laboratório não mostrou melhoria que pague o custo**, então as Super Salas entram como informação e revisão e os alertas continuam nas salas atuais por padrão. Nada foi rodado em aparelho.
+
+**O que é (e o que não é)**
+- Não há modelo de linguagem nem rede neural no aparelho. Cada um dos 150 traders (50 por sala) ganhou um **assistente revisor**: um revisor determinístico, com especialidade própria escolhida para o ponto cego daquele estilo (ex.: "Caça-armadilha" para rompimento, "Vigia da tendência forte" para RSI no extremo), que confere evidências que a regra do trader não usa (atraso, esticão, fluxo contrário, falta de espaço, armadilha, perpétuo contra, movimento pequeno demais para o custo) e consulta a memória daquele trader no contexto atual. Os 150 têm conjuntos de checagem diferentes entre si (testado).
+- Memória por trader em 6 contextos (volatilidade × tendência/lateral): a base vem só do período de escolha; a memória do aparelho serve para mostrar e auditar e nunca muda pesos sozinha.
+- Consenso: as 5 variantes de um estilo contam como uma opinião; peso por desempenho medido no contexto, limitado a 0,25–2,0.
+- Auditoria de inteligência: estilos repetindo a mesma análise, assistentes que só concordam, traders abaixo do histórico, dados atrasados, tempo de avaliação.
+
+**Medido** (`docs/super-rooms-lab.md`; BTC M1, teste fev–dez 2026, US$ por operação a 1 BTC, custo 6,40, mesmas saídas)
+
+| Versão | Op./dia | Acerto líq. | Líquido | Antes do custo |
+|---|---|---|---|---|
+| Salas atuais | 238 | 37,9% | −4,10 | +2,30 |
+| + assistentes vetando votos | 304 | 38,8% | −4,32 | +2,08 |
+| + estilos correlacionados como uma opinião | 264 | 38,4% | −4,02 | +2,38 |
+| + pesos por contexto (escolhida) | 224 | 39,3% | −3,78 | +2,62 |
+| Tudo junto | 317 | 38,7% | −4,02 | +2,38 |
+
+A escolhida ficou +0,32 acima das salas atuais: 1,2 erro padrão, não separável de acaso; em janelas sucessivas, acima em 2 de 4. O veto dos assistentes sozinho piorou. Entradas com o primeiro candle contra: 46–48% em todas. Nenhuma versão paga o custo. Velocidade no computador do laboratório: 85 µs por avaliação (383 µs com os textos); no celular não foi medida.
+
+**No aplicativo**
+- Tela das salas: relatório ponderado da sala, as 50 duplas (avatar desenhado, voto, veredito do assistente CONCORDA / DISCORDA / ATRASADO, peso, histórico no contexto), diálogo trader × assistente ao tocar, auditoria de inteligência e o cartão do que foi medido.
+- Oráculo (só no tamanho completo): bloco "SUPER SALAS (informação, não é sinal)" com uma linha por sala, evidência mais forte, objeção, tempo de avaliação e estado dos dados. Os quatro comandos e as regras do Oráculo não mudaram.
+- Faixa das salas expandida: "revisores: N de M votos do lado com ressalva".
+- Configurações › Super Salas: liga/desliga tudo (volta ao comportamento anterior) e, desligado por padrão, "usar o consenso ponderado nos alertas" com os números acima ao lado.
+
+**Limitações:** só BTCUSDT (XAUUSD sem histórico: não medido); candle em formação não medido; com o consenso ponderado ligado nos alertas, a faixa e a voz "Salas" do Oráculo podem citar lados diferentes sem operação aberta; a memória do aparelho pode perder até um minuto ao parar.
 
 ## 6.11.0 — Ciclo 11: primeira captura em aparelho, preço da corretora e segurança do robô
 

@@ -12,6 +12,17 @@ import btc.engine.SpecialistPanel
 /** Operation rooms of one symbol: the reading, the instruction being followed and the last alert. */
 class RoomsLive(val view: RoomsView?, val op: RoomOp?, val last: RoomAlert?, val team: btc.engine.TeamView? = null, val score: String = "", /** The last FECHE, kept apart so an entry in the same update does not hide it. */ val closed: RoomAlert? = null)
 
+/**
+ * Super Salas of one symbol (BTCUSDT only; other instruments have no history and get none). Built whole by the analysis thread and never
+ * changed after it is published. The texts of [view] (each pair's review, the evidence and the objections of a room) are computed on first
+ * use and are NOT thread-safe: only the main thread may ask for them. [memory] and [audit] keep being written by the analysis thread; a
+ * screen may read single counters from them, never iterate or write.
+ */
+class SuperLive(val view: btc.engine.SuperView, /** Wall-clock time of this publication. */ val at: Long, /** Duration of the last full evaluation on this device, in microseconds. */ val evalMicros: Long,
+                /** The feed was late when this was published: [view] is the last reading, not the market now. */ val stale: Boolean,
+                val findings: List<btc.engine.AuditFinding>, /** Closed candles the audit holds from this session (at most its window). */ val readings: Int,
+                val memory: btc.engine.TraderMemory, val audit: btc.engine.SuperAudit, /** The rooms' alerts are being fed with the weighted consensus (opt-in). */ val alerts: Boolean)
+
 /** Latest engine output, shared in-process between the overlay service and the screens. */
 object LiveState {
     @Volatile var out: Output? = null
@@ -24,10 +35,12 @@ object LiveState {
     val signals = java.util.concurrent.ConcurrentHashMap<String, ScalpSignal>()
     val panels = java.util.concurrent.ConcurrentHashMap<String, SpecialistPanel>()
     val rooms = java.util.concurrent.ConcurrentHashMap<String, RoomsLive>()
+    /** Super Salas per symbol; absent when the feature is off, not measured for the instrument, or there is no reading yet. */
+    val superRooms = java.util.concurrent.ConcurrentHashMap<String, SuperLive>()
     @Volatile var running = false
     /** Broker price minus Binance price for BTC (US$), from MetaTrader's screen reading; NaN while it is not being read. Levels are computed on Binance and the broker can be far from it. */
     @Volatile var brokerOffset = Double.NaN; @Volatile var brokerOffsetAt = 0L
     /** [brokerOffset] while it is fresh (30 s), else NaN. */
     fun offset(now: Long) = if (now - brokerOffsetAt < 30_000) brokerOffset else Double.NaN
-    fun clear() { out = null; conn = null; sources = null; stale = true; updatedAt = 0; signals.clear(); panels.clear(); rooms.clear(); running = false }
+    fun clear() { out = null; conn = null; sources = null; stale = true; updatedAt = 0; signals.clear(); panels.clear(); rooms.clear(); superRooms.clear(); running = false }
 }

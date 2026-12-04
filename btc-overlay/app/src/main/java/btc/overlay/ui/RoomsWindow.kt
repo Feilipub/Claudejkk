@@ -10,7 +10,10 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import btc.engine.RoomAlertKind
 import btc.engine.RoomsDesk
+import btc.engine.SuperView
+import btc.engine.Verdict
 import btc.overlay.RoomsLive
+import btc.overlay.SuperLive
 import btc.overlay.ui.Theme.dp
 import btc.overlay.ui.Theme.dpi
 import java.util.Locale
@@ -22,6 +25,8 @@ import java.util.Locale
  */
 class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
     private val head = tv(10f, Theme.MUTED, false); private val big = tv(17f, Color.WHITE, true); private val votes = tv(11f, Theme.TEXT, false); private val stat = tv(10f, Theme.MUTED, false); private val team = tv(12f, Theme.TEXT, true); private val story = tv(11.5f, Theme.ACCENT, false)
+    // Super Salas, expanded strip only: how many of the votes on the side carry a reservation from their assistant reviewer
+    private val rev = tv(10f, Theme.MUTED, false); private var sup: SuperLive? = null; private var revView: SuperView? = null; private var revSide = 0; private var revCache = ""; private var revText = ""
     private val bar = PulseBar(ctx); private val frame = GradientDrawable().apply { cornerRadius = ctx.dp(14f); setColor(Color.parseColor("#F0070506")) }
     private val bigBg = GradientDrawable().apply { cornerRadius = ctx.dp(10f) }
     /** Band colour and a text ink that can be read on it (dark on the gold band). */
@@ -30,7 +35,7 @@ class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
     private var live: RoomsLive? = null; private var fast = false; private var strokeW = -1; private var strokeC = 0
     /** One tap on the strip: only the instruction and the countdown bar stay, so the chart is not covered. */
     var compact = false
-        set(v) { field = v; val vis = if (v) GONE else VISIBLE; for (x in listOf(head, team, story, votes, stat)) x.visibility = vis; minimumWidth = context.dpi(if (v) 170 else 230); val mw = context.dpi(if (v) 250 else 300); for (x in listOf(head, big, team, story, votes, stat)) x.maxWidth = mw; big.maxLines = if (v) 4 else 6 }          // never as wide as the screen
+        set(v) { field = v; val vis = if (v) GONE else VISIBLE; for (x in listOf(head, team, story, votes, stat)) x.visibility = vis; rev.visibility = if (v || revText.isEmpty()) GONE else VISIBLE; minimumWidth = context.dpi(if (v) 170 else 230); val mw = context.dpi(if (v) 250 else 300); for (x in listOf(head, big, team, story, votes, rev, stat)) x.maxWidth = mw; big.maxLines = if (v) 4 else 6 }          // never as wide as the screen
     /**
      * The levels line. The levels are Binance prices and the broker can be far from them (USD against USDT): with MetaTrader being read
      * they are shown as broker prices; otherwise as the distance from the price now, which is the same on any chart.
@@ -47,8 +52,9 @@ class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
         orientation = VERTICAL; setPadding(ctx.dpi(10), ctx.dpi(7), ctx.dpi(10), ctx.dpi(8)); minimumWidth = ctx.dpi(230)
         background = frame
         head.text = "SALA DE OPERAÇÃO · 150 regras em 3 salas"; head.letterSpacing = 0.08f
-        big.background = bigBg; big.gravity = Gravity.CENTER; big.setPadding(ctx.dpi(8), ctx.dpi(7), ctx.dpi(8), ctx.dpi(7)); big.maxLines = 4; stat.maxLines = 5; story.maxLines = 2; votes.maxLines = 2; for (x in listOf(head, big, team, story, votes, stat)) x.maxWidth = ctx.dpi(300)
-        addView(head); addView(big, lp(5)); addView(bar, lp(4)); addView(team, lp(6)); addView(story, lp(2)); addView(votes, lp(5)); addView(stat, lp(2))
+        big.background = bigBg; big.gravity = Gravity.CENTER; big.setPadding(ctx.dpi(8), ctx.dpi(7), ctx.dpi(8), ctx.dpi(7)); big.maxLines = 4; stat.maxLines = 5; story.maxLines = 2; votes.maxLines = 2; for (x in listOf(head, big, team, story, votes, rev, stat)) x.maxWidth = ctx.dpi(300)
+        rev.maxLines = 2; rev.visibility = GONE
+        addView(head); addView(big, lp(5)); addView(bar, lp(4)); addView(team, lp(6)); addView(story, lp(2)); addView(votes, lp(5)); addView(rev, lp(2)); addView(stat, lp(2))
         paint()
     }
 
@@ -56,13 +62,24 @@ class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
     private fun lp(top: Int) = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = context.dpi(top) }
     private fun TextView.put(s: String) { if (!TextUtils.equals(text, s)) text = s }
 
-    fun set(l: RoomsLive?) { live = l; paint() }
+    /** [s] = the Super Salas of the same symbol, or null when they are off or not measured for it. */
+    fun set(l: RoomsLive?, s: SuperLive? = null) { live = l; sup = s; paint() }
+
+    /** "revisores: N de M votos do lado com ressalva", counted once per reading; "" when there is no fresh Super Salas reading or no side. Only verdicts are read, no review text is built. */
+    private fun reviewers(side: Int, now: Long): String { val s = sup
+        if (s == null || s.stale || now - s.at > 15_000 || side == 0) { revView = null; return "" }
+        if (s.view === revView && side == revSide) return revCache
+        var m = 0; var n = 0; for (r in s.view.rooms) for (p in r.pairs) if (p.dir == side) { m++; if (p.verdict == Verdict.DISAGREE || p.verdict == Verdict.LATE) n++ }
+        revView = s.view; revSide = side; revCache = if (m == 0) "" else "revisores: $n de $m votos do lado com ressalva"
+        return revCache }
     override fun onAttachedToWindow() { super.onAttachedToWindow(); removeCallbacks(tick); post(tick) }
     override fun onDetachedFromWindow() { removeCallbacks(tick); super.onDetachedFromWindow() }
 
     private fun paint() {
         val l = live; val now = System.currentTimeMillis(); val v = l?.view
         val late = v == null || now - v.time > 15_000; val held = l?.op
+        if (!compact || revText.isNotEmpty()) { revText = if (compact || late) "" else reviewers(held?.dir ?: v?.dir ?: 0, now); rev.put(revText); val rv = if (compact || revText.isEmpty()) GONE else VISIBLE; if (rev.visibility != rv) rev.visibility = rv }
+        head.put(if (sup?.alerts == true) "SALA DE OPERAÇÃO · consenso ponderado (Super Salas)" else "SALA DE OPERAÇÃO · 150 regras em 3 salas")
         if (l != null && late && held != null) {            // in a trade without data: never hide the trade, say the data is late
             val left = ((held.end - now) / 1000).coerceAtLeast(0)
             big.put((if (held.dir > 0) "SALAS: COMPRA" else "SALAS: VENDA") + "\nDADOS ATRASADOS" + levels(held.target, held.stop, Double.NaN, now) +          // the levels before the long words: they are never the line that is cut

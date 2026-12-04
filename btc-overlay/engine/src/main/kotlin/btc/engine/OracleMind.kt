@@ -78,14 +78,21 @@ class OracleMind(/** Round-trip cost per unit used in the sentences only; the ap
     /** The reason of a raw Oráculo message, cut to one short clause. */
     private fun reason(text: String) = text.substringAfter("ATENÇÃO. ", text).replace(Regex("^Entrada de \\w+ bloqueada: "), "").substringBefore(". ").trimEnd('.').take(80)
 
-    fun update(v: OracleView, rooms: RoomsView?, roomOp: RoomOp?, engineDir: Int, said: List<OracleMessage>, wisdom: OracleWisdom, now: Long): MindView {
+    /**
+     * [superView], when the Super Salas are on, only adds to the detail of the "Salas" voice which rooms sustain that voice's side in the
+     * weighted consensus. It changes no side, no count and no sentence: the voice's side still comes from [roomOp] or [rooms].
+     */
+    fun update(v: OracleView, rooms: RoomsView?, roomOp: RoomOp?, engineDir: Int, said: List<OracleMessage>, wisdom: OracleWisdom, now: Long, superView: SuperView? = null): MindView {
         // ---- the parts ----
         val c = v.consensus; val voices = ArrayList<MindVoice>(4)
         voices += MindVoice("Especialistas", c?.dir ?: 0, if (c == null) "sem dados" else "${c.agree}% do peso, ${c.voters} votantes")
         voices += MindVoice("Leitura rápida", if (c == null || abs(c.fast) < 0.25) 0 else if (c.fast > 0) 1 else -1, if (c == null) "sem dados" else "${c.fastN} famílias rápidas")
         voices += MindVoice("Motor", engineDir, "indicadores e gatilho")
         // while the rooms are inside an operation, their voice is that operation: the strip and the Oráculo never name different sides
-        voices += MindVoice("Salas", roomOp?.dir ?: rooms?.dir ?: 0, if (roomOp != null) "em operação" else rooms?.rooms?.joinToString(" · ") { "${it.buy}×${it.sell}" } ?: "sem leitura")
+        val roomDir = roomOp?.dir ?: rooms?.dir ?: 0
+        val holders = if (superView == null || roomDir == 0) "" else superView.rooms.filter { it.dir == roomDir }.map { it.name }.let { h ->
+            if (h.isEmpty()) " · no consenso ponderado nenhuma sala sustenta a ${side(roomDir)}" else " · ${if (h.size == 1) "sustenta" else "sustentam"} a ${side(roomDir)} no consenso ponderado: ${h.joinToString(", ")}" }
+        voices += MindVoice("Salas", roomDir, (if (roomOp != null) "em operação" else rooms?.rooms?.joinToString(" · ") { "${it.buy}×${it.sell}" } ?: "sem leitura") + holders)
         val sum = voices.sumOf { it.dir }; val dir = if (sum >= 2) 1 else if (sum <= -2) -1 else 0
         val op = v.op; val ref = op?.dir ?: dir
         val favor = voices.filter { ref != 0 && it.dir == ref }.map { it.name }; val against = voices.filter { ref != 0 && it.dir == -ref }.map { it.name }

@@ -31,9 +31,12 @@ import btc.engine.OracleCommand
 import btc.engine.OracleMessage
 import btc.engine.OracleState
 import btc.engine.OracleView
+import btc.engine.SuperView
+import btc.engine.Verdict
 import btc.overlay.PanelTheme
 import btc.overlay.Prefs
 import btc.overlay.SignalColors
+import btc.overlay.SuperLive
 import btc.overlay.ui.Theme.dp
 import btc.overlay.ui.Theme.dpi
 import java.text.SimpleDateFormat
@@ -380,7 +383,7 @@ private class OracleChart(ctx: Context, private val th: PanelTheme, private val 
  * in every size, the COMMAND BAND (entre / saia / atenção, or the current state). Below it, by size tier:
  * tiny bar and minimised pill = one line; compact = the numbers of the followed operation (or the reading
  * when there is none); full = also the projection chart, the latency trail of the command, the session
- * record, the auditor's findings and the message history. It only shows the [OracleView] built by the engine:
+ * record, the auditor's findings, the Super Salas block and the message history. It only shows the [OracleView] built by the engine:
  * a statistical reading that never sends orders. Blocks that do not fit whole are hidden, never clipped.
  */
 class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) : FrameLayout(ctx), FloatWindow {
@@ -408,6 +411,9 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
     private val bar = OracleScoreBar(ctx, th, cols)
     private val meta = tv(9f, false, th.muted).apply { maxLines = 7; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(ctx.dp(1.5f), 1f) }
     private val audit = tv(9f, false, th.muted).apply { maxLines = 10; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(ctx.dp(1.5f), 1f) }
+    // Super Salas, full tier only: one line per room and the state of the reviewers. The first block to go when the window is short.
+    private val salas = tv(9f, false, th.text).apply { maxLines = 12; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(ctx.dp(1.5f), 1f) }
+    private var sup: SuperLive? = null; private var salasHas = false; private var salasView: SuperView? = null; private var salasLate = false; private var salasAt = 0L; private var salasVoice = ""
     private val histBox = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, ctx.dpi(12), ctx.dpi(16)) }
     private val scroll = ScrollView(ctx).apply { isVerticalScrollBarEnabled = false; addView(histBox, LayoutParams(MATCH, WRAP)) }
     private val disclaimer = tv(8.5f, false, th.muted).apply { text = "Frases montadas por regras a partir da leitura; não é garantia. O Oráculo nunca envia ordens."; maxLines = 2; ellipsize = TextUtils.TruncateAt.END
@@ -457,7 +463,7 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
         column.addView(grid, lp(5)); column.addView(info, lp(5)); column.addView(blockedTv, lp(4)); column.addView(headTv, lp(5))
         column.addView(chart, LinearLayout.LayoutParams(MATCH, 0, 1f).apply { topMargin = ctx.dpi(5) })
         column.addView(bar, LinearLayout.LayoutParams(MATCH, ctx.dpi(4)).apply { topMargin = ctx.dpi(4) })
-        column.addView(meta, lp(5)); column.addView(audit, lp(4))
+        column.addView(meta, lp(5)); column.addView(audit, lp(4)); column.addView(salas, lp(4))
         column.addView(scroll, LinearLayout.LayoutParams(MATCH, 0, 1f).apply { topMargin = ctx.dpi(6) }); column.addView(disclaimer, lp(4))
         addView(column, LayoutParams(MATCH, MATCH)); addView(grip, LayoutParams(ctx.dpi(26), ctx.dpi(26), Gravity.BOTTOM or Gravity.END))
         applyMinimized(); set(null)
@@ -488,7 +494,7 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
         tier = -1                                               // plan() sets the band for the real size again
         if (m) { band.mode(context.osp(13f, sc), 1, context.dp(4f)); line.oshow(true)
             grid.oshow(false); info.oshow(false); blockedTv.oshow(false); headTv.oshow(false); chart.oshow(false); bar.oshow(false)
-            meta.oshow(false); audit.oshow(false); scroll.oshow(false); disclaimer.oshow(false) }
+            meta.oshow(false); audit.oshow(false); salas.oshow(false); scroll.oshow(false); disclaimer.oshow(false) }
         column.layoutParams = LayoutParams(if (m) WRAP else MATCH, if (m) WRAP else MATCH)
         if (!m && started) render(cur)                          // the blocks below the band were not kept up to date while minimised
         band.requestLayout(); requestLayout(); invalidate(); updateLoop()
@@ -543,8 +549,8 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
 
     /** Called about once a second and on every message, on the main thread. */
     private var mind: btc.engine.MindView? = null; private var roomTag = ""
-    fun set(v: OracleView?, m: btc.engine.MindView? = null, room: String = "") {
-        mind = m; roomTag = room
+    fun set(v: OracleView?, m: btc.engine.MindView? = null, room: String = "", superRooms: SuperLive? = null) {
+        mind = m; roomTag = room; sup = superRooms
         val al = prefs.oracleAlpha.coerceIn(30, 100) / 100f; if (alpha != al) alpha = al
         if (v == null && started && cur == null) return
         started = true; cur = v; render(v)
@@ -575,8 +581,8 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
             band.content("AGUARDANDO", oa(th.muted, 46), th.muted, oa(th.muted, 120), -1f, 0)
             line.oput(WAITING); symbol.oput(""); tint(th.muted)
             if (!minimized) {
-                hasOp = false; infoHas = false; blockHas = false; metaHas = false; auditHas = false; hasCons = false; histKey = 0L; histN = 0
-                info.oput(""); blockedTv.oput(""); headTv.oput(WAITING); meta.oput(""); audit.oput(""); bar.set(Float.NaN)
+                hasOp = false; infoHas = false; blockHas = false; metaHas = false; auditHas = false; hasCons = false; histKey = 0L; histN = 0; salasHas = false; salasView = null
+                info.oput(""); blockedTv.oput(""); headTv.oput(WAITING); meta.oput(""); audit.oput(""); salas.oput(""); bar.set(Float.NaN)
                 chart.bind(null, false); chartBound = false
                 for (i in 0 until histBox.childCount) histBox.getChildAt(i).oshow(false)
                 blocks(0)
@@ -661,9 +667,38 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
             if (mv != null) ab.append("Partes: ").append(mv.voices.joinToString(" · ") { it.name + (if (it.dir > 0) " ▲" else if (it.dir < 0) " ▼" else " •") })
             for (w in wis) { if (ab.isNotEmpty()) ab.append('\n'); ab.append("Núcleo: ").append(w) }
             for (a in v.audit) { if (ab.isNotEmpty()) ab.append('\n'); ab.append("Auditor: ").append(a) }; audit.oput(ab) } else audit.oput("")
+        salasBlock(mv?.voices?.firstOrNull { it.name == "Salas" }?.detail ?: "")
         history(v.history)
-        blocks(1 or (if (hasOp) 2 else 0) or (if (blockHas) 4 else 0) or (if (chart.hasContent) 8 else 0) or (if (hasCons) 16 else 0) or (if (auditHas) 32 else 0) or (if (histN > 0) 64 else 0))
+        blocks((if (salasHas) 128 else 0) or 1 or (if (hasOp) 2 else 0) or (if (blockHas) 4 else 0) or (if (chart.hasContent) 8 else 0) or (if (hasCons) 16 else 0) or (if (auditHas) 32 else 0) or (if (histN > 0) 64 else 0))
         updateLoop()
+    }
+
+    /**
+     * The "Salas" block: per room the side, the weighted buy × sell, the strongest surviving vote of that side with what its assistant reviewer
+     * found in favour, and the first reservation; then how many pairs have data, how many reviewers have a vote to review, the measured
+     * evaluation time and the state of the data. Information only. The texts are rebuilt when the reading changes and at most once a second
+     * (they make the engine write the reviews of the votes with a side); main thread only.
+     */
+    private fun salasBlock(voice: String) {
+        val s = sup; if (s == null) { if (salasHas) { salasHas = false; salasView = null; salas.oput("") }; return }
+        val now = System.currentTimeMillis(); val late = s.stale || now - s.at > 15_000
+        if (salasHas && late == salasLate && ((s.view === salasView && voice == salasVoice) || now - salasAt < 1000)) return
+        salasView = s.view; salasLate = late; salasAt = now; salasVoice = voice; salasHas = true
+        val v = s.view; val sb = StringBuilder(600)
+        sb.append("SUPER SALAS (informação, não é sinal): ").append(v.label).append(if (v.early) " · leitura antecipada" else if (v.confirmed) " · confirmada" else "").append(" · ").append(v.context.label)
+        if (voice.isNotEmpty()) sb.append("\nVoz das salas: ").append(voice)
+        var data = 0; var active = 0
+        for (r in v.rooms) {
+            for (p in r.pairs) { if (p.available) data++; if (p.verdict != Verdict.NO_VOTE) active++ }
+            val side = if (r.dir != 0) r.dir else if (r.buy > r.sell) 1 else if (r.sell > r.buy) -1 else 0
+            sb.append('\n').append(r.name).append(if (r.dir > 0) " ▲ " else if (r.dir < 0) " ▼ " else " • ").append(String.format(O_BR, "%.1f×%.1f", r.buy, r.sell))
+            // "I-07 Momentum (3 candles…): texto" -> "I-07: texto"; the rule itself is on the rooms screen
+            (if (side > 0) r.evidenceBuy else if (side < 0) r.evidenceSell else emptyList()).firstOrNull()?.let { e -> sb.append(if (side > 0) " · compra: " else " · venda: ").append(e.substringBefore(' ')).append(": ").append(e.substringAfter("): ")) }
+            r.objections.firstOrNull()?.let { e -> sb.append(" · ressalva: ").append(e.substringBefore(' ')).append(": ").append(e.substringAfter(": ").ifEmpty { "sem texto" }) }
+        }
+        sb.append('\n').append(data).append(" de ").append(v.rooms.sumOf { it.pairs.size }).append(" pares com dados · ").append(active).append(" assistentes revisando um voto · avaliação em ").append(s.evalMicros).append(" µs · ")
+            .append(if (late) "DADOS ATRASADOS (leitura das " + clock(s.at) + ")" else if (v.closed) "candle fechado" else "candle em formação")
+        salas.oput(sb)
     }
 
     /** Delay of stamp [s] after the exchange event [e]; "–" when either was not measured (never estimated). */
@@ -688,7 +723,7 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
      * Decides, from the real window size, which blocks fit. The band is always there. Tiny bar: band + one line.
      * Compact: operation grid, reading, block reason, last message, disclaimer. Full: also chart, consensus,
      * clock / record / latency, auditor and history. A block that does not fit whole is hidden, never clipped;
-     * the first to go are the auditor, the last message, the history, then the rest from the bottom up.
+     * the first to go are the Super Salas block and the auditor, the last message, the history, then the rest from the bottom up.
      */
     private fun plan(w: Int, h: Int) {
         val iw = w - paddingLeft - paddingRight; val ih = h - paddingTop - paddingBottom; if (iw <= 0 || ih <= 0) return
@@ -702,20 +737,21 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
         val rest = ih - mh(header, 0) - mh(band, BAND_TOP)
         if (t == TINY) {
             line.oshow(rest >= mh(line, 3)); grid.oshow(false); info.oshow(false); blockedTv.oshow(false); headTv.oshow(false); chart.oshow(false); bar.oshow(false)
-            meta.oshow(false); audit.oshow(false); scroll.oshow(false); disclaimer.oshow(false); return
+            meta.oshow(false); audit.oshow(false); salas.oshow(false); scroll.oshow(false); disclaimer.oshow(false); return
         }
         val full = t == FULL; val chartMin = context.dpi(52); val histMin = context.dpi(64)
         var sGrid = hasOp; var sInfo = infoHas; var sBlock = blockHas; var sDisc = true
-        var sChart = full && chart.hasContent; var sBar = full && hasCons; var sMeta = full && metaHas; var sAudit = full && auditHas; var sHist = full && histN > 0
+        var sChart = full && chart.hasContent; var sBar = full && hasCons; var sMeta = full && metaHas; var sAudit = full && auditHas; var sHist = full && histN > 0; var sSalas = full && salasHas
         var sHead = true                                      // the Oráculo's own sentence: the last thing to go
         val hGrid = if (sGrid) mh(grid, 5) else 0; val hInfo = if (sInfo) mh(info, 5) else 0; val hBlock = if (sBlock) mh(blockedTv, 4) else 0
         val hk = headTv.text.toString() + "|" + width + "|" + rest + "|" + (hGrid + hInfo + hBlock)          // the full sentence is tried again only when the text or the room for it changes
         if (hk != headKey) { headKey = hk; if (headTv.maxLines != 9) headTv.maxLines = 9 }
         var hHead = mh(headTv, 5); var headLines = headTv.maxLines; val hDisc = mh(disclaimer, 4); val hBar = context.dpi(8)
-        val hMeta = if (sMeta) mh(meta, 5) else 0; val hAudit = if (sAudit) mh(audit, 4) else 0
+        val hMeta = if (sMeta) mh(meta, 5) else 0; val hAudit = if (sAudit) mh(audit, 4) else 0; val hSalas = if (sSalas) mh(salas, 4) else 0
         val hChart = chartMin + context.dpi(5); val hHist = histMin + context.dpi(6)
         fun need() = (if (sGrid) hGrid else 0) + (if (sInfo) hInfo else 0) + (if (sBlock) hBlock else 0) + (if (sHead) hHead else 0) + (if (sDisc) hDisc else 0) +
-            (if (sChart) hChart else 0) + (if (sBar) hBar else 0) + (if (sMeta) hMeta else 0) + (if (sAudit) hAudit else 0) + (if (sHist) hHist else 0)
+            (if (sChart) hChart else 0) + (if (sBar) hBar else 0) + (if (sMeta) hMeta else 0) + (if (sAudit) hAudit else 0) + (if (sHist) hHist else 0) + (if (sSalas) hSalas else 0)
+        if (need() > rest) sSalas = false
         if (need() > rest) sAudit = false
         if (need() > rest) sHist = false
         if (need() > rest) sBar = false
@@ -730,7 +766,7 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
         if (!sHead && need() + hHead <= rest) sHead = true
         if (sHead && headTv.maxLines != headLines) headTv.maxLines = headLines
         line.oshow(false); grid.oshow(sGrid); info.oshow(sInfo); blockedTv.oshow(sBlock); headTv.oshow(sHead); chart.oshow(sChart); bar.oshow(sBar)
-        meta.oshow(sMeta); audit.oshow(sAudit); scroll.oshow(sHist); disclaimer.oshow(sDisc)
+        meta.oshow(sMeta); audit.oshow(sAudit); salas.oshow(sSalas); scroll.oshow(sHist); disclaimer.oshow(sDisc)
         // chart and history share what is left; alone, either takes it all
         val cl = chart.layoutParams as LinearLayout.LayoutParams; var ch = 0; var cw = 1f
         if (sChart && sHist) { val flex = rest - need() + chartMin + histMin

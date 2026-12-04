@@ -13,6 +13,7 @@ import btc.engine.OracleLevel
 import btc.engine.ScalpProfile
 import btc.engine.ScalpProfiles
 import btc.engine.ScalpStats
+import btc.engine.SuperRoomStats
 import btc.overlay.ui.Form.slider
 import btc.overlay.ui.Form.toggle
 import btc.overlay.ui.Theme
@@ -106,6 +107,13 @@ class SettingsActivity : Activity() {
                 label("Agressividade das entradas do Oráculo"); pick(OracleLevel.entries.filter { it != OracleLevel.REFERENCIA }, prefs.oracleLevel, { it.label }) { prefs.oracleLevel = it; build() }
                 addView(text(prefs.oracleLevel.let { "Consenso mínimo ${it.dirScore} · leitura rápida ${it.fastScore} · a leitura precisa durar ${it.holdSeconds} s dentro da vela. O nível muda só a sensibilidade para achar entradas: nunca o tamanho da posição. Mais sinais não significa mais acerto." + (ScalpStats.oracleLevels[it.name]?.let { s -> String.format(java.util.Locale("pt", "BR"), " Medido fora da amostra em BTCUSDT (candles fechados, custo incluído): %.0f operações por dia, %.0f%% terminaram com ganho, profit factor %.2f, resultado médio de US$ %.2f por operação por 1 BTC (US$ %.3f no lote 0,01).%s", s[0], s[1] * 100, s[2], s[3], s[3] / 100, if (s[3] < 0) " Resultado médio negativo: seguir todos os comandos perdeu dinheiro nesse período." else "") + " O aplicativo decide dentro do candle, não no fechamento: no teste curto desse modo (5 dias, leitura a cada 10 s) houve mais operações e o resultado médio foi pior, entre US$ −6,97 e −7,91 conforme o nível (docs/oracle-rapid-lab.md)." } ?: " Sem estatística medida para este nível.") }, 12f, Theme.MUTED, Theme.REGULAR), lp(top = 6))
                 sl("Opacidade do Oráculo", 30, 100, prefs.oracleAlpha, 2, { "$it%" }) { prefs.oracleAlpha = it }
+            }, lp(top = 14))
+            addView(section("Super Salas", "Cada um dos 150 traders das salas tem um assistente revisor: uma lista fixa de conferências aritméticas sobre os mesmos candles, com uma memória de contagens. Nada aprende no aparelho. Medido só em BTCUSDT; XAUUSD: não medido.") {
+                val st = SuperRoomStats; fun n(x: Double) = String.format(java.util.Locale("pt", "BR"), "%.2f", x).replace("-", "−")
+                sw("Super Salas: assistentes revisores e relatório (informação)", prefs.superRooms, "Mostra, na tela das salas e no Oráculo, a revisão de cada voto, o consenso ponderado, o contexto do mercado e a auditoria. Desligado, nada disso é calculado e as telas voltam a mostrar só as salas atuais.") { prefs.superRooms = it }
+                sw("Usar o consenso ponderado das Super Salas nos alertas das salas", prefs.superAlerts, "Desligado por padrão: os alertas seguem as salas atuais. No teste: ${n(st.useTestNet)} contra ${n(st.baseTestNet)} por operação a 1 BTC depois do custo de US$ ${n(st.cost)}, " +
+                    (if (st.beatsBaselineClearly) "diferença maior que dois erros-padrão" else "diferença dentro do ruído") + "; " + (if (st.paysCost) "alguma versão ficou acima de zero no teste, o que não garante resultado" else "nenhuma versão paga o custo") +
+                    ". Ligar troca o lado e a duração dos alertas das salas; não muda o Oráculo nem os sinais do painel. Só vale com a chave de cima ligada.") { prefs.superAlerts = it }
             }, lp(top = 14))
             addView(section("Aparência") {
                 label("Tema das janelas flutuantes"); pick(PanelTheme.entries, prefs.theme, { it.label }) { prefs.theme = it }

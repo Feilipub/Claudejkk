@@ -1,18 +1,40 @@
 package btc.overlay
 
 import android.app.Activity
+import android.app.Dialog
+import android.content.Context
 import android.content.Intent
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.Window
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import btc.engine.Assistant
+import btc.engine.Assistants
+import btc.engine.RoomContext
 import btc.engine.RoomStats
 import btc.engine.Rooms
 import btc.engine.RoomsDesk
+import btc.engine.SuperAudit
+import btc.engine.SuperRoomStats
+import btc.engine.SuperRooms
+import btc.engine.SuperView
+import btc.engine.TraderMemory
+import btc.engine.TraderPair
+import btc.engine.Verdict
 import btc.overlay.ui.HudView
 import btc.overlay.ui.Theme
+import btc.overlay.ui.Theme.dp
 import btc.overlay.ui.Theme.dpi
 import btc.overlay.ui.Ui.button
 import btc.overlay.ui.Ui.card
@@ -21,17 +43,56 @@ import btc.overlay.ui.Ui.segmented
 import btc.overlay.ui.Ui.text
 import java.util.Locale
 
-/** SALAS DE OPERAÇÃO: the three rooms, their fifty traders each, every rule and every live vote. */
+/**
+ * Avatar of a trader or of its assistant reviewer: a drawn disc in the colour of the style family with a short code inside, ringed in the
+ * colour of the current vote. Drawn here; no image asset and no face of anybody.
+ */
+class PairAvatar(ctx: Context) : View(ctx) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG); private val t = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER; typeface = Theme.BOLD; fontFeatureSettings = Theme.TNUM }
+    private var label = ""; private var fill = Theme.STROKE; private var ring = Theme.STROKE
+    /** [label] is the text inside the disc (a trader code such as "I-03"); [color] the disc, normally [familyColor]. */
+    fun set(label: String, color: Int) { this.label = label; fill = color; invalidate() }
+    /** Colour of the ring: the side of the current vote, or a neutral line. */
+    fun ring(color: Int) { if (color != ring) { ring = color; invalidate() } }
+    override fun onDraw(c: Canvas) {
+        val r = minOf(width, height) / 2f; val cx = width / 2f; val cy = height / 2f; val sw = r * 0.11f
+        p.style = Paint.Style.FILL; p.color = fill; c.drawCircle(cx, cy, r - sw, p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = sw; p.color = ring; c.drawCircle(cx, cy, r - sw / 2, p)
+        t.textSize = r * 0.56f; c.drawText(label, cx, cy - (t.descent() + t.ascent()) / 2, t)
+    }
+    companion object {
+        /** One hue per style family (ten per room, shifted a little from room to room), dark enough for the white code; [soft] = the paler tone used for the assistant. */
+        fun familyColor(room: Int, family: Int, soft: Boolean = false) = Color.HSVToColor(floatArrayOf((family * 36f + room * 12f) % 360f, if (soft) 0.35f else 0.62f, if (soft) 0.42f else 0.52f))
+    }
+}
+
+/**
+ * SALAS DE OPERAÇÃO and, with the Super Salas on, the SUPER SALA of the selected room: the three rooms, their fifty traders each, every rule
+ * and every live vote; beside each trader its assistant reviewer, the weighted report of the room, the audit and what the lab measured.
+ * Everything Super Salas shows is information and review: the lab could not show it to be a better signal.
+ */
 class RoomsActivity : Activity() {
     private fun br(x: Double) = String.format(Locale("pt", "BR"), "%+.2f", x).replace("-", "−").replace("+", "+US$ ").replace("−", "−US$ ")
     private val h = Handler(Looper.getMainLooper()); private val br = Locale("pt", "BR")
     private lateinit var status: TextView; private lateinit var roomHead: TextView; private lateinit var list: LinearLayout
     private val voteViews = ArrayList<TextView>(); private var room = 0; private lateinit var hud: HudView
+    // ---- Super Salas: rows are built once per room; their texts change only when the published reading changes ----
+    private lateinit var prefs: Prefs; private var superOn = false
+    private val assistants: List<Assistant>? by lazy { runCatching { Assistants.all }.getOrNull() }
+    private lateinit var superHead: TextView; private lateinit var auditTv: TextView
+    private val revViews = ArrayList<TextView>(); private val avatars = ArrayList<PairAvatar>(); private val relText = arrayOfNulls<String>(Rooms.SIZE)
+    private var shownView: SuperView? = null; private var shownLate = false; private var shownCtx = -1; private var shownFindings: Any? = null; private var shownReadings = -1; private var superState = -1
+    /** Refills the open trader × assistant dialog; null while none is open. The only place a pair's review text is asked for. */
+    private var dialogFill: ((SuperLive?) -> Unit)? = null
+    private fun n1(x: Double) = String.format(br, "%.1f", x).replace("-", "−"); private fun n2(x: Double) = String.format(br, "%.2f", x).replace("-", "−")
+    private fun sideWord(d: Int) = if (d > 0) "COMPRA" else if (d < 0) "VENDA" else "NEUTRO"
+    private fun TextView.put(s: CharSequence) { if (!TextUtils.equals(text, s)) text = s }
     private val tick = object : Runnable { override fun run() { refresh(); h.postDelayed(this, 1000) } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val prefs = Prefs(this)
+        prefs = Prefs(this); superOn = prefs.superRooms && prefs.symbol == "BTCUSDT" && assistants != null
+        superHead = text("", 12.5f, Theme.TEXT, Theme.REGULAR).apply { setLineSpacing(dpi(3).toFloat(), 1f) }; auditTv = text("", 12.5f, Theme.TEXT, Theme.REGULAR).apply { setLineSpacing(dpi(3).toFloat(), 1f) }
         status = text("", 14f, Theme.TEXT, Theme.MEDIUM).apply { setLineSpacing(dpi(3).toFloat(), 1f) }
         roomHead = text("", 13f, Theme.TEXT, Theme.MEDIUM); list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val col = LinearLayout(this).apply {
@@ -49,10 +110,20 @@ class RoomsActivity : Activity() {
                 addView(text("O que o laboratório mediu", 15f, android.graphics.Color.parseColor("#FBBF24"), Theme.MEDIUM))
                 addView(text("BTCUSDT M1 real, teste fora da amostra (fev–dez 2026), custo de US$ 6,40 por operação a 1 BTC: os alertas das salas acertaram " + Math.round(RoomStats.deskWin * 100) + "% depois do custo e tiveram em média " + br(RoomStats.deskGross - RoomStats.cost) + " por operação com alvo de 2 ATR, stop de 1 ATR e sem fechar na virada das salas (US$ 5,16 na primeira versão; cerca de 4 centavos no lote 0,01). Antes do custo o resultado médio foi de " + br(RoomStats.deskGross) + ": existe um pequeno sinal, menor que o spread, e ele depende de sair exatamente no stop. Saindo no fechamento do candle que tocou o stop, o resultado antes do custo cai para " + br(RoomStats.deskGrossStopClose) + "; contando só os casos em que esse fechamento é pior, para " + br(RoomStats.deskGrossStopWorse) + ". São cenários, não limites: a saída real pode ser pior. Por hora do dia o bruto ficou entre " + br(RoomStats.hourLow) + " e " + br(RoomStats.hourHigh) + "; nenhuma hora paga US$ 6,40. Seguindo todos os alertas, " + Math.round(RoomStats.lossDays * 100) + "% dos dias do teste fecharam no prejuízo; em mercado parado o alvo fica menor que o custo e toda operação perde. Com o seu custo de US$ " + String.format(java.util.Locale("pt", "BR"), "%.2f", Prefs(this@RoomsActivity).costBtc) + " (Configurações › Avisos), o resultado médio com stop exato seria " + br(RoomStats.deskGross - Prefs(this@RoomsActivity).costBtc) + " por operação. A duração de cada alerta (1, 2 ou 5 minutos) é a que foi menos ruim no histórico daquela combinação de salas. A leitura do candle em formação não foi medida. As salas informam; não garantem resultado.", 13f, Theme.TEXT, Theme.REGULAR), lp(top = 6))
             }, lp(top = 14))
+            if (superOn) {
+                addView(card(stroke = Color.parseColor("#78350F"), fill = Color.parseColor("#1C1408")).apply {
+                    addView(text("O que o laboratório mediu: Super Salas", 15f, Color.parseColor("#FBBF24"), Theme.MEDIUM))
+                    addView(text(superLabText(), 13f, Theme.TEXT, Theme.REGULAR), lp(top = 6))
+                }, lp(top = 14))
+                addView(card().apply { addView(text("Auditoria de inteligência", 15f, Theme.TEXT, Theme.MEDIUM)); addView(auditTv, lp(top = 6)) }, lp(top = 14))
+            } else addView(text(if (!prefs.superRooms) "Super Salas desligadas em Configurações: abaixo, as salas atuais, sem assistentes revisores." else if (prefs.symbol != "BTCUSDT") "Super Salas: não medido para ${prefs.symbol}. Só há histórico de BTCUSDT; abaixo, as salas atuais, sem assistentes revisores."
+                else "Super Salas indisponíveis: a tabela dos assistentes revisores não pôde ser lida. Abaixo, as salas atuais.", 12f, Theme.MUTED, Theme.REGULAR), lp(top = 14))
             addView(card().apply {
-                addView(text("Traders", 15f, Theme.TEXT, Theme.MEDIUM))
+                addView(text(if (superOn) "Super Sala: traders e assistentes revisores" else "Traders", 15f, Theme.TEXT, Theme.MEDIUM))
                 addView(segmented(Rooms.names.map { "Sala $it" }, 0) { room = it; build() }, lp(top = 10))
-                addView(roomHead, lp(top = 10)); addView(list, lp(top = 6))
+                addView(roomHead, lp(top = 10))
+                if (superOn) { addView(superHead, lp(top = 10)); addView(text("Toque em um par para ver o trader e o assistente lado a lado.", 11.5f, Theme.MUTED, Theme.REGULAR), lp(top = 8)) }
+                addView(list, lp(top = 6))
             }, lp(top = 14))
         }
         setContentView(ScrollView(this).apply { setBackgroundColor(Theme.BG); addView(col) })
@@ -60,24 +131,32 @@ class RoomsActivity : Activity() {
     }
 
     private fun build() {
-        list.removeAllViews(); voteViews.clear()
+        list.removeAllViews(); voteViews.clear(); revViews.clear(); avatars.clear(); shownView = null; shownCtx = -1; superState = -1
         for (t in Rooms.traders.filter { it.room == room }) {
             val st = RoomStats.traders[t.id]
             val measured = if (st == null) "sem medição" else String.format(br, "lucro depois do custo em %.1f%% de %,d chamadas (segurando 2 min, teste)", st.second * 100, st.first)
+            val a = if (superOn) assistants?.getOrNull(t.id - 1) else null
             list.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; setPadding(0, dpi(7), 0, dpi(7))
-                addView(text("${t.code} · ${t.style}\n${t.rule} · $measured", 12f, Theme.MUTED, Theme.REGULAR), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-                val v = text("–", 12f, Theme.MUTED, Theme.BOLD).apply { minWidth = dpi(74); gravity = android.view.Gravity.END }
+                if (a != null) { val av = PairAvatar(context).apply { set(t.code, PairAvatar.familyColor(t.room, ((t.id - 1) % Rooms.SIZE) / SuperRooms.VARIANTS)) }; avatars += av
+                    addView(av, LinearLayout.LayoutParams(dpi(36), dpi(36)).apply { marginEnd = dpi(10); gravity = Gravity.TOP }) }
+                addView(LinearLayout(context).apply { orientation = LinearLayout.VERTICAL
+                    addView(text("${t.code} · ${t.style}\n${t.rule} · $measured", 12f, Theme.MUTED, Theme.REGULAR))
+                    if (a != null) { val rv = text("Assistente revisor: ${a.specialty}", 11.5f, Theme.MUTED, Theme.MEDIUM); revViews += rv; addView(rv, lp(top = 3)) }
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                val v = text("–", 12f, Theme.MUTED, Theme.BOLD).apply { minWidth = dpi(74); gravity = Gravity.END }
                 voteViews += v; addView(v)
+                if (a != null) { isClickable = true; foreground = getDrawable(android.R.drawable.list_selector_background); setOnClickListener { openPair(t.id - 1) } }
             })
         }
         refresh()
     }
 
     private fun refresh() {
-        val live = LiveState.rooms[Prefs(this).symbol]; val v = live?.view?.takeIf { System.currentTimeMillis() - it.time < 15_000 }
+        if (superOn) refreshSuper()
+        val live = LiveState.rooms[prefs.symbol]; val v = live?.view?.takeIf { System.currentTimeMillis() - it.time < 15_000 }
         if (v == null) { status.text = if (live?.op != null) (if (live.op.dir > 0) "COMPRA" else "VENDA") + " · DADOS ATRASADOS · gerencie pela corretora" else if (LiveState.running) "Aguardando dados: as salas precisam de 140 candles de M1." else "A central está parada. Inicie a central para ver as salas ao vivo."
-            roomHead.text = Rooms.focus[room]; voteViews.forEach { it.text = "–"; it.setTextColor(Theme.MUTED) }; hud.set(0, 0, 0, "AGUARDANDO", ""); return }
+            roomHead.text = Rooms.focus[room]; voteViews.forEach { it.text = "–"; it.setTextColor(Theme.MUTED) }; avatars.forEach { it.ring(Theme.STROKE) }; hud.set(0, 0, 0, "AGUARDANDO", ""); return }
         val op = live.op
         (live.team ?: v.team()).let { hud.set(it.dir, it.buy, it.sell, it.label, "${it.buy} × ${it.sell}") }
         val line = if (op != null) (if (op.dir > 0) "COMPRA" else "VENDA") + " — " + RoomsDesk.label(op.minutes) + " · faltam " + ((op.end - System.currentTimeMillis()) / 1000).coerceAtLeast(0) + " s"
@@ -86,8 +165,148 @@ class RoomsActivity : Activity() {
             (live.last?.let { "\nÚltimo alerta: ${it.text} (${it.why})" } ?: "")
         val r = v.rooms[room]; roomHead.text = "Sala ${r.name}: ${r.focus}"
         r.votes.forEachIndexed { k, t -> val tv = voteViews.getOrNull(k) ?: return@forEachIndexed
-            tv.text = if (!t.available) "SEM DADOS" else if (t.dir > 0) "COMPRA" else if (t.dir < 0) "VENDA" else "NEUTRO"
-            tv.setTextColor(if (!t.available) Theme.MUTED else if (t.dir > 0) Theme.BUY else if (t.dir < 0) Theme.SELL else Theme.TEXT) }
+            tv.put(if (!t.available) "SEM DADOS" else if (t.dir > 0) "▲ COMPRA" else if (t.dir < 0) "▼ VENDA" else "· NEUTRO")
+            tv.setTextColor(if (!t.available) Theme.MUTED else if (t.dir > 0) Theme.BUY else if (t.dir < 0) Theme.SELL else Theme.TEXT)
+            avatars.getOrNull(k)?.ring(if (!t.available || t.dir == 0) Theme.STROKE else if (t.dir > 0) Theme.BUY else Theme.SELL) }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Super Salas
+    // ---------------------------------------------------------------------------------------------
+
+    /** The measured facts of the Super Salas lab, built from the generated constants (`docs/super-rooms-lab.md` has the full tables). */
+    private fun superLabText(): String { val st = SuperRoomStats
+        val filterTestNet = -4.32          // variant B (current rooms + the assistants' filter alone) on the test period: docs/super-rooms-lab.md, section 6, table "Teste", line "| B | A + filtro dos assistentes |"
+        return "Cada um dos 150 traders ganhou um assistente revisor: uma lista fixa de conferências aritméticas sobre os mesmos candles, escolhida para olhar o que a regra do trader não olha, com uma memória de contagens por contexto de mercado. " +
+            "Nada aprende no aparelho: pesos e memória de referência foram gerados no laboratório e não mudam.\n\n" +
+            "BTCUSDT M1 real. Tudo que foi ajustado saiu do período de escolha (dez 2024 a fev 2026); o teste (fev–dez 2026) não entrou em nenhum ajuste. Custo de US$ ${n2(st.cost)} por operação a 1 BTC. " +
+            "Salas atuais no teste: ${n2(st.baseTestNet)} por operação depois do custo, ${n1(st.baseTestPerDay)} operações por dia. " +
+            "Super Salas, versão em uso (${st.useName}: " + (if (st.use.weights && !st.use.filter && !st.use.decor) "só os pesos por família e contexto" else "filtro ${if (st.use.filter) "ligado" else "desligado"}, descorrelação ${if (st.use.decor) "ligada" else "desligada"}, pesos ${if (st.use.weights) "ligados" else "desligados"}") +
+            "): ${n2(st.useTestNet)} por operação depois do custo (${n2(st.useTestGross)} antes), ${n1(st.useTestPerDay)} operações por dia, ${Math.round(st.useTestWin * 100)}% com ganho depois do custo. " +
+            (if (st.beatsBaselineClearly) "A diferença passa de dois erros-padrão." else "A diferença de ${n2(st.useTestNet - st.baseTestNet)} por operação fica dentro do ruído: não dá para separar do acaso.") + " " +
+            (if (st.paysCost) "Alguma versão ficou acima de zero no teste; isso não garante resultado." else "Nenhuma versão paga o custo: todas perdem depois dele.") + " " +
+            "O filtro dos assistentes sozinho foi pior fora da amostra (${n2(filterTestNet)} contra ${n2(st.baseTestNet)})" + (if (st.use.filter) "." else ": por isso um voto com ressalva do assistente continua contando, e a revisão é mostrada como informação.") + " " +
+            "Em ${st.walkForwardFolds} trechos seguidos, a versão em uso ficou acima das salas atuais em ${st.walkForwardBetter} e acima de zero em ${st.walkForwardPositive}.\n\n" +
+            "Não medido: o candle em formação (marcado aqui como leitura antecipada), XAUUSD e qualquer outro ativo, e o tempo de avaliação no celular (no computador do laboratório: ${st.benchMeanMicros} µs em média; o tempo que aparece na auditoria é o medido neste aparelho). " +
+            "As Super Salas são informação e revisão, não um sinal melhor que o das salas atuais. Não garantem resultado." }
+
+    private fun verdictWord(p: TraderPair) = if (!p.available) "sem dados para a regra" else when (p.verdict) { Verdict.AGREE -> "CONCORDA"; Verdict.DISAGREE -> "DISCORDA"; Verdict.LATE -> "ATRASADO"; Verdict.NO_VOTE -> "sem voto para revisar" }
+    private fun verdictColor(p: TraderPair) = if (!p.available) Theme.MUTED else when (p.verdict) { Verdict.AGREE -> Theme.TEXT; Verdict.DISAGREE -> Theme.REVERSAL; Verdict.LATE -> Theme.EXIT; Verdict.NO_VOTE -> Theme.MUTED }
+
+    /** The trader's measured record in one context, from the generated reference memory (selection period, holding 2 candles): share of calls in profit after cost, with n. */
+    private fun reliability(m: TraderMemory, trader: Int, ctx: Int): String { val k = trader * RoomContext.COUNT + ctx; val n = m.prior.calls[k]
+        return if (n == 0) "neste contexto: sem chamadas medidas" else if (n < TraderMemory.MIN_CELL) "neste contexto: só $n chamadas medidas, sem conclusão"
+            else String.format(br, "neste contexto: %.0f%% de %,d chamadas com ganho após o custo (escolha)", 100.0 * m.prior.wins[k] / n, n) }
+
+    /** Once a second. The header, the 50 reviewer lines and the audit are rewritten only when the published reading (or its lateness) changed; no review text is built here. */
+    private fun refreshSuper() {
+        val s = LiveState.superRooms[prefs.symbol]; val now = System.currentTimeMillis()
+        if (s == null) {
+            if (superState != 0) { superState = 0; shownView = null; shownCtx = -1; shownFindings = null
+                superHead.put(if (LiveState.running) "Super Sala: aguardando a primeira leitura (${SuperRooms.CANDLES} candles de M1)." else "Super Sala: a central está parada. Inicie a central para ver os assistentes revisores ao vivo.")
+                auditTv.put("Sem leitura das Super Salas nesta sessão: nada foi auditado ainda.")
+                assistants?.let { all -> revViews.forEachIndexed { k, tv -> tv.put("Assistente revisor: ${all[room * Rooms.SIZE + k].specialty}"); tv.setTextColor(Theme.MUTED) } }; dialogFill?.invoke(null) }
+            return }
+        superState = 1
+        val late = s.stale || now - s.at > 15_000; val v = s.view
+        if (v !== shownView || late != shownLate) {
+            shownView = v; shownLate = late; val r = v.rooms[room]; val c = v.context
+            val fb = r.families.filter { it.dir > 0 }; val fs = r.families.filter { it.dir < 0 }
+            val unit = if (v.config.decor) "famílias ponderadas" else if (v.config.weights) "votos ponderados pelo peso da família neste contexto" else "votos, um por trader"
+            superHead.put((if (late) "DADOS ATRASADOS: esta é a leitura das " + java.text.SimpleDateFormat("HH:mm:ss", Locale.US).format(java.util.Date(s.at)) + ", não o mercado agora.\n" else "") +
+                "Sala ${r.name}, consenso ponderado (informação, não é sinal): ${r.label}\n" +
+                "compra ${n1(r.buy)} · venda ${n1(r.sell)} · neutro ${n1(r.neutral)} ($unit)\n" +
+                "Famílias em compra (${fb.size}): ${fb.joinToString(", ") { it.style }.ifEmpty { "nenhuma" }}\n" +
+                "Famílias em venda (${fs.size}): ${fs.joinToString(", ") { it.style }.ifEmpty { "nenhuma" }}\n" +
+                "Sem lado: ${r.families.size - fb.size - fs.size} de ${r.families.size} famílias\n" +
+                "Contexto: ${c.label} · ATR de ${String.format(br, "%.3f", c.atrPct)}% do preço · eficiência de ${RoomContext.ER_BARS} candles ${n2(c.er)}\n" +
+                "As três salas juntas: ${v.label}" + (if (v.dir == 0) "" else if (!v.closed) " · ANTECIPADO: candle ainda em formação (leitura não medida no laboratório), ${v.familiesOnSide} famílias do lado"
+                    else if (v.early) " · ANTECIPADO: só ${v.familiesOnSide} famílias do lado (menos de ${SuperRooms.EARLY_FAMILIES})" else " · CONFIRMADO: candle fechado, ${v.familiesOnSide} famílias do lado") + "\n" +
+                "O que invalida a sala: ${r.invalidation}\n" + "O que invalida o conjunto: ${v.invalidation}")
+            if (c.index != shownCtx) { shownCtx = c.index; for (k in 0 until Rooms.SIZE) relText[k] = reliability(s.memory, room * Rooms.SIZE + k, c.index) }
+            r.pairs.forEachIndexed { k, p -> val tv = revViews.getOrNull(k) ?: return@forEachIndexed
+                tv.put("Assistente ${p.assistant.specialty}: ${verdictWord(p)} · peso ${n2(p.weight)} · ${relText[k]}"); tv.setTextColor(verdictColor(p)) }
+            dialogFill?.invoke(s)
+        }
+        if (s.findings !== shownFindings || s.readings != shownReadings) { shownFindings = s.findings; shownReadings = s.readings
+            val bad = s.findings.filter { it.code != "TEMPO" && it.value > 0.0 }
+            auditTv.put((if (bad.isEmpty()) "Nenhum problema encontrado nesta sessão." else "${bad.size} ponto(s) de atenção nesta sessão: " + bad.joinToString(", ") { it.code.lowercase().replace('_', ' ') } + ".") +
+                " Conferido sobre ${s.readings} leitura(s) de candle fechado desta sessão (a auditoria guarda as últimas ${SuperAudit.WINDOW}): famílias que votam igual em mais de ${Math.round(SuperAudit.SAME_SHARE * 100)}% das leituras, " +
+                "assistentes que concordam com o seu trader em mais de ${Math.round(SuperAudit.SAME_SHARE * 100)}% dos votos (essas duas contas só acusam algo a partir de ${SuperAudit.MIN_CASES} casos), " +
+                "traders abaixo do medido no laboratório (a partir de ${SuperAudit.MIN_LIVE} chamadas neste aparelho), atraso dos dados e tempo da avaliação.\n" +
+                s.findings.joinToString("\n") { "• " + it.text } + "\nA auditoria só conta e mostra: não muda voto, peso nem alerta.") }
+    }
+
+    /** One speech bubble of the dialogue: the trader speaks from the left, the assistant reviewer from the right. [tag] is the small label above the text. */
+    private fun bubble(tag: String, body: String, right: Boolean, tagColor: Int): View = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        val b = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(dpi(10), dpi(8), dpi(10), dpi(9))
+            background = GradientDrawable().apply { cornerRadius = dp(12f); setColor(if (right) Color.parseColor("#1C1408") else Theme.CARD); setStroke(dpi(1), if (right) Color.parseColor("#78350F") else Theme.STROKE) }
+            addView(text(tag, 10.5f, tagColor, Theme.BOLD)); addView(text(body, 12.5f, Theme.TEXT, Theme.REGULAR), lp(top = 3)) }
+        val gap = View(context)
+        if (right) { addView(gap, LinearLayout.LayoutParams(0, 1, 0.14f)); addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.86f)) }
+        else { addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.86f)); addView(gap, LinearLayout.LayoutParams(0, 1, 0.14f)) }
+    }
+
+    /**
+     * Trader [g] (index in [Rooms.traders]) and its assistant reviewer side by side, then their dialogue on the current reading: the trader's
+     * rule and vote, each point of the review marked as agreement or disagreement with its numbers, the memory of this context, what this
+     * device recorded, and the joint conclusion. The review text is built here, for this one pair, and again only when the reading changes.
+     */
+    private fun openPair(g: Int) {
+        val t = Rooms.traders[g]; val a = assistants?.getOrNull(g) ?: return; val sp = Assistants.specialties[g / SuperRooms.VARIANTS]; val fam = (g % Rooms.SIZE) / SuperRooms.VARIANTS
+        val left = PairAvatar(this).apply { set(t.code, PairAvatar.familyColor(t.room, fam)) }; val right = PairAvatar(this).apply { set("rev", PairAvatar.familyColor(t.room, fam, soft = true)); ring(Theme.ACCENT) }
+        fun who(av: PairAvatar, title: String, name: String, body: String) = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL
+            addView(av, LinearLayout.LayoutParams(dpi(44), dpi(44))); addView(text(title, 10.5f, Theme.MUTED, Theme.BOLD), lp(top = 6)); addView(text(name, 14f, Theme.TEXT, Theme.BOLD), lp(top = 2)); addView(text(body, 12f, Theme.MUTED, Theme.REGULAR), lp(top = 4)) }
+        val talk = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val dialog = Dialog(this)
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dpi(16), dpi(16), dpi(16), dpi(14))
+            addView(LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL
+                addView(who(left, "TRADER ${t.code} · SALA ${Rooms.names[t.room].uppercase()}", t.style, "Regra fixa: ${t.rule}."), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                addView(who(right, "ASSISTENTE REVISOR", a.specialty, "Olha o que a regra do trader não vê. O ponto cego dela: ${sp.blind}. Conferências: ${a.checkCodes.joinToString(", ")}."), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dpi(12) }) })
+            addView(talk, lp(top = 12))
+            addView(text("Um assistente revisor é uma lista fixa de conferências aritméticas com uma memória de contagens. Ele não vota no mercado e nada aprende no aparelho. Informação, não garantia.", 11f, Theme.MUTED, Theme.REGULAR), lp(top = 12))
+            addView(button("Fechar", Theme.ACCENT, Theme.ACCENT, false) { dialog.dismiss() }, lp(top = 12, h = 44)) }
+        dialogFill = { s -> talk.removeAllViews(); fillPair(talk, left, t.room, g, s) }
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE); dialog.setContentView(ScrollView(this).apply { addView(col) })
+        dialog.setOnDismissListener { dialogFill = null }
+        dialogFill?.invoke(LiveState.superRooms[prefs.symbol])
+        dialog.show()
+        dialog.window?.let { w -> w.setBackgroundDrawable(GradientDrawable().apply { cornerRadius = dp(20f); setColor(Theme.BG); setStroke(dpi(1), Theme.STROKE) }); w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT) }
+    }
+
+    /** Writes the dialogue of pair [g] for reading [s] into [talk]. Main thread: this is where the pair's lazy review is computed. */
+    private fun fillPair(talk: LinearLayout, avatar: PairAvatar, room: Int, g: Int, s: SuperLive?) {
+        fun say(v: View, top: Int = 8) = talk.addView(v, lp(top = top))
+        if (s == null) { avatar.ring(Theme.STROKE); say(text(if (LiveState.running) "Aguardando a primeira leitura das Super Salas." else "A central está parada: não há leitura para revisar.", 12.5f, Theme.MUTED, Theme.REGULAR), 0); return }
+        val v = s.view; val p = v.rooms[room].pairs[g % Rooms.SIZE]; val t = p.trader; val late = s.stale || System.currentTimeMillis() - s.at > 15_000
+        avatar.ring(if (!p.available || p.dir == 0) Theme.STROKE else if (p.dir > 0) Theme.BUY else Theme.SELL)
+        if (late) say(text("DADOS ATRASADOS: o que segue é a última leitura recebida, não o mercado agora.", 12f, Theme.EXIT, Theme.BOLD), 0)
+        else if (!v.closed) say(text("Candle ainda em formação: leitura antecipada, pode mudar até o fechamento.", 12f, Theme.MUTED, Theme.REGULAR), 0)
+        val age = if (p.age <= 0) "apareceu neste candle" else if (p.age >= SuperRooms.AGE_BARS) "está de pé há ${p.age} candles ou mais" else "está de pé há ${p.age} candle${if (p.age > 1) "s" else ""}"
+        say(bubble("TRADER ${t.code}", if (!p.available) "Sem dados para a minha regra agora (${t.rule}): eu me abstenho." else if (p.dir == 0) "Neutro. A minha regra (${t.rule}) não acusa lado neste candle."
+            else "Voto ${sideWord(p.dir)}. A minha regra acusou: ${t.rule}. O voto $age.", false, if (p.dir > 0) Theme.BUY else if (p.dir < 0) Theme.SELL else Theme.MUTED))
+        val rv = p.review
+        if (rv.verdict == Verdict.NO_VOTE) say(bubble("ASSISTENTE ${p.assistant.specialty}", "Sem voto do trader, não há o que revisar agora.", true, Theme.MUTED))
+        else {
+            if (rv.points.isEmpty()) say(bubble("ASSISTENTE ${p.assistant.specialty}", "Nenhuma das minhas conferências passou do limite, nem a favor nem contra o voto.", true, Theme.MUTED))
+            for (pt in rv.points) say(bubble(if (pt.agrees) "CONCORDÂNCIA" else "DISCORDÂNCIA", pt.text.replaceFirstChar { it.uppercase() } + ".", true, if (pt.agrees) Theme.BUY else Theme.REVERSAL))
+            val pro = rv.points.count { it.agrees }; val con = rv.points.size - pro
+            say(bubble("VEREDITO DO ASSISTENTE", when (rv.verdict) { Verdict.AGREE -> "CONCORDA: $pro ponto(s) a favor e $con contra."; Verdict.DISAGREE -> "DISCORDA: $con ponto(s) contra e $pro a favor."
+                Verdict.LATE -> "ATRASADO: o movimento que o voto pede já aconteceu."; Verdict.NO_VOTE -> "" }, true, verdictColor(p)))
+        }
+        val k = g * RoomContext.COUNT + v.context.index; val liveCalls = s.memory.live.calls[k]; val reviewed = s.audit.reviewedVotes(g); val share = s.audit.agreeShare(g)
+        say(bubble("MEMÓRIA DO ASSISTENTE", rv.memory.replaceFirstChar { it.uppercase() } + ".\nReferência medida no período de escolha do laboratório, segurando ${TraderMemory.HOLD_BARS} candles, com custo de US$ ${n2(s.memory.cost)}. " +
+            (if (liveCalls == 0) "Neste aparelho, neste contexto: nenhuma chamada deste trader acompanhada até o fim ainda." else "O registro deste aparelho é só exibido e auditado: não muda voto nem peso.") + "\n" +
+            (if (reviewed == 0 || share.isNaN()) "Nesta sessão: nenhum voto deste trader revisado em candle fechado ainda." else "Nesta sessão: $reviewed voto(s) revisado(s) em candle fechado, concordância em ${Math.round(share * 100)}%."), true, Theme.ACCENT))
+        val filter = v.config.filter
+        say(text("CONCLUSÃO CONJUNTA", 10.5f, Theme.ACCENT, Theme.BOLD), 14)
+        say(text(if (!p.available) "O trader se absteve por falta de dados: nada entra na contagem da sala."
+            else if (p.dir == 0) "Sem voto: nada deste par entra em compra ou venda na sala."
+            else if (!p.counted) "Voto de ${sideWord(p.dir)} RETIRADO da contagem da sala: o assistente ${if (rv.verdict == Verdict.LATE) "considera a entrada atrasada" else "discorda"}."
+            else if (rv.verdict == Verdict.AGREE) "Voto de ${sideWord(p.dir)} CONTADO na sala com peso ${n2(p.weight)}" + (if (v.config.weights) " (o peso da família do trader neste contexto)" else "") + ". O assistente concorda."
+            else "Voto de ${sideWord(p.dir)} CONTADO na sala com peso ${n2(p.weight)}, com ressalva: o assistente ${if (rv.verdict == Verdict.LATE) "considera a entrada atrasada" else "discorda"}." +
+                (if (filter) "" else " Na versão em uso a revisão é informação e não tira o voto: no laboratório, tirar os votos com ressalva foi pior fora da amostra."), 12.5f, Theme.TEXT, Theme.REGULAR), 4)
     }
 
     override fun onResume() { super.onResume(); h.post(tick) }

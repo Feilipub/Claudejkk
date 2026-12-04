@@ -40,6 +40,11 @@ import btc.engine.RoomAlertKind
 import btc.engine.Rooms
 import btc.engine.RoomsDesk
 import btc.engine.RoomsView
+import btc.engine.SuperAudit
+import btc.engine.SuperModel
+import btc.engine.SuperRooms
+import btc.engine.SuperView
+import btc.engine.TraderMemory
 import btc.overlay.ui.RoomsWindow
 import btc.engine.OracleInput
 import btc.engine.OracleMessage
@@ -174,6 +179,7 @@ class OverlayService : Service() {
         prefs.runFlag = true; prefs.alive = System.currentTimeMillis(); WatchdogReceiver.schedule(this)
         savedRoom = prefs.roomOp; if (savedRoom!!.isNotEmpty()) roomsDesk.restore(savedRoom!!)          // the rooms' open operation survives a restart: its FECHE is still announced
         runCatching { loadSpread() }
+        runCatching { superMemory?.restore(prefs.superMemory) }          // what this device already saw of each trader; bad text is ignored by restore()
         runner = RobotRunner(this, robotH, main) { render() }.also { it.active = prefs.execEnabled }
         buildWindows()
         tone = runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, prefs.soundVolume) }.getOrNull()
@@ -205,6 +211,7 @@ class OverlayService : Service() {
         val c = prefs.engineConfig(); val sc = prefs.scalpConfig()
         engine = LiveEngine(c); btcDesk = ScalpDesk(Instrument.BTCUSDT, c, sc); goldDesk = ScalpDesk(Instrument.XAUUSD, c, sc)
         alerts.prefs = prefs.alertPrefs(); oracleViews.clear()
+        superOn = prefs.superRooms; superAlerts = superOn && prefs.superAlerts
         btcMind.reset(); goldMind.reset(); mindViews.clear()
         for (o in listOf(btcOracle, goldOracle)) { if (o.op == null) o.reset()          // a settings change never drops an operation being followed
             o.level = prefs.oracleLevel; o.memory.restore(prefs.oracleMemory(o.inst.symbol)) }
@@ -236,6 +243,39 @@ class OverlayService : Service() {
     // ---- operation rooms ----
     private val roomViews = HashMap<String, RoomsView?>(); private val roomsDesk = RoomsDesk(flipMs = 10_000); private var lastRoomAlert: RoomAlert? = null
     private var roomsWin: RoomsWindow? = null; private var roomMemo: RoomsView? = null; private var roomKey = 0L
+
+    // ---- Super Salas: information and review beside the rooms. Written by the worker thread only (the two switches and the restore of the memory also at start, before the feed exists); the screens read the SuperLive it publishes ----
+    @Volatile private var superOn = true; @Volatile private var superAlerts = false
+    // built on first use and guarded: a damaged generated table switches the Super Salas off, it never stops the service
+    private val superMemory: TraderMemory? by lazy { runCatching { TraderMemory(SuperModel.generated.prior) }.getOrNull() }
+    private val superAudit = SuperAudit()
+    private var superMemo: SuperView? = null; private var superKey = 0L; private var superMicros = 0L; private var superSeen = Long.MIN_VALUE
+    private var superDirty = false; private var superSavedAt = 0L; private var superFindingsAt = 0L
+    /** Failures in a row; at the third the Super Salas switch themselves off until the next reload, so a broken review never keeps an error on the screen. */
+    private var superFails = 0
+    /** The Super Salas reading of this update (null = off, late data or no reading) and, only with the opt-in, the view the alerts are fed with. */
+    private var superNow: SuperView? = null; private var superDesk: RoomsView? = null
+
+    /**
+     * Worker thread. The Super Salas reading of [candles], published in [LiveState.superRooms]. [rk] is the memo key of the plain rooms: the same
+     * candle with the same closed flag is not evaluated twice. The view's time is the candle's open time, as the memory needs it; the wall clock goes
+     * in [SuperLive.at]. A closed candle is fed once to the device memory and to the audit; the memory is written at most once a minute.
+     */
+    private fun superRooms(candles: List<Candle>, closed: Boolean, stale: Boolean, rk: Long, now: Long): SuperView? {
+        val mem = superMemory ?: return null; val lc = candles.lastOrNull() ?: return null; val prev = LiveState.superRooms["BTCUSDT"]
+        if (stale) {          // the last reading stays on the screens, marked late; nothing is evaluated or learned from late data
+            if (prev != null && !prev.stale) LiveState.superRooms["BTCUSDT"] = SuperLive(prev.view, prev.at, prev.evalMicros, true, superAudit.findings(mem, true, prev.evalMicros), superAudit.readings, mem, superAudit, superAlerts)
+            return null }
+        val key = rk * 2 + (if (closed) 1 else 0)
+        if (superMemo == null || key != superKey) { val t0 = System.nanoTime(); superMemo = SuperRooms.evaluate(candles, lc.openTime, memory = mem, closed = closed); superMicros = (System.nanoTime() - t0) / 1000; superKey = key }
+        val v = superMemo ?: run { LiveState.superRooms.remove("BTCUSDT"); return null }
+        if (closed && lc.openTime > superSeen) { superSeen = lc.openTime; mem.observe(v, lc.close); superAudit.observe(v); superDirty = true; superFindingsAt = 0L }
+        if (superDirty && now - superSavedAt >= 60_000) { superSavedAt = now; superDirty = false; prefs.superMemory = mem.save() }
+        val fresh = prev == null || prev.stale || now - superFindingsAt >= 1000          // the audit's counts are redone on a closed candle and at most once a second
+        if (fresh) superFindingsAt = now
+        LiveState.superRooms["BTCUSDT"] = SuperLive(v, now, superMicros, false, if (fresh) superAudit.findings(mem, false, superMicros) else prev!!.findings, superAudit.readings, mem, superAudit, superAlerts)
+        return v
+    }
 
     private fun showRooms() {
         if (roomsWin != null || !prefs.roomsVisible) return
@@ -273,6 +313,9 @@ class OverlayService : Service() {
         val lc = candles.lastOrNull(); val rk = if (lc == null) 0L else lc.openTime * 31 + lc.close.toBits() * 7 + lc.volume.toBits() + candles.size
         roomViews["BTCUSDT"] = if (stale) null else if (rk == roomKey && roomMemo != null) roomMemo!!.copy(time = now)      // same candle, same votes: 150 rules are not run twice
             else runCatching { Rooms.evaluate(candles, now) }.getOrNull().also { roomMemo = it; roomKey = rk }
+        // Super Salas beside the rooms: a failure here is logged and shown, and the signals, the rooms and their alerts go on without it
+        superNow = if (superOn) runCatching { superRooms(candles, closed, stale, rk, now).also { superFails = 0 } }.onFailure { err("SUPER_SALAS", it); if (++superFails >= 3) superOn = false }.getOrNull() else { if (superMemo != null || LiveState.superRooms.isNotEmpty()) { superMemo = null; LiveState.superRooms.clear() }; null }
+        superDesk = if (superAlerts) runCatching { superNow?.asRoomsView?.copy(time = now) }.getOrNull() else null          // opt-in only: the weighted side, key and plan in the shape the alerts take
         var up = btcDesk.update(candles, closed, q?.spread ?: Double.NaN, stale, problems, f, nowMs = now); btcRecent = candles.takeLast(30)
         up = ScalpDesk.Update(up.signal.copy(latencyMicros = (System.nanoTime() - t0) / 1000), up.panel, up.trades, up.opened, up.change, up.features)
         val fd = feed
@@ -332,7 +375,7 @@ class OverlayService : Service() {
         for (t in od.drainTrades()) log.event("ORACLE_TRADE", t.exitTime, "$sym ${t.level.name} ${t.dir} ${t.why} ${t.kind} entry=${t.entry} exit=${t.exit} net=${"%.2f".format(java.util.Locale.US, t.net)} bars=${t.bars} sec=${t.second}")
         if (closedCandle && up.panel != null) prefs.saveOracleMemory(sym, od.memory.serialize())
         if (said.isNotEmpty()) main.post { said.forEach { deliverOracle(it, audible) } }
-        val rv = roomViews[sym]
+        val plain = roomViews[sym]; val rv = if (sym == "BTCUSDT") superDesk ?: plain else plain          // alerts and strip: the plain rooms, unless the user opted for the weighted consensus
         if (sym == "BTCUSDT") {
             val ra = roomsDesk.update(if (stale || !connected) null else rv, g.price, now, maxOf(g.price, ex?.first ?: g.price), minOf(g.price, ex?.second ?: g.price), blind = stale)      // without data only the clock runs: the time exit is still announced
             if (ra.isNotEmpty()) { lastRoomAlert = ra.last(); lastRoomClose = ra.lastOrNull { it.kind == RoomAlertKind.FECHE } ?: lastRoomClose; ra.forEach { a -> main.post { deliverRoom(a) } }       // both texts at once; the gate replays the entry's buzz when the FECHE buzz ends
@@ -342,7 +385,7 @@ class OverlayService : Service() {
         } else LiveState.rooms[sym] = RoomsLive(rv, null, null, rv?.team())
         if (sym == "BTCUSDT" && ((!(stale || !connected) && up.panel != null && up.features != null) || (roomsDesk.op == null && od.op == null))) { carryHigh = Double.NaN; carryLow = Double.NaN }          // gold never clears what BTC carries
         btcMind.cost = prefs.costBtc.toDouble()          // sentences about "paying the cost" use the user's own cost; no rule reads it
-        runCatching { mindViews[sym] = (if (sym == "XAUUSD") goldMind else btcMind).update(ov, roomViews[sym], if (sym == "BTCUSDT") roomsDesk.op else null, g.pos?.dir ?: g.early, said, od.wisdom, now) }.onFailure { log.event("MIND_ERROR", now, it.toString().replace(',', ' ')) }          // the voice must never take the signals down with it
+        runCatching { mindViews[sym] = (if (sym == "XAUUSD") goldMind else btcMind).update(ov, roomViews[sym], if (sym == "BTCUSDT") roomsDesk.op else null, g.pos?.dir ?: g.early, said, od.wisdom, now, if (sym == "BTCUSDT") superNow else null) }.onFailure { log.event("MIND_ERROR", now, it.toString().replace(',', ' ')) }          // the voice must never take the signals down with it
         // spoken: only a sentence written in this very update, in its short form; an entry or exit cuts whatever was being said
         if (audible && prefs.sound && sym == prefs.symbol && prefs.oracleVoice && ttsOk) mindViews[sym]?.talk?.firstOrNull { it.time == now && it.spoken.isNotEmpty() }?.let { l ->
             runCatching { tts?.speak(l.spoken, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "o" + l.time) } }
@@ -561,7 +604,7 @@ class OverlayService : Service() {
         val secs = (60 - (System.currentTimeMillis() / 1000) % 60).toInt()
         val alert = lastAlert.takeIf { System.currentTimeMillis() - lastAlertAt < 10_000 } ?: ""
         panel.apply(PanelData(up?.signal, if (gold) null else conn, secs, if (gold) "Corretora (tela do MetaTrader)" else "Binance", alert, if (gold) goldRecent else btcRecent, if (gold) "" else roomTag(true)))
-        icon?.set(up?.panel); spec?.set(up?.panel, desk.timeline.changes); oracleWin?.set(oracleViews[sym], mindViews[sym], if (gold) "" else roomTag(false)); roomsWin?.set(LiveState.rooms[sym])
+        icon?.set(up?.panel); spec?.set(up?.panel, desk.timeline.changes); oracleWin?.set(oracleViews[sym], mindViews[sym], if (gold) "" else roomTag(false), LiveState.superRooms[sym]); roomsWin?.set(LiveState.rooms[sym], LiveState.superRooms[sym])
         LiveState.conn = conn; LiveState.stale = feed?.isStale() ?: true
         val ro = RobotHub.output; strip?.apply(ro)
         if (root.isAttachedToWindow) { val loc = IntArray(2); root.getLocationOnScreen(loc); RobotHub.panelBox = Box(loc[0], loc[1], loc[0] + root.width, loc[1] + root.height) } else RobotHub.panelBox = null

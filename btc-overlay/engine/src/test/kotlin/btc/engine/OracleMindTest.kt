@@ -82,4 +82,18 @@ class OracleMindTest {
         val d = RoomsDesk(0, 0, 2.0, 1.0, 0.0, false, false); d.restore(saved); assertTrue(d.restored)
         assertTrue(d.update(RoomsView(0, emptyList(), 1, 0, RoomPlan(2, 1000, 0.4, -3.0), 105.0, 2.0), 105.0, 60_000, 105.0, 97.0).single().why.startsWith("stop")); assertTrue(!d.restored)
     }
+    @Test fun with_a_super_view_the_rooms_voice_names_who_sustains_its_side_and_nothing_else_changes() {
+        val cl = List(200) { 100_000.0 + 900 * kotlin.math.sin(it / 23.0) + 260 * kotlin.math.sin(it / 5.0) + it * 1.5 }
+        val cs = cl.mapIndexed { i, c -> val o = if (i == 0) c else cl[i - 1]; val v = 8.0 + (i % 11); Candle(Fixtures.T0 + i * 60_000L, o, maxOf(o, c) + 6 + i % 5, minOf(o, c) - 6 - i % 3, c, v, 100.0, v * 0.5, c) }
+        val sv = SuperRooms.evaluate(cs, cs.last().openTime)!!
+        for (d in listOf(1, -1)) {
+            val plain = mind().update(view(cons(d, 0.5 * d)), rooms(d), null, d, emptyList(), OracleWisdom(), 10_000); val sup = mind().update(view(cons(d, 0.5 * d)), rooms(d), null, d, emptyList(), OracleWisdom(), 10_000, sv)
+            assertEquals(plain.dir, sup.dir); assertEquals(plain.verdict, sup.verdict); assertEquals(plain.talk.map { it.text }, sup.talk.map { it.text }); assertEquals(plain.voices.dropLast(1), sup.voices.dropLast(1))
+            val names = sv.rooms.filter { it.dir == d }.map { it.name }; val detail = sup.voices.last().detail
+            assertTrue(detail.startsWith(plain.voices.last().detail)); assertTrue(detail.contains("consenso ponderado")); assertTrue(names.all { detail.contains(it) })
+            assertTrue(if (names.isEmpty()) detail.contains("nenhuma sala sustenta") else detail.contains("sustenta"))
+        }
+        // no side in the rooms: nothing to sustain, the detail is the plain one
+        assertEquals(mind().update(view(cons(1, 0.5)), rooms(0), null, 1, emptyList(), OracleWisdom(), 10_000).voices.last().detail, mind().update(view(cons(1, 0.5)), rooms(0), null, 1, emptyList(), OracleWisdom(), 10_000, sv).voices.last().detail)
+    }
 }
