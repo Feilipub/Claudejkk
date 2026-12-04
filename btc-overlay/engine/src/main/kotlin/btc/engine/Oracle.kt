@@ -63,7 +63,53 @@ data class Projection(
     val reversalRisk: Level, val samples: Int,
     /** The historical spread is wide: show the zone, not a single price. */
     val wide: Boolean, val basis: String,
-)
+) {
+    /** Reward to risk: distance to the target divided by the distance to the invalidation (NaN when there is no stop distance). */
+    val rr get() = Oracle.rr(abs(target - price), abs(price - invalidation))
+    /** Share of target-before-stop outcomes needed to break even after the round-trip [cost] (see [Oracle.breakEven]). */
+    fun breakEven(cost: Double) = Oracle.breakEven(abs(target - price), abs(price - invalidation), cost)
+    /** The whole distance to the target does not pay the round-trip [cost]. */
+    fun targetBelowCost(cost: Double) = abs(target - price) <= cost
+}
+
+/**
+ * Knobs of the Oráculo SIGNAL (target, stop, filters, exits). The defaults come from [OracleSignalStats], written by the
+ * signal lab (`Backtest signal`) under its adoption rule; [LEGACY] is the behaviour before that lab and restores it.
+ */
+data class OracleSignal(
+    /** Stop distance in ATR of the entry candle. */
+    val stopAtr: Double = OracleSignalStats.stopAtr,
+    /** Fixed target distance in ATR; 0 = the projected target (median past excursion of the condition). */
+    val targetAtr: Double = OracleSignalStats.targetAtr,
+    /** No entry while the ATR is below this many times the round-trip cost (0 = no floor). */
+    val minAtrCost: Double = OracleSignalStats.minAtrCost,
+    /** A reading that flips to the other side closes the operation. */
+    val flipExit: Boolean = OracleSignalStats.flipExit,
+    /** After a flip exit, candles during which the new side is not entered (0 = it may enter on the same reading). */
+    val flipWait: Int = OracleSignalStats.flipWait,
+    /** No entry when the absolute consensus score is at or above this (a value above 1 = no cap). */
+    val scoreCap: Double = OracleSignalStats.scoreCap,
+    /** Time exit at the projection's upper candle estimate + 1 instead of [Oracle.HORIZON] candles. */
+    val timeByProjection: Boolean = OracleSignalStats.timeByProjection,
+) {
+    companion object { /** The signal as it was before the signal lab: median target, 1 ATR stop, flip exits, no filters, 10-candle limit. */ val LEGACY = OracleSignal(Oracle.INVALID_ATR, 0.0, 0.0, true, 0, 9.0, false) }
+}
+
+/**
+ * What the signal lab counted for one level: of [n] operations, [target] ended at the target and [stop] at the stop (shares of
+ * all operations; the rest ended by a reading flip or by time). [share] is target / (target + stop). Closed candles only,
+ * test period: a count of the past, not a chance.
+ */
+data class MeasuredHit(val share: Double, val n: Int, val target: Double, val stop: Double,
+                       /** Mean break-even share of the same operations, at the cost the lab used. */
+                       val breakEven: Double, val label: String = LABEL) {
+    companion object {
+        /** The words that must go with the number wherever it is shown. */
+        const val LABEL = "candle fechado, período de teste"
+        /** The lab's count for [symbol] at [level]; null = not measured (every instrument but BTCUSDT). */
+        fun of(symbol: String, level: OracleLevel): MeasuredHit? = OracleSignalStats.levels["$symbol/${level.name}"]?.let { MeasuredHit(it[3], it[0].toInt(), it[1], it[2], it[4]) }
+    }
+}
 
 data class OracleMessage(val time: Long, val symbol: String, val state: OracleState, val text: String, val dir: Int,
                          /** Entry time of the Oráculo operation this message refers to (0 = none). */
@@ -83,7 +129,18 @@ data class OracleOp(
     val projected: Boolean, val projection: Projection?, val reason: String, val strength: Int, val score0: Double, val second: Int, val level: OracleLevel,
     /** What detected it: CONSENSO, RAPIDA (fast families) or MOTOR (main engine). */
     val kind: String = "CONSENSO",
-)
+    /** Round-trip cost per unit the desk was using at the entry (0 = not given). */
+    val cost: Double = 0.0,
+    /** The lab's measured target-before-stop count for the level in use; null = not measured for this instrument. */
+    val measuredHit: MeasuredHit? = null,
+) {
+    /** Reward to risk: target distance / stop distance. */
+    val rr get() = Oracle.rr(abs(target - entry), abs(entry - stop))
+    /** Share of target-before-stop outcomes needed to break even after [cost]; above 1 = the target cannot pay it. */
+    val breakEven get() = Oracle.breakEven(abs(target - entry), abs(entry - stop), cost)
+    /** The whole distance to the target does not pay the round-trip cost. */
+    val targetBelowCost get() = abs(target - entry) <= cost
+}
 
 /** A finished Oráculo operation. [net] is per 1 unit of the instrument after the round-trip cost. */
 data class OracleTrade(val dir: Int, val entryTime: Long, val exitTime: Long, val entry: Double, val exit: Double, val net: Double, val bars: Int,
@@ -146,6 +203,10 @@ data class OracleView(
     val audit: List<String> = emptyList(),
     /** Why entries are blocked right now (empty = not blocked). */
     val blocked: String = "",
+    /** Round-trip cost per unit the desk is using (for [Projection.breakEven] and [Projection.targetBelowCost]). */
+    val cost: Double = 0.0,
+    /** The lab's measured target-before-stop count for [level]; null = not measured for this instrument. */
+    val measuredHit: MeasuredHit? = null,
 )
 
 object Oracle {
@@ -159,6 +220,16 @@ object Oracle {
     const val FRESH_BARS = 1
     /** The target must be at least this many times the round-trip cost away. */
     const val MIN_REWARD = 3.0
+
+    /** Reward to risk of a target and a stop given as distances from the entry; NaN when there is no stop distance. */
+    fun rr(targetDist: Double, stopDist: Double) = if (stopDist > 0) targetDist / stopDist else Double.NaN
+
+    /**
+     * Share of operations that must reach the target before the stop to break even after the round-trip [cost]: a win pays
+     * targetDist - cost, a loss takes stopDist + cost, so p = (stopDist + cost) / (targetDist + stopDist). Above 1 means the
+     * target does not pay the cost at all. NaN when a distance is not positive. Other exits (flip, time) are not in this arithmetic.
+     */
+    fun breakEven(targetDist: Double, stopDist: Double, cost: Double) = if (targetDist > 0 && stopDist > 0) (stopDist + cost) / (targetDist + stopDist) else Double.NaN
 
     /**
      * Families of specialists that read the same kind of information. A family counts as one voice, so
@@ -296,7 +367,11 @@ class SpecialistMemory(private val cost: Double) {
  */
 class OracleDesk(val inst: Instrument, var level: OracleLevel = OracleLevel.AGRESSIVO, private val clock: () -> Long = { 0L },
                  /** The Oráculo's own rules about its own behaviour; each one only vetoes when the lab switched it on. */
-                 val wisdom: OracleWisdom = OracleWisdom(), private val config: () -> EngineConfig) {
+                 val wisdom: OracleWisdom = OracleWisdom(),
+                 /** Target, stop, filters and exits of the signal; [OracleSignal.LEGACY] restores the behaviour before the signal lab. */
+                 val signal: OracleSignal = OracleSignal(), private val config: () -> EngineConfig) {
+    /** Round-trip cost per unit used by the cost gates, the virtual results and the display fields; the app may set the user's own. */
+    @Volatile var cost: Double = inst.defaultCost
     private val history = ArrayDeque<OracleMessage>()
     var op: OracleOp? = null; private set
     val memory = SpecialistMemory(inst.defaultCost)
@@ -304,12 +379,12 @@ class OracleDesk(val inst: Instrument, var level: OracleLevel = OracleLevel.AGRE
     private val done = ArrayList<OracleTrade>()
     private var record = OracleRecord()
     private var formDir = 0; private var formSince = 0L; private var formSeen = 0L; private var formBar = 0L; private var fresh = false
-    private var blockDir = 0; private var blockUntilBar = Long.MIN_VALUE
+    private var blockDir = 0; private var blockUntilBar = Long.MIN_VALUE; private var flipDir = 0; private var flipUntilBar = Long.MIN_VALUE
     private val saidOnce = HashSet<String>(); private var saidBlock = ""
     private var state = OracleState.ANALISANDO; private var command = OracleCommand.NENHUM; private var commandMsg: OracleMessage? = null
     private var tick: OracleTick? = null; private var memBar = Long.MIN_VALUE
 
-    fun reset() { wisdom.reset(); history.clear(); op = null; done.clear(); record = OracleRecord(); formDir = 0; fresh = false; blockDir = 0; blockUntilBar = Long.MIN_VALUE; saidOnce.clear(); saidBlock = ""
+    fun reset() { wisdom.reset(); history.clear(); op = null; done.clear(); record = OracleRecord(); formDir = 0; fresh = false; blockDir = 0; blockUntilBar = Long.MIN_VALUE; flipDir = 0; flipUntilBar = Long.MIN_VALUE; saidOnce.clear(); saidBlock = ""
         state = OracleState.ANALISANDO; command = OracleCommand.NENHUM; commandMsg = null; tick = null }
     fun drainTrades(): List<OracleTrade> { val l = done.toList(); done.clear(); return l }
 
@@ -325,7 +400,7 @@ class OracleDesk(val inst: Instrument, var level: OracleLevel = OracleLevel.AGRE
     }
 
     private fun close(o: OracleOp, px: Double, why: String, kind: String, out: MutableList<OracleMessage>) {
-        val t = tick!!; val net = (px - o.entry) * o.dir - inst.defaultCost; val bars = (t.bar - o.bar).toInt()
+        val t = tick!!; val net = (px - o.entry) * o.dir - cost; val bars = (t.bar - o.bar).toInt()
         done += OracleTrade(o.dir, o.time, t.time, o.entry, px, net, bars, kind, o.second, o.level, o.kind)
         record = OracleRecord(record.ops + 1, record.wins + (if (net > 0) 1 else 0), record.targets + (if (kind == "ALVO") 1 else 0), record.stops + (if (kind == "STOP") 1 else 0), record.net + net)
         op = null; saidOnce.clear(); wisdom.onTrade(done.last())
@@ -352,7 +427,7 @@ class OracleDesk(val inst: Instrument, var level: OracleLevel = OracleLevel.AGRE
     private fun noteRooms(v: RoomsView?) { roomsNote = if (v == null) "" else " Salas: " + v.rooms.joinToString(", ") { "${it.name} ${it.label.lowercase()} (${it.buy}×${it.sell})" } + "." }
 
     fun step(t: OracleTick, project: (Int, Boolean) -> Projection?): List<OracleMessage> {
-        tick = t; val out = ArrayList<OracleMessage>(); val lv = level; val c = t.cons
+        tick = t; val out = ArrayList<OracleMessage>(); val lv = level; val c = t.cons; val sg = signal; val cost = cost
         // ---- exits by price: the stop is checked first (pessimistic when one update spans both) ----
         op?.let { o ->
             val adverse = if (o.dir > 0) t.low else t.high; val fav = if (o.dir > 0) t.high else t.low
@@ -366,29 +441,32 @@ class OracleDesk(val inst: Instrument, var level: OracleLevel = OracleLevel.AGRE
         val ready = det != 0 && det == formDir && (t.closed || (lv.intrabar && t.time - formSince >= lv.holdSeconds * 1000L))
         // ---- exits by reading ----
         op?.let { o ->
-            if (ready && det == -o.dir) close(o, t.price, "Leitura virou para ${side(det)} ($how).", "REVERSAO", out)
-            else if ((t.closed && t.bar - o.bar >= Oracle.HORIZON) || t.bar - o.bar > Oracle.HORIZON) close(o, t.price, "Movimento não chegou ao alvo em ${Oracle.HORIZON} candles.", "TEMPO", out)
+            val limit = if (sg.timeByProjection) o.projection?.let { it.barsHigh + 1 } ?: Oracle.HORIZON else Oracle.HORIZON
+            if (sg.flipExit && ready && det == -o.dir) { close(o, t.price, "Leitura virou para ${side(det)} ($how).", "REVERSAO", out); if (sg.flipWait > 0) { flipDir = det; flipUntilBar = t.bar + sg.flipWait - 1 } }
+            else if ((t.closed && t.bar - o.bar >= limit) || t.bar - o.bar > limit) close(o, t.price, "Movimento não chegou ao alvo em $limit candles.", "TEMPO", out)
         }
         // ---- stage 2: validation, then the entry command ----
         val cur = op
         // an entry is called when a reading APPEARS, never because an old one is still standing: at most [FRESH_BARS] candles after it showed up
-        if (cur == null && ready && fresh && t.bar - formBar <= Oracle.FRESH_BARS && !(det == blockDir && t.bar <= blockUntilBar)) {
-            val stopDist = Oracle.INVALID_ATR * t.atr; val p = project(det, c.strong)
-            val target = p?.target?.let { t.price + det * abs(it - p.price) } ?: (t.price + det * stopDist)
+        if (cur == null && ready && fresh && t.bar - formBar <= Oracle.FRESH_BARS && !(det == blockDir && t.bar <= blockUntilBar) && !(det == flipDir && t.bar <= flipUntilBar)) {
+            val stopDist = sg.stopAtr * t.atr; val p = project(det, c.strong); val fixed = sg.targetAtr > 0
+            val target = if (fixed) t.price + det * sg.targetAtr * t.atr else p?.target?.let { t.price + det * abs(it - p.price) } ?: (t.price + det * Oracle.INVALID_ATR * t.atr)
             val why = when {
                 t.block.isNotEmpty() -> t.block
                 t.atr.isNaN() || t.atr <= 0 -> "volatilidade não medida"
-                stopDist < 2 * inst.defaultCost -> "stop de ${fmt(stopDist)} ficaria dentro do custo"
-                abs(target - t.price) < Oracle.MIN_REWARD * inst.defaultCost -> "alvo a ${fmt(abs(target - t.price))} não paga o custo da operação"
+                stopDist < 2 * cost -> "stop de ${fmt(stopDist)} ficaria dentro do custo"
+                abs(target - t.price) < Oracle.MIN_REWARD * cost -> "alvo a ${fmt(abs(target - t.price))} não paga o custo da operação"
+                sg.minAtrCost > 0 && t.atr < sg.minAtrCost * cost -> "volatilidade baixa: o candle médio de ${fmt(t.atr)} não chega a ${String.format(java.util.Locale.US, "%.0f", sg.minAtrCost)} vezes o custo"
+                abs(c.score) >= sg.scoreCap -> "consenso esticado demais para entrar"
                 else -> wisdom.veto(det, t.time, t.rooms?.invoke() ?: 0)
             }
             if (why.isNotEmpty()) {
                 if (saidBlock != why) { saidBlock = why; out += say(OracleState.BLOQUEADA, OracleCommand.ATENCAO, "$name: ATENÇÃO. Entrada de ${side(det)} bloqueada: $why.", det, 0) }
             } else {
                 val strength = (100 * minOf(1.0, maxOf(abs(c.score), abs(c.fast)) / 0.8)).roundToInt()
-                val o = OracleOp(det, t.price, t.time, t.bar, t.atr, t.price - det * stopDist, target, p != null, p, how, strength, maxOf(abs(c.score), 0.05), t.second, lv, kind)
+                val o = OracleOp(det, t.price, t.time, t.bar, t.atr, t.price - det * stopDist, target, p != null && !fixed, p, how, strength, maxOf(abs(c.score), 0.05), t.second, lv, kind, cost, MeasuredHit.of(inst.symbol, lv))
                 op = o; saidOnce.clear(); fresh = false; wisdom.onEntry(t.time)
-                val tgt = if (p != null) "Alvo projetado ${fmt(target)} em ${p.barsLow} a ${p.barsHigh} candles (chance histórica ${(p.probability * 100).roundToInt()}%)" else "Alvo técnico ${fmt(target)} (1 ATR, sem histórico para projetar)"
+                val tgt = if (fixed) "Alvo fixo ${fmt(target)} (${String.format(java.util.Locale.US, "%.2f", sg.targetAtr)} ATR)" else if (p != null) "Alvo projetado ${fmt(target)} em ${p.barsLow} a ${p.barsHigh} candles (chance histórica ${(p.probability * 100).roundToInt()}%)" else "Alvo técnico ${fmt(target)} (1 ATR, sem histórico para projetar)"
                 out += say(OracleState.ATIVA, if (det > 0) OracleCommand.COMPRA else OracleCommand.VENDA,
                     "$name: ${side(det).uppercase()} VALIDADA a ${fmt(t.price)}. Entre no scalp. Motivo: $how. $tgt. Stop técnico ${fmt(o.stop)}. Força $strength.$roomsNote", det, o.time)
             }
@@ -479,7 +557,7 @@ class OracleDesk(val inst: Instrument, var level: OracleLevel = OracleLevel.AGRE
         val held = if (formDir != 0 && o == null) ((now - formSince) / 1000).toInt().coerceAtLeast(0) else 0
         return OracleView(inst.symbol, now, state, history.firstOrNull(), cons, proj, un, history.toList(), path, if (o != null) listOf(o.target) else emptyList(), px,
             command, commandMsg, o, if (o != null) (sig.time / 60_000 - o.bar).toInt().coerceAtLeast(0) else 0, if (o != null) (px - o.entry) * o.dir else 0.0, level,
-            if (o == null) formDir else 0, held, level.holdSeconds, strength, mom, proj?.reversalRisk, record, audit, blocked)
+            if (o == null) formDir else 0, held, level.holdSeconds, strength, mom, proj?.reversalRisk, record, audit, blocked, cost, MeasuredHit.of(inst.symbol, level))
     }
 
     companion object { /** Exchange event -> app delay above which no entry is called. */ const val MAX_FEED_LATENCY = 1500L; /** An operation without any valid data for this long is dropped. */ const val NO_DATA_MS = 120_000L }
