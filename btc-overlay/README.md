@@ -2,6 +2,14 @@
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
 
+## 7.1.1 — Design: Oráculo e botões de escolha
+
+Só exibição. Telas conferidas em imagens geradas fora do aparelho (dados de exemplo); nada foi rodado em um telefone.
+
+- **Faixa do Oráculo:** cor sólida só para um comando novo (entre, saia); quando vira estado ("NA COMPRA · BUSCANDO ALVO") passa a vidro tingido, como a faixa das salas.
+- **Cabeçalho do Oráculo:** o aviso das salas ocupa o lugar do nome, em vez de deixar "OR…".
+- **Botões de escolha das telas do app:** o selecionado é dourado (verde e vermelho ficam para compra e venda); um rótulo longo encolhe em vez de quebrar cortado ("Ultra agressivo").
+
 ## 7.1.0 — Design da faixa das salas e saídas mais claras
 
 Exibição e alertas; nenhum resultado de sinal muda. As telas foram desenhadas fora do aparelho (as classes reais do app, com dados de exemplo e fonte Roboto); nada foi rodado em um telefone.

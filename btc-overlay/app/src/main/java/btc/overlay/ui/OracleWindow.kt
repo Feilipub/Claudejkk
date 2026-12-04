@@ -601,8 +601,10 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
             // the band is a command only while it is fresh: later it says where the Oráculo is, not "enter now" or "leave" again
             val label = if ((cmd == OracleCommand.COMPRA || cmd == OracleCommand.VENDA) && o != null && age > 10_000) "NA " + (if (o.dir > 0) "COMPRA" else "VENDA") + " · " + v.state.label
                 else if (cmd == OracleCommand.SAIA && o == null && age > 10_000) (if (age < 60_000) "SAÍDA há " + age / 1000 + " s" else "SAÍDA há mais de 1 min") else cmd.label
-            band.content(label, col, ink, 0, prog, ink) }
+            // solid colour only for a fresh command (act now); once it is a status the band is tinted glass, like the rooms strip
+            if (label == cmd.label) band.content(label, col, ink, 0, prog, ink) else band.content(label, oa(col, 56), col, oa(col, 170), prog, col) }
         symbol.oput(if (roomTag.isEmpty()) v.symbol else roomTag); tint(col)
+        title.oput(if (roomTag.isEmpty()) "ORÁCULO" else "")          // the rooms tag takes the place of the name instead of leaving "OR…"; the eye is the name
         // the rooms closing, or on the other side of the open operation: the tag takes the warning colour
         val tagWarn = roomTag.contains("FECHE") || (o != null && ((roomTag.contains("COMPRA") && o.dir < 0) || (roomTag.contains("VENDA") && o.dir > 0))); val tagCol = if (tagWarn) Theme.REVERSAL else th.muted; if (symbol.currentTextColor != tagCol) symbol.setTextColor(tagCol)
         // real events only: a new command animates the band once, a new headline pulses the avatar
