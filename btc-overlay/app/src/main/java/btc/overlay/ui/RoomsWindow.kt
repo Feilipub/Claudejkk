@@ -87,13 +87,19 @@ class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
     /** [s] = the Super Salas of the same symbol, or null when they are off or not measured for it; [m] = its trader minds (information only), or null while there is no reading. */
     fun set(l: RoomsLive?, s: SuperLive? = null, m: MindsLive? = null) { live = l; sup = s; mindsLive = m; paint() }
 
-    /** "Mentes (informação): 12 prontos · 7 na ideia (5 compra · 2 venda) · estrutura de alta", counted once per reading; only counters are read, no thought is built. */
+    /** The two machine readings worth a place on the strip: Custo when it says "sem espaço", then the machines that lean to a side, strongest first by their own quality. */
+    private fun machineNotes(v: MindsView): String { val q = v.machines; val out = ArrayList<String>(2)
+        if (q.cost.noRoom) out += "Custo: sem espaço"
+        for (m in q.all.filter { it.available && it.dir != 0 }.sortedByDescending { it.quality }) if (out.size < 2) out += "${m.name} ${m.hint}"
+        return if (out.isEmpty()) "máquinas sem lado" else out.joinToString(" · ") }
+
+    /** "Mentes (informação): 12 prontos · 7 na ideia (5 compra · 2 venda) · Estrutura ▲ · Rejeição ▼", counted once per reading; only counters and the machines' numbers are read, no thought is built. */
     private fun mindsLine(now: Long): String { val m = mindsLive ?: return "Mentes (informação): aguardando candles"
         if (m.stale || now - m.at > 15_000) { mindsView = null; return "Mentes (informação): leitura atrasada" }
         val v = m.view; if (v === mindsView) return mindsCache
         val rd = MindState.READY.ordinal; val id = MindState.IN_IDEA.ordinal; val ready = v.rooms.sumOf { it.states[rd] }; val idea = v.rooms.sumOf { it.states[id] }
         var b = 0; var se = 0; for (r in v.rooms) for (k in r.index * Rooms.SIZE until (r.index + 1) * Rooms.SIZE) if (v.state(k) == MindState.IN_IDEA) { if (v.side(k) > 0) b++ else if (v.side(k) < 0) se++ }
-        mindsView = v; mindsCache = "Mentes (informação): " + (if (v.warmedUp) "" else "aquecendo · ") + ready + (if (ready == 1) " pronto · " else " prontos · ") + idea + " na ideia" + (if (idea == 0) "" else " ($b compra · $se venda)") + " · estrutura " + v.perception.structureLabel
+        mindsView = v; mindsCache = "Mentes (informação): " + (if (v.warmedUp) "" else "aquecendo · ") + ready + (if (ready == 1) " pronto · " else " prontos · ") + idea + " na ideia" + (if (idea == 0) "" else " ($b compra · $se venda)") + " · " + machineNotes(v)
         return mindsCache }
 
     /** "revisores: N de M votos do lado com ressalva", counted once per reading; "" when there is no fresh Super Salas reading or no side. Only verdicts are read, no review text is built. */

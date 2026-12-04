@@ -24,7 +24,8 @@ class SuperLive(val view: btc.engine.SuperView, /** Wall-clock time of this publ
                 val memory: btc.engine.TraderMemory, val audit: btc.engine.SuperAudit, /** The rooms' alerts are being fed with the weighted consensus (opt-in). */ val alerts: Boolean)
 
 /**
- * Trader minds of one symbol: the 150 traders as small state machines (thesis, conviction, trigger, invalidation, pause). INFORMATION ONLY:
+ * Trader minds of one symbol: the 150 traders as small state machines (thesis, conviction, trigger, invalidation, pause), with the ten
+ * analytical machines they consult ([machines]: measuring instruments on the same candles, not artificial intelligence). INFORMATION ONLY:
  * nothing of it feeds an alert while [alerts] is false, and this version has no path that would. Built whole by the analysis thread and never
  * changed after it is published; [view] is a snapshot whose texts are built on demand from its own numbers, so any thread may read it.
  */
@@ -34,6 +35,8 @@ class MindsLive(val view: btc.engine.MindsView, /** Wall-clock time of this publ
                 /** The lab's switch, [btc.engine.MindStats.mindsDriveAlerts], as generated. */ val alerts: Boolean = btc.engine.MindStats.mindsDriveAlerts) {
     /** True = the reading of a closed candle (committed); false = a tentative reading of the forming candle, which the lab did not measure. */
     val closed get() = view.closed
+    /** The ten analytical machines read on the same candle as [view]. For an instrument that is not [measured], Relógio and Memória de contexto carry no measured table and say so. */
+    val machines: btc.engine.MachinesView get() = view.machines
 }
 
 /** Latest engine output, shared in-process between the overlay service and the screens. */

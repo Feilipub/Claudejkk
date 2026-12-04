@@ -62,14 +62,14 @@ class StructureReading internal constructor(
 }
 
 /** One support or resistance of [LevelsReading]. */
-class Level internal constructor(val price: Double, /** A round number; false = a confirmed swing pivot. */ val round: Boolean,
+class PriceLevel internal constructor(val price: Double, /** A round number; false = a confirmed swing pivot. */ val round: Boolean,
                                  /** Candles of the window that came within [Machines.TOUCH_ATR] ATR of it without closing beyond. */ val touches: Int,
                                  /** Candles since the pivot formed; -1 for a round number. */ val age: Int, /** Distance from the close, in ATR. */ val distAtr: Double) {
     internal val text get() = qpx(price) + " (" + (if (round) "número redondo" else "pivô de ${qn(age, "candle", "candles")}") + ", ${qn(touches, "toque", "toques")}) a ${q1(distAtr)} ATR"
 }
 
 /** 2. Níveis: the nearest resistance above and support below the close, from confirmed pivots and round numbers. */
-class LevelsReading internal constructor(val above: Level, val below: Level) : MachineReading(Machines.NIVEIS) {
+class LevelsReading internal constructor(val above: PriceLevel, val below: PriceLevel) : MachineReading(Machines.NIVEIS) {
     override val available get() = true
     /** +1 = the close sits on a support with the resistance far, -1 = under a resistance with the support far, 0 = neither or both. */
     override val dir get() = (if (below.distAtr < Machines.NEAR_ATR) 1 else 0) - (if (above.distAtr < Machines.NEAR_ATR) 1 else 0)
@@ -339,13 +339,14 @@ object Machines {
         for (q in 0 until nl) { val y = lp[q]; if (y > p) { if (y < up) { up = y; upAge = i - lx[q] } } else if (y > dn) { dn = y; dnAge = i - lx[q] } }
         val tol = TOUCH_ATR * atr; var tu = 0; var td = 0
         for (k in 0..i) { if (h[k] >= up - tol && c[k] <= up) tu++; if (l[k] <= dn + tol && c[k] >= dn) td++ }
-        val levels = LevelsReading(Level(up, upAge < 0, tu, upAge, (up - p) / atr), Level(dn, dnAge < 0, td, dnAge, (p - dn) / atr))
+        val levels = LevelsReading(PriceLevel(up, upAge < 0, tu, upAge, (up - p) / atr), PriceLevel(dn, dnAge < 0, td, dnAge, (p - dn) / atr))
         // ---- 3. volatility: ATR(14) of every candle of the window, by a running sum of true ranges ----
         val tr = DoubleArray(i + 1); for (k in 1..i) tr[k] = max(h[k] - l[k], max(abs(h[k] - c[k - 1]), abs(l[k] - c[k - 1])))
         var s14 = 0.0; for (k in i - 13..i) s14 += tr[k]
         var run14 = 0.0; for (k in 1..14) run14 += tr[k]
         var notAbove = 0; var seen = 0
-        for (k in 15..i) { seen++; if (run14 <= s14) notAbove++; run14 += tr[k] - tr[k - 14] }
+        val edge = s14 * (1 + 1e-9)          // the running sum and the fresh one may differ in the last bit
+        for (k in 15..i) { seen++; if (run14 <= edge) notAbove++; run14 += tr[k] - tr[k - 14] }
         var t5 = 0.0; var t30 = 0.0; for (k in i - 29..i) { t30 += tr[k]; if (k > i - 5) t5 += tr[k] }
         var rh = -Double.MAX_VALUE; var rl = Double.MAX_VALUE; for (k in i - RANGE_BARS + 1..i) { rh = max(rh, h[k]); rl = min(rl, l[k]) }
         val mean30 = t30 / 30

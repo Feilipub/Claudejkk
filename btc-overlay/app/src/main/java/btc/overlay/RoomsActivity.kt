@@ -21,6 +21,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import btc.engine.Assistant
 import btc.engine.Assistants
+import btc.engine.MachineEffect
+import btc.engine.Machines
 import btc.engine.MindState
 import btc.engine.MindStats
 import btc.engine.MindsView
@@ -92,6 +94,8 @@ class RoomsActivity : Activity() {
     // ---- trader minds (information only): two lines per row, rewritten only when the published reading (or its lateness) changes ----
     private lateinit var mindsHead: TextView; private val mindLines = ArrayList<TextView>(); private val thoughtViews = ArrayList<TextView>()
     private var shownMinds: MindsView? = null; private var shownMindsLate = false; private var mindsState = -1
+    // ---- the ten analytical machines: one row each (hint and name, then the machine's own line), rewritten with the minds ----
+    private lateinit var machinesHead: TextView; private val machineNames = ArrayList<TextView>(); private val machineLines = ArrayList<TextView>()
     private fun n1(x: Double) = String.format(br, "%.1f", x).replace("-", "−"); private fun n2(x: Double) = String.format(br, "%.2f", x).replace("-", "−")
     private fun sideWord(d: Int) = if (d > 0) "COMPRA" else if (d < 0) "VENDA" else "NEUTRO"
     private fun TextView.put(s: CharSequence) { if (!TextUtils.equals(text, s)) text = s }
@@ -132,13 +136,20 @@ class RoomsActivity : Activity() {
                 addView(folded(text(mindsLabText(), 13f, Theme.TEXT, Theme.REGULAR)), lp(top = 6))
             }, lp(top = 14))
             addView(card().apply {
+                addView(text("MÁQUINAS ANALÍTICAS · 10 instrumentos de medição (não são inteligência artificial)", 13f, Theme.TEXT, Theme.MEDIUM))
+                machinesHead = text("", 11.5f, Theme.MUTED, Theme.REGULAR).apply { setLineSpacing(dpi(2).toFloat(), 1f) }; addView(machinesHead, lp(top = 6))
+                for (m in 0 until Machines.COUNT) {
+                    val nm = text("• ${Machines.NAMES[m]}", 12.5f, Theme.TEXT, Theme.MEDIUM); val ln = text(Machines.WHAT[m], 11.5f, Theme.MUTED, Theme.REGULAR).apply { fontFeatureSettings = Theme.TNUM; setLineSpacing(dpi(1).toFloat(), 1f) }
+                    machineNames += nm; machineLines += ln; addView(nm, lp(top = if (m == 0) 10 else 8)); addView(ln, lp(top = 1)) }
+            }, lp(top = 14))
+            addView(card().apply {
                 addView(text(if (superOn) "Super Sala: traders e assistentes revisores" else "Traders", 15f, Theme.TEXT, Theme.MEDIUM))
                 addView(segmented(Rooms.names.map { "Sala $it" }, 0) { room = it; build() }, lp(top = 10))
                 addView(roomHead, lp(top = 10))
                 if (superOn) { addView(superHead, lp(top = 10)); addView(text("Toque em um par para ver o trader e o assistente lado a lado.", 11.5f, Theme.MUTED, Theme.REGULAR), lp(top = 8)) }
                 addView(text("Depois de cada regra: em quantos % das chamadas dela houve lucro depois do custo, e de quantas chamadas (segurando 2 min, período de teste).", 11.5f, Theme.MUTED, Theme.REGULAR), lp(top = 8))
                 addView(mindsHead, lp(top = 10))
-                addView(text("Em cada trader, a mente dele: estado, lado, convicção contra o limite do próprio trader, o que ela faz e o que ela diria. Toque na frase para ler inteira.", 11.5f, Theme.MUTED, Theme.REGULAR), lp(top = 8))
+                addView(text("Em cada trader, a mente dele: estado, lado, convicção contra o limite do próprio trader, o que ela faz e o que ela diria. Toque na frase para ler inteira e ver as máquinas que ele consultou.", 11.5f, Theme.MUTED, Theme.REGULAR), lp(top = 8))
                 addView(list, lp(top = 6))
             }, lp(top = 14))
         }
@@ -217,16 +228,19 @@ class RoomsActivity : Activity() {
             (if (st.mindsDriveAlerts) "" else "As mentes aparecem só como informação: não comandam alertas.") + "\n\n"
         return head + "Cada um dos 150 traders ganhou uma mente: uma sequência fixa de estados (" + MindState.values().joinToString(", ") { it.label } + ") com tese, convicção, gatilho, invalidação e pausa, calculada dos mesmos candles de M1. " +
             "São agentes de regras, não pessoas: as frases de cada mente são montadas dos números da própria leitura e da regra publicada do trader.\n\n" +
+            "Cada trader consulta as máquinas analíticas do seu estilo. São dez instrumentos de medição (contas fixas sobre os mesmos candles), não inteligência artificial. " +
+            "No teste, as mentes sem as máquinas tiveram ${n2(st.plainTestNet)} por operação depois do custo (${n1(st.plainTestPerDay)} por dia) e as mentes com as máquinas ${n2(st.machinesTestNet)} (${n1(st.machinesTestPerDay)} por dia): " +
+            "diferença de ${sg(st.machinesDiff)} por operação, com erro-padrão de ${n2(st.machinesDiffSe)}; com o stop preenchido no fechamento do candle, ${sg(st.machinesDiffClose)} com erro-padrão de ${n2(st.machinesDiffCloseSe)}. " +
+            (if (st.machinesInConviction) "A regra do laboratório era manter as máquinas dentro da convicção se elas não piorassem o resultado por mais de um erro-padrão: ficaram. Isso não mostra que elas deixam o aplicativo mais certeiro; com e sem elas o resultado depois do custo é negativo."
+            else "A regra do laboratório era manter as máquinas dentro da convicção só se elas não piorassem o resultado por mais de um erro-padrão: pioraram. Por isso as máquinas aparecem como leituras e não entram na convicção de nenhum trader.") + "\n\n" +
             "BTCUSDT M1 real, simulação em histórico, não operação real. Tudo que foi ajustado saiu do período de escolha (${mon(st.selFrom)} a ${mon(st.selTo)}); o teste vai de ${mon(st.testFrom)} a ${mon(st.testTo)}. Custo de US$ ${n2(st.cost)} por operação a 1 BTC. " +
             "Mentes no teste: ${n2(st.mindsTestNet)} por operação depois do custo (${n2(st.mindsTestGross)} antes), ${Math.round(st.mindsTestWin * 100)}% das operações com ganho depois do custo. " +
-            "Diferença para as salas atuais: ${sg(st.testDiff)} por operação, com erro-padrão de ${n2(st.testDiffSe)}. Em ${st.walkForwardFolds} trechos seguidos, as mentes ficaram acima das salas em ${st.walkForwardBetter}.\n\n" +
-            "Essa vantagem depende de sair exatamente no nível do stop: com o stop preenchido no fechamento do candle que o tocou, ela desaparece (fica dentro do ruído). " +
-            "O termo de intuição (o histórico do trader no contexto e a memória de padrões) não ajudou: sem ele o resultado no teste não foi pior.\n\n" +
-            (if (st.ruleMetOnCorrectedRun && !st.mindsDriveAlerts) "A rodada em que a regra de decisão valeu foi uma segunda rodada, feita depois de corrigir dois defeitos com os números do teste da primeira já vistos. Na primeira, a única intocada, a diferença foi de ${sg(st.firstRunTestDiff)} com erro-padrão de ${n2(st.firstRunTestDiffSe)}: dentro do ruído. " +
-                "Uma rodada repetida não basta para ligar as mentes aos alertas; por isso elas são mostradas como informação e os alertas continuam vindo das salas.\n\n"
-            else if (!st.mindsDriveAlerts) "A regra de decisão do laboratório não valeu: as mentes são mostradas como informação e os alertas continuam vindo das salas.\n\n"
+            "Diferença para as salas atuais: ${sg(st.testDiff)} por operação, com erro-padrão de ${n2(st.testDiffSe)}. Em ${st.walkForwardFolds} trechos seguidos, as mentes ficaram acima das salas em ${st.walkForwardBetter}. " +
+            "Com o stop preenchido no fechamento do candle que o tocou, a diferença para as salas é de ${sg(st.testDiffClose)} com erro-padrão de ${n2(st.testDiffCloseSe)}" + (if (st.testDiffClose > 2 * st.testDiffCloseSe) "." else ": dentro do ruído. A vantagem depende de sair exatamente no nível do stop.") + "\n\n" +
+            (if (!st.mindsDriveAlerts) "O período de teste já foi medido ${st.testRuns} vezes, com mudanças entre uma medição e outra. " + (if (st.ruleMetOnThisRun) "Nesta medição a regra de decisão valeu, mas uma" else "Uma") + " medição repetida nos mesmos dados não basta para ligar as mentes aos alertas; por isso elas são mostradas como informação e os alertas continuam vindo das salas.\n\n"
             else "O laboratório gravou a chave das mentes como ligada, mas esta versão do aplicativo não liga as mentes aos alertas: eles continuam vindo das salas.\n\n") +
-            "Não medido: XAUUSD (no ouro as mentes rodam com um modelo neutro, sem nada calibrado), o candle em formação (marcado aqui como leitura antecipada), o tempo de avaliação no celular (no computador do laboratório: ${st.benchMeanMicros} µs em média) e qualquer execução real. Não garantem resultado." }
+            "Não medido: XAUUSD (no ouro as mentes rodam com um modelo neutro, sem nada calibrado, e as máquinas não entram na convicção), o candle em formação (marcado aqui como leitura antecipada), um custo diferente de US$ ${n2(st.cost)}, " +
+            "o tempo de avaliação no celular (no computador do laboratório: ${st.benchMeanMicros} µs em média por candle, dos quais ${n1(st.machinesMeanMicros)} µs das dez máquinas) e qualquer execução real. Não garantem resultado." }
 
     /** "31 observando", "4 prontos": the engine's own label of the state, in the plural where the word has one. */
     private fun stateCount(s: MindState, n: Int) = "$n " + (if (n != 1 && s.label.endsWith("o") && !s.label.endsWith("ndo")) s.label + "s" else s.label)
@@ -237,7 +251,9 @@ class RoomsActivity : Activity() {
         if (m == null) {
             if (mindsState != 0) { mindsState = 0; shownMinds = null
                 mindsHead.put(title + "\n" + (if (LiveState.running) "Aguardando candles: as mentes precisam de ${RoomCtx.MIN_BARS} candles de M1 seguidos." else "A central está parada. Inicie a central para ver as mentes ao vivo."))
-                mindLines.forEach { it.put("Mente: aguardando candles"); it.setTextColor(Theme.MUTED) }; thoughtViews.forEach { it.put(""); it.visibility = View.GONE } }
+                mindLines.forEach { it.put("Mente: aguardando candles"); it.setTextColor(Theme.MUTED) }; thoughtViews.forEach { it.put(""); it.visibility = View.GONE }
+                machinesHead.put(if (LiveState.running) "Aguardando candles: as máquinas precisam de ${RoomCtx.MIN_BARS} candles de M1 seguidos. Abaixo, o que cada uma mede." else "A central está parada. Abaixo, o que cada máquina mede.")
+                for (k in 0 until Machines.COUNT) { machineNames[k].put("• ${Machines.NAMES[k]}"); machineNames[k].setTextColor(Theme.MUTED); machineLines[k].put(Machines.WHAT[k]) } }
             return }
         mindsState = 1; val late = m.stale || now - m.at > 15_000; val v = m.view
         if (v === shownMinds && late == shownMindsLate) return
@@ -249,10 +265,17 @@ class RoomsActivity : Activity() {
             "Na ideia e votando: ${r.buy} compra · ${r.sell} venda · fora da contagem: ${r.noVote}\n" +
             v.perception.summary + "\n" + "Contexto: ${v.contextLabel} · " + (if (v.closed) "candle fechado das ${hm(v.time, "HH:mm")}" else "candle em formação: leitura antecipada, não medida no laboratório") +
             (if (m.measured) "" else "\n${prefs.symbol}: não medido. Aqui as mentes rodam com um modelo neutro, sem nada calibrado em histórico."))
+        // the ten machines: the arrow is the machine's own side hint, the line its own numbers
+        machinesHead.put((if (late) "DADOS ATRASADOS: leituras das ${hm(m.at, "HH:mm:ss")}. " else if (v.closed) "Candle fechado das ${hm(v.time, "HH:mm")}. " else "Candle em formação: leitura antecipada. ") +
+            "Calculadas dos mesmos candles de M1; ▲ ▼ é o lado que a própria conta aponta, • é sem lado. " +
+            (if (!m.measured) "${prefs.symbol}: não medido. As máquinas calculam sobre os candles dele, mas Relógio e Memória de contexto não têm tabela medida e nada delas entra na convicção."
+            else if (v.model.machineEvidence) "Entram na convicção dos traders que as consultam e podem vetar uma entrada; o laboratório não mostrou que isso paga o custo." else "Aparecem como leituras: não entram na convicção de nenhum trader."))
+        for (q in v.machines.all) { val nm = machineNames[q.index]; nm.put("${q.hint} ${q.name}"); nm.setTextColor(if (late || !q.available) Theme.MUTED else if (q.dir > 0) Theme.BUY else if (q.dir < 0) Theme.SELL else Theme.TEXT)
+            machineLines[q.index].put(q.summary) }
         for (i in 0 until Rooms.SIZE) { val k = room * Rooms.SIZE + i; val tv = mindLines.getOrNull(i) ?: break; val st = v.state(k); val sd = if (st == MindState.WATCHING) 0 else v.side(k); val cv = if (st == MindState.WATCHING) Double.NaN else v.conviction(k)
             tv.put("Mente: ${st.label}" + (if (sd > 0) " · compra" else if (sd < 0) " · venda" else "") + (if (cv.isNaN()) "" else " · convicção ${n2(cv)} de ${n2(v.theta(k))}") + (if (v.available(k)) "" else " · não vota"))
             tv.setTextColor(if (late) Theme.MUTED else when (st) { MindState.READY, MindState.IN_IDEA -> Theme.TEXT; MindState.INVALIDATED -> Theme.EXIT; else -> Theme.MUTED })
-            thoughtViews.getOrNull(i)?.let { it.put("Faz: ${v.action(k)} · ${v.thought(k)}"); if (it.visibility != View.VISIBLE) it.visibility = View.VISIBLE } }
+            thoughtViews.getOrNull(i)?.let { it.put("Faz: ${v.action(k)} · ${v.thought(k)}\nConsultou: " + v.consulted(k).joinToString(" · ") { n -> n.text + (if (n.effect == MachineEffect.FAVOR) " (a favor)" else if (n.effect == MachineEffect.AGAINST) " (contra)" else "") }); if (it.visibility != View.VISIBLE) it.visibility = View.VISIBLE } }
     }
 
     // ---------------------------------------------------------------------------------------------

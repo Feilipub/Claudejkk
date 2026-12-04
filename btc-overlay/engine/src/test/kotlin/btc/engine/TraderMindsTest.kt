@@ -19,12 +19,11 @@ class TraderMindsTest {
         return cl.mapIndexed { i, c -> val o = if (i == 0) c else cl[i - 1]; val v = 8.0 + (i % 11) + (if (i % 17 == 0) 30 else 0)
             Candle(Fixtures.T0 + i * 60_000L, o, maxOf(o, c) + 6 + i % 5, minOf(o, c) - 6 - i % 3, c, v, 100.0, v * (0.5 + 0.2 * sin(i / 3.0)), c + 10 * sin(i / 4.0)) } }
     private val model = MindsModel.neutral(cost, RoomStats.plans, lead = 2)
-    /** A model with a measured pattern memory everywhere and one trader (index 3) with a bad record in the only context the neutral cuts produce. */
+    /** A model where the machines are inside the conviction (every machine weight 0.03, vetoes on) and one trader (index 3) has a bad record in the only context the neutral cuts produce. */
     private val measured = MindsModel(model.volCuts, model.trendEr, cost, model.horizon, model.weights, model.thetaOffset, 2,
-        IntArray(900).also { it[3 * 6] = 300; it[3 * 6 + 1] = 300 }, DoubleArray(900).also { it[3 * 6] = -5.25; it[3 * 6 + 1] = 5.25 }, DoubleArray(900),
-        IntArray(3 * MindsModel.SIGS) { 512 }, DoubleArray(3 * MindsModel.SIGS) { 0.0123 }, DoubleArray(3 * MindsModel.SIGS) { 0.02 }, RoomStats.plans)
+        IntArray(900).also { it[3 * 6] = 300; it[3 * 6 + 1] = 300 }, DoubleArray(900).also { it[3 * 6] = -5.25; it[3 * 6 + 1] = 5.25 }, DoubleArray(18) { 0.03 }, RoomStats.plans, null, machineEvidence = true, machineVetoes = true)
     private fun fingerprint(v: MindsView) = (0 until 150).joinToString("|") { k -> val m = v.mind(k); "${m.state}:${m.side}:${m.available}:${m.vote}:${m.conviction}:${m.timer}:${m.age}:${m.invalidation}:${m.losses}" } + "#${v.dir}#${v.key}"
-    private fun walk(m: MindsModel, cs: List<Candle>, each: (MindsView, Int) -> Unit = { _, _ -> }): TraderMinds { val tm = TraderMinds(m)
+    private fun walk(m: MindsModel, cs: List<Candle>, machineCost: Double = m.cost, each: (MindsView, Int) -> Unit = { _, _ -> }): TraderMinds { val tm = TraderMinds(m); tm.cost = machineCost
         for (e in w..cs.size) { val v = assertNotNull(tm.step(cs.subList(e - w, e))); each(v, e) }
         return tm }
 
@@ -96,29 +95,79 @@ class TraderMindsTest {
     private fun forms(x: Double): List<String> = if (x.isNaN() || x.isInfinite()) emptyList() else (0..3).flatMap { d -> listOf(String.format(Locale("pt", "BR"), "%,.${d}f", abs(x)), String.format(Locale("pt", "BR"), "%.${d}f", abs(x))) }
 
     @Test fun thoughts_quote_only_numbers_that_exist_in_the_view() {
-        val states = HashSet<String>(); var hunches = 0; var skips = 0
+        val states = HashSet<String>(); var skips = 0
         walk(measured, market(900)) { v, e -> if (e % 3 == 0) for (k in 0 until 150) { val m = v.mind(k); val t = v.thought(k); val p = v.perception
             val ok = HashSet<String>()
-            for (x in listOf(m.conviction, m.theta, m.timer.toDouble(), m.age.toDouble(), m.entry, m.invalidation, m.losses.toDouble(), m.hunchCases.toDouble(), m.hunchMean, m.horizon.toDouble(), m.contextCalls.toDouble(), m.contextMean, p.levelDistance, p.level)) ok += forms(x)
+            for (x in listOf(m.conviction, m.theta, m.timer.toDouble(), m.age.toDouble(), m.entry, m.invalidation, m.losses.toDouble(), m.contextCalls.toDouble(), m.contextMean, p.levelDistance, p.level)) ok += forms(x)
             ok += token.findAll(m.trader.rule + " " + m.trader.style).map { it.value }
             for (tk in token.findAll(t)) assertTrue(tk.value.trimEnd('.') in ok, "number ${tk.value} of \"$t\" is not in the view")
             assertEquals(t, v.thought(k)); assertTrue(t.isNotBlank())
             if (m.skipsContext) { skips++; assertTrue(t.startsWith("Neste contexto")); assertTrue("300" in t && "5,25" in t); assertFalse(m.available); assertEquals(0, m.vote) }
             else { states += m.state.name
                 when (m.state) { MindState.WATCHING -> assertTrue(t.startsWith("Nada para mim")); MindState.STALKING -> assertTrue(t.startsWith("Tenho uma tese de ")); MindState.READY -> assertTrue(t.startsWith("Convicção ") && "Falta só o gatilho" in t)
-                    MindState.IN_IDEA -> assertTrue(t.startsWith("Entrei há ")); MindState.INVALIDATED -> assertTrue(t.startsWith("Errei: fechou além de ")); MindState.COOLING -> assertTrue(t.startsWith("Perdi ")) }
-                if ("Palpite: padrão visto 512 vezes, média 0,012 ATR" in t) hunches++ } } }
-        assertEquals(MindState.values().map { it.name }.toSet(), states); assertTrue(hunches > 0); assertTrue(skips > 0)
-        // with no measurement the mind says so instead of inventing a hunch
-        var none = 0; walk(model, market(400)) { v, _ -> for (k in 0 until 150) if (v.state(k) == MindState.STALKING) { assertTrue("Sem palpite medido." in v.thought(k)); assertEquals(0.0, v.mind(k).intuition); none++ } }
-        assertTrue(none > 0)
+                    MindState.IN_IDEA -> assertTrue(t.startsWith("Entrei há ")); MindState.INVALIDATED -> assertTrue(t.startsWith("Errei: ")); MindState.COOLING -> assertTrue(t.startsWith("Perdi ")) } } } }
+        assertEquals(MindState.values().map { it.name }.toSet(), states); assertTrue(skips > 0)
     }
 
-    @Test fun intuition_is_bounded_and_zero_without_enough_cases() {
-        assertEquals(0.0, MindsModel.shrunk(199, 500.0, 5000.0)); assertTrue(MindsModel.shrunk(100_000, 1e6, 1.1e7) <= MindsModel.I_PART_MAX)
-        assertTrue(MindsModel.shrunk(400, 40.0, 500.0) > 0); assertTrue(MindsModel.shrunk(400, -40.0, 500.0) < 0)
-        for (k in 0 until 150) for (s in listOf(-1, 1)) assertTrue(abs(measured.intuition(k, s, 7, 0)) <= MindsModel.I_MAX)
-        assertEquals(0.02, measured.intuition(0, 1, 7, 0), 1e-12); assertEquals(-0.02, measured.intuition(0, -1, 7, 0), 1e-12); assertEquals(0.0, measured.with(useB = false).intuition(0, 1, 7, 0))
+    @Test fun the_conviction_is_the_evidence_alone_and_no_thought_mentions_a_hunch() {
+        var seen = 0
+        walk(model, market(500)) { v, _ -> val p = v.perception; for (k in 0 until 150) { val m = v.mind(k); val t = v.thought(k); assertFalse("alpite" in t || "ntuição" in t)
+            if (m.state == MindState.STALKING || m.state == MindState.READY) { seen++
+                // the neutral model: every evidence weight W_MAX / 2, no machine term
+                assertEquals(MindsModel.K_NEUTRAL + m.side * (MindsModel.W_MAX / 2) * (0 until 6).sumOf { p.codes[it].toInt() }, m.conviction, 1e-12) } } }
+        assertTrue(seen > 1000)
+    }
+
+    @Test fun a_mind_consults_the_machines_of_its_style_and_says_what_they_told() {
+        // readings only: the neutral model keeps the machines out of the conviction, so every note is a reading and nothing is vetoed
+        walk(model, market(400)) { v, e -> assertEquals(Machines.COUNT, v.machines.all.size); if (e % 7 == 0) for (k in 0 until 150) { val notes = v.consulted(k)
+            assertEquals(Machines.consults(k / SuperRooms.VARIANTS).toList(), notes.map { it.machine.index }); assertTrue(notes.all { it.effect == MachineEffect.READING && it.text.startsWith(it.machine.name) }); assertEquals(-1, v.mind(k).vetoBy) } }
+        // inside the conviction: evidence for and against, and vetoes, all appear; a note's arrow is the machine's own hint
+        val effects = HashSet<MachineEffect>(); var vetoedThoughts = 0
+        walk(measured, market(900)) { v, _ -> for (k in 0 until 150) { val m = v.mind(k); val g = k / SuperRooms.VARIANTS
+            if (m.state == MindState.STALKING || m.state == MindState.READY) {
+                // K = neutral + side × (evidence of the perception + machine term of the style)
+                val ev = (0 until 6).sumOf { measured.weights[k / Rooms.SIZE * 6 + it] * v.perception.codes[it] }
+                assertEquals(MindsModel.K_NEUTRAL + m.side * (ev + measured.machineTerm(g, v.machines.signal)), m.conviction, 1e-12)
+                for (n in v.consulted(k)) { effects += n.effect; if (n.effect == MachineEffect.VETO) { assertEquals(n.machine.index, Machines.veto(g, m.side, v.machines.signal)); assertTrue(n.text.endsWith("(veto)")) }
+                    else if (n.machine.directional && n.machine.index != Machines.VOLUME) assertEquals("${n.machine.name} ${n.machine.hint}", n.text) } }
+            if (m.vetoBy >= 0 && m.state == MindState.READY) { vetoedThoughts++; assertEquals(m.vetoBy, Machines.veto(g, m.side, v.machines.signal)); assertTrue("Veto da máquina ${Machines.NAMES[m.vetoBy]}: " in v.thought(k)) }
+            if (m.state == MindState.INVALIDATED && m.vetoBy == Machines.ESTRUTURA) assertTrue("máquina Estrutura" in v.thought(k)) } }
+        assertEquals(MachineEffect.values().toSet(), effects); assertTrue(vetoedThoughts > 0)
+    }
+
+    @Test fun a_vetoed_entry_never_happens() {
+        val prev = arrayOfNulls<MindState>(150); var entries = 0
+        walk(measured, market(900)) { v, _ -> for (k in 0 until 150) { val st = v.state(k)
+            if (st == MindState.IN_IDEA && prev[k] != MindState.IN_IDEA) { entries++; assertEquals(-1, Machines.veto(k / SuperRooms.VARIANTS, v.side(k), v.machines.signal), "trader $k entered against a veto") }
+            prev[k] = st } }
+        assertTrue(entries > 0)
+        // a cost no 2 ATR target can pay: Custo says "sem espaço", and no style that consults it enters at all
+        var blocked = 0; var others = 0
+        walk(measured, market(700), machineCost = 1e9) { v, _ -> assertTrue(v.machines.cost.noRoom); for (k in 0 until 150) { val custo = Machines.consults(k / SuperRooms.VARIANTS, Machines.CUSTO)
+            if (v.state(k) == MindState.IN_IDEA) { assertFalse(custo); others++ }
+            if (custo && v.mind(k).vetoBy == Machines.CUSTO) { blocked++; assertTrue("Veto da máquina Custo: sem espaço." in v.thought(k)); assertTrue(v.consulted(k).any { it.text == "Custo: sem espaço (veto)" }) } } }
+        assertTrue(blocked > 0 && others > 0)
+        // the same candles with the machines as readings only: the vetoes change what the minds do
+        val a = ArrayList<String>(); val b = ArrayList<String>(); val cs = market(700)
+        walk(measured, cs) { v, _ -> a += fingerprint(v) }; walk(measured.with(machineEvidence = false, machineVetoes = false), cs) { v, _ -> b += fingerprint(v) }
+        assertTrue(a != b)
+    }
+
+    @Test fun machine_term_and_vetoes_follow_the_style_s_own_list() {
+        val up = 1; val down = 2          // two bits per directional machine: Estrutura, Níveis, Impulso, Rejeição, Compressão, Volume
+        val sig = up or (down shl 2) or (up shl 4) or (up shl 8)
+        // style 0 (Rompimento) consults Estrutura, Níveis, Compressão and Custo: +0.03 −0.03 +0.03
+        assertEquals(0.03, measured.machineTerm(0, sig), 1e-12); assertEquals(0.0, measured.with(machineEvidence = false).machineTerm(0, sig))
+        // style 10 (RSI no extremo) consults Rejeição, Níveis and Impulso: 0 −0.03 +0.03
+        assertEquals(0.0, measured.machineTerm(10, sig), 1e-12)
+        assertEquals(Machines.CUSTO, Machines.veto(0, 1, Machines.F_NO_ROOM)); assertEquals(-1, Machines.veto(7, 1, Machines.F_NO_ROOM))
+        assertEquals(Machines.NIVEIS, Machines.veto(0, 1, Machines.F_BLOCK_UP)); assertEquals(-1, Machines.veto(0, -1, Machines.F_BLOCK_UP)); assertEquals(Machines.NIVEIS, Machines.veto(0, -1, Machines.F_BLOCK_DOWN))
+        assertEquals(Machines.VOLATILIDADE, Machines.veto(7, 1, Machines.F_DEAD)); assertEquals(-1, Machines.veto(0, 1, Machines.F_DEAD))
+        val climaxUp = 1 shl 16
+        assertEquals(Machines.IMPULSO, Machines.veto(1, 1, climaxUp)); assertEquals(-1, Machines.veto(1, -1, climaxUp)); assertEquals(-1, Machines.veto(10, 1, climaxUp), "the Reversão room trades against the climax")
+        for (g in 0 until SuperRooms.FAMILIES) { val c = Machines.consults(g); assertTrue(c.size in 3..4 && c.toSet().size == c.size && c.all { it in 0 until Machines.COUNT }); for (m in 0 until Machines.COUNT) assertEquals(m in c, Machines.consults(g, m)) }
+        assertEquals((0 until Machines.COUNT).toSet(), (0 until SuperRooms.FAMILIES).flatMap { Machines.consults(it).toList() }.toSet(), "every machine is consulted by some style")
     }
 
     @Test fun perception_sees_a_swing_only_two_candles_later_and_never_the_future() {

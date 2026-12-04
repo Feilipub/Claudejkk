@@ -290,7 +290,9 @@ class OverlayService : Service() {
 
     // ---- trader minds: INFORMATION ONLY. The lab's switch (MindStats.mindsDriveAlerts) is read and published with every reading, and nothing here feeds
     // RoomsDesk, superDesk or any alert: the rooms' alerts keep their source whatever the switch says. Worker thread only; the screens read the MindsLive ----
-    // one set of 150 minds per instrument, never mixed. Gold was not measured: its minds run on the neutral model (nothing calibrated), and the screens say so
+    // one set of 150 minds per instrument, never mixed. Gold was not measured: its minds run on the neutral model (nothing calibrated), and the screens say so.
+    // The ten analytical machines are computed inside the same step (TraderMinds reads them on the candles it is given) and travel in the MindsLive; like the
+    // minds they are information only. Their Custo machine measures against the user's own cost for BTCUSDT and the instrument's default for gold
     private val btcMinds: TraderMinds? by lazy { runCatching { TraderMinds() }.getOrNull() }
     private val goldMinds: TraderMinds? by lazy { runCatching { TraderMinds(MindsModel.neutral(Instrument.XAUUSD.defaultCost)) }.getOrNull() }
     private val mindsTried = HashMap<String, Long>(); private val mindsPeekAt = HashMap<String, Long>(); private val mindsFails = HashMap<String, Int>()
@@ -306,6 +308,7 @@ class OverlayService : Service() {
         runCatching {
             val gold = sym == "XAUUSD"; val m = (if (gold) goldMinds else btcMinds) ?: return; val prev = LiveState.minds[sym]
             if (stale) { if (prev != null && !prev.stale) LiveState.minds[sym] = MindsLive(prev.view, prev.at, true, prev.measured); return }          // the last reading stays, marked late; late data is neither stepped nor peeked
+            m.cost = if (gold) Instrument.XAUUSD.defaultCost else prefs.costBtc.toDouble()
             val done = if (lastClosed) candles else candles.subList(0, maxOf(0, candles.size - 1)); val lc = done.lastOrNull()
             if (lc != null && lc.openTime > (m.last?.time ?: Long.MIN_VALUE) && lc.openTime != mindsTried[sym]) { mindsTried[sym] = lc.openTime; val c = m.last
                 if (done.size < RoomCtx.MIN_BARS) m.reset()          // a gap left too little history: the old state is not carried over it
