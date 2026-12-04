@@ -231,7 +231,9 @@ class ScreenBroker(private val venueOf: () -> Venue, private val closesDone: () 
     override fun cancelPending() = false
 
     companion object {
-        const val NEED_CLOSES = 3; private const val MAX_FAILS = 3; private const val RETRY_MS = 15_000L
+        const val NEED_CLOSES = 3
+        /** Close attempts that touched the screen before the robot gives up and asks the user to close by hand; and the wait between two attempts. */
+        const val MAX_FAILS = 3; const val RETRY_MS = 15_000L
         /** An order button is only tapped when it was read at most this long ago. */
         private const val MAX_FRAME_AGE_MS = 1_500L
         private const val GONE_READS = 3; private const val GONE_GAP_MS = 700L

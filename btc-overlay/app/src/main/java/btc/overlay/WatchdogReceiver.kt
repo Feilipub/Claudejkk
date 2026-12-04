@@ -42,9 +42,18 @@ class WatchdogReceiver : BroadcastReceiver() {
             val nm = ctx.getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(NotificationChannel("watchdog", "Painel encerrado pelo sistema", NotificationManager.IMPORTANCE_HIGH))
             val at = whenText(lastAlive)
-            val n = Notification.Builder(ctx, "watchdog").setSmallIcon(android.R.drawable.stat_notify_error).setContentTitle("BTC Signal parou: você está SEM SINAIS")
-                .setContentText("O painel parou sem você mandar (último sinal de vida: $at). Toque para religar.")
-                .setStyle(Notification.BigTextStyle().bigText("O painel parou sem você mandar (último sinal de vida: $at). Pode ter sido o sistema economizando bateria, o telefone reiniciado ou uma falha do aplicativo. Nenhum alerta de entrada ou de saída foi entregue desde então. Se você está em uma operação, confira no MetaTrader. Toque para abrir e religar."))
+            // the robot's stop only exists while this app runs: a position (or an unanswered order) it had on MetaTrader is now unprotected, and the notice must say so first
+            val sv = runCatching { RobotSettings(ctx).saved }.getOrNull()?.takeIf { it.venue != btc.engine.Venue.PAPER }
+            val side = if ((sv?.dir ?: 0) > 0) "compra" else "venda"
+            val title = when { sv == null -> "BTC Signal parou: você está SEM SINAIS"; sv.confirmed -> "BTC Signal parou: posição aberta sem stop"; else -> "BTC Signal parou: pode haver posição aberta sem stop" }
+            val robot = when {
+                sv == null -> ""
+                sv.confirmed -> "O robô tinha uma posição aberta de ${sv.symbol} ($side, ${sv.lots} lote) quando parou. O stop e o alvo do robô NÃO estão funcionando: posição aberta sem stop. Confira e feche no MetaTrader. "
+                else -> "O robô tinha enviado uma ordem de $side de ${sv.symbol} sem confirmação quando parou: pode haver posição aberta sem stop. Confira no MetaTrader. "
+            }
+            val n = Notification.Builder(ctx, "watchdog").setSmallIcon(android.R.drawable.stat_notify_error).setContentTitle(title)
+                .setContentText(if (sv == null) "O painel parou sem você mandar (último sinal de vida: $at). Toque para religar." else "O robô parou (último sinal de vida: $at) e o stop dele não funciona. Confira o MetaTrader agora.")
+                .setStyle(Notification.BigTextStyle().bigText(robot + "O painel parou sem você mandar (último sinal de vida: $at). Pode ter sido o sistema economizando bateria, o telefone reiniciado ou uma falha do aplicativo. Nenhum alerta de entrada ou de saída foi entregue desde então. Se você está em uma operação, confira no MetaTrader. Toque para abrir e religar."))
                 .setAutoCancel(true).setContentIntent(PendingIntent.getActivity(ctx, 8, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)).build()
             runCatching { nm.notify(77, n) }
         }

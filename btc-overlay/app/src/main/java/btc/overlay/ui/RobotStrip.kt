@@ -63,7 +63,8 @@ class RobotStrip(ctx: Context, private val on: Listener) : LinearLayout(ctx) {
         if (o == null) { state.text = "ROBÔ · PAUSADO"; state.setTextColor(Theme.MUTED); council.text = "15 especialistas aguardando"; plan.text = ""; status.text = "Toque em INICIAR"; bApprove.visibility = GONE; return }
         val color = when (o.state) { RobotState.SAIA -> Theme.EXIT; RobotState.PAUSADO -> Theme.MUTED; RobotState.MONITORANDO -> Theme.REVERSAL
             RobotState.POSICAO_ABERTA, RobotState.EXECUTANDO -> if ((o.position?.dir ?: 1) > 0) Theme.BUY else Theme.SELL; RobotState.PREPARANDO -> Theme.ACCENT; else -> Theme.TEXT }
-        state.text = "${o.instrument.symbol} · M1 · ${o.state.label}"; state.setTextColor(color)
+        // the strip is still shown for an open position after assisted execution was switched off: say so, or INICIAR and AUTO look alive
+        state.text = "${o.instrument.symbol} · M1 · ${o.state.label}" + (if (o.entriesOff) " · execução assistida DESLIGADA: sem novas entradas" else ""); state.setTextColor(color)
         val d = o.decision
         council.text = if (d == null) "15 especialistas: sem decisão ainda" else {
             val lead = if (d.buy >= d.sell) "${d.buy}/15 COMPRA" else "${d.sell}/15 VENDA"
@@ -73,7 +74,8 @@ class RobotStrip(ctx: Context, private val on: Listener) : LinearLayout(ctx) {
         council.setTextColor(if (d?.vetoed == true) Theme.EXIT else Theme.TEXT)
         val p = o.position; val pl = o.plan; val us = Locale.US
         plan.text = when {
-            p != null -> String.format(us, "%s %.2f lote · entrada %.2f · stop %.2f · alvo %.2f · %+.2f", if (p.dir > 0) "Compra" else "Venda", o.positionLots, p.entryPrice, o.stop, o.target, o.positionPnl)
+            // no live quote = no result to show: never a number computed on a stale price
+            p != null -> String.format(us, "%s %.2f lote · entrada %.2f · stop %.2f · alvo %.2f · ", if (p.dir > 0) "Compra" else "Venda", o.positionLots, p.entryPrice, o.stop, o.target) + (if (o.positionPnl.isNaN()) "sem cotação" else String.format(us, "%+.2f", o.positionPnl))
             pl != null -> String.format(us, "%s %.2f lote · entrada %.2f · stop %.2f · alvo %.2f · risco %.2f", if (pl.dir > 0) "Compra" else "Venda", pl.lots, pl.entry, pl.stop, pl.target, pl.risk)
             d != null && d.action == Action.NAO_OPERAR -> d.master.reasons.firstOrNull() ?: ""
             else -> ""

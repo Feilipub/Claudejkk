@@ -145,7 +145,7 @@ class SettingsActivity : Activity() {
             }, lp(top = 14))
             addView(section("Abertura e execução") {
                 sw("Mostrar a introdução ao abrir o aplicativo", prefs.intro) { prefs.intro = it }
-                sw("Execução assistida (experimental)", prefs.execEnabled, "Desligada por padrão. Mostra os botões de ordem no painel; cada ordem precisa da sua aprovação. Nunca foi confirmada em um aparelho.") { prefs.execEnabled = it }
+                sw("Execução assistida (experimental)", prefs.execEnabled, "Desligada por padrão. Mostra a faixa do robô no painel. No Copiloto cada ordem precisa da sua aprovação; no Autônomo com AUTO ligado o robô envia e fecha sozinho, dentro dos seus limites. Desligar aqui impede novas entradas, mas NÃO interrompe o stop e o alvo de uma posição já aberta: o robô continua cuidando dela até fechar. Nunca foi confirmada em um aparelho.") { prefs.execEnabled = it }
             }, lp(top = 14))
             addView(button("Restaurar configurações padrão", Theme.EXIT, Theme.EXIT, false) {
                 AlertDialog.Builder(this@SettingsActivity).setTitle("Restaurar o padrão?").setMessage("Volta sinais, painéis, avisos e aparência ao padrão. Layouts salvos e histórico são mantidos.")

@@ -43,7 +43,10 @@ class RobotAccessibilityService : AccessibilityService() {
         return pkg to out
     }
 
-    /** One short tap in the middle of [box]. Blocks (never on the main thread) until Android reports the gesture. */
+    /**
+     * One short tap in the middle of [box]. Blocks (never on the main thread) until Android reports the gesture, for at
+     * most 3 s: with no report by then it returns true ("sent, result unknown"), so the caller goes on reading the screen.
+     */
     fun tap(box: Box): Boolean = gesture(box, 60)
 
     /**

@@ -8,6 +8,7 @@ import btc.engine.PerformanceBook
 import btc.engine.ProtectionState
 import btc.engine.Readiness
 import btc.engine.RiskLimits
+import btc.engine.SavedPosition
 import btc.engine.Venue
 import java.io.File
 
@@ -59,6 +60,25 @@ class RobotSettings(private val ctx: Context) {
             p.getFloat("pLots", 0f).toDouble(), p.getBoolean("pLoss", false), p.getBoolean("pEmergency", false), p.getString("pSafe", null))      // the safe state survives a restart
         set(v) = p.edit().putLong("pDay", v.day).putFloat("pPnl", v.dayPnl.toFloat()).putInt("pTrades", v.dayTrades).putInt("pLosses", v.consecutiveLosses)
             .putLong("pLast", v.lastTradeAt).putFloat("pLots", v.lastLots.toFloat()).putBoolean("pLoss", v.lastWasLoss).putBoolean("pEmergency", v.emergency).putString("pSafe", v.safeReason).apply()
+
+    private fun dbl(k: String) = Double.fromBits(p.getLong(k, Double.NaN.toRawBits()))
+    /**
+     * The robot's order or position, so a kill cannot orphan it (null = none). Prices are stored as raw bits (a float
+     * loses cents at BTC prices) and written with commit(): the write must be on disk before the tap that follows it.
+     */
+    var saved: SavedPosition?
+        get() {
+            val sym = p.getString("oSym", null) ?: return null
+            return SavedPosition(sym, runCatching { Venue.valueOf(p.getString("oVenue", "REAL")!!) }.getOrDefault(Venue.REAL), p.getInt("oDir", 0),
+                dbl("oLots"), dbl("oEntry"), p.getLong("oTime", 0), p.getLong("oBar", 0), dbl("oStop"), dbl("oTarget"), p.getBoolean("oOk", false))
+        }
+        set(v) {
+            val e = p.edit()
+            if (v == null) e.remove("oSym") else e.putString("oSym", v.symbol).putString("oVenue", v.venue.name).putInt("oDir", v.dir)
+                .putLong("oLots", v.lots.toRawBits()).putLong("oEntry", v.entry.toRawBits()).putLong("oTime", v.entryTime).putLong("oBar", v.entryBar)
+                .putLong("oStop", v.stop.toRawBits()).putLong("oTarget", v.target.toRawBits()).putBoolean("oOk", v.confirmed)
+            e.commit()
+        }
 
     /** Privacy bands, in percent of the screen height hidden at the top and at the bottom before any reading. */
     var hideTopPct: Int
