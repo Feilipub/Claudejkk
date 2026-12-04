@@ -137,7 +137,7 @@ class SuperRoomsTest {
     @Test fun a_forming_candle_or_a_side_on_few_families_is_early_not_confirmed() {
         val full = market(420)
         val views = (150..420).mapNotNull { SuperRooms.evaluate(full.subList(0, it), 0, all, model) }.filter { it.dir != 0 }; assertTrue(views.isNotEmpty())
-        for (v in views) { assertEquals(v.familiesOnSide < SuperRooms.EARLY_FAMILIES, v.early); assertEquals(!v.early, v.confirmed); assertTrue(v.invalidation.contains("validade") || v.invalidation.contains("sem nível")) }
+        for (v in views) { assertEquals(v.familiesOnSide < SuperRooms.EARLY_FAMILIES, v.early); assertEquals(!v.early, v.confirmed); assertTrue(v.invalidation.contains("nível mais próximo contra") || v.invalidation.contains("sem nível")) }
         val j = (150..420).first { SuperRooms.evaluate(full.subList(0, it), 0, all, model)?.dir ?: 0 != 0 }
         val forming = assertNotNull(SuperRooms.evaluate(full.subList(0, j), 0, all, model, closed = false)); assertTrue(forming.early); assertFalse(forming.confirmed)
     }

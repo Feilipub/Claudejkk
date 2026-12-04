@@ -38,6 +38,8 @@ object LiveState {
     /** Super Salas per symbol; absent when the feature is off, not measured for the instrument, or there is no reading yet. */
     val superRooms = java.util.concurrent.ConcurrentHashMap<String, SuperLive>()
     @Volatile var running = false
+    /** The Super Salas switched themselves off after repeated errors in this session (reset when the engines are rebuilt). */
+    @Volatile var superOff = false
     /** Broker price minus Binance price for BTC (US$), from MetaTrader's screen reading; NaN while it is not being read. Levels are computed on Binance and the broker can be far from it. */
     @Volatile var brokerOffset = Double.NaN; @Volatile var brokerOffsetAt = 0L
     /** [brokerOffset] while it is fresh (30 s), else NaN. */

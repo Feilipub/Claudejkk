@@ -115,7 +115,7 @@ class RoomsActivity : Activity() {
                     addView(text("O que o laboratório mediu: Super Salas", 15f, Color.parseColor("#FBBF24"), Theme.MEDIUM))
                     addView(text(superLabText(), 13f, Theme.TEXT, Theme.REGULAR), lp(top = 6))
                 }, lp(top = 14))
-                addView(card().apply { addView(text("Auditoria de inteligência", 15f, Theme.TEXT, Theme.MEDIUM)); addView(auditTv, lp(top = 6)) }, lp(top = 14))
+                addView(card().apply { addView(text("Auditoria das contagens das Super Salas", 15f, Theme.TEXT, Theme.MEDIUM)); addView(auditTv, lp(top = 6)) }, lp(top = 14))
             } else addView(text(if (!prefs.superRooms) "Super Salas desligadas em Configurações: abaixo, as salas atuais, sem assistentes revisores." else if (prefs.symbol != "BTCUSDT") "Super Salas: não medido para ${prefs.symbol}. Só há histórico de BTCUSDT; abaixo, as salas atuais, sem assistentes revisores."
                 else "Super Salas indisponíveis: a tabela dos assistentes revisores não pôde ser lida. Abaixo, as salas atuais.", 12f, Theme.MUTED, Theme.REGULAR), lp(top = 14))
             addView(card().apply {
@@ -203,7 +203,7 @@ class RoomsActivity : Activity() {
         val s = LiveState.superRooms[prefs.symbol]; val now = System.currentTimeMillis()
         if (s == null) {
             if (superState != 0) { superState = 0; shownView = null; shownCtx = -1; shownFindings = null
-                superHead.put(if (LiveState.running) "Super Sala: aguardando a primeira leitura (${SuperRooms.CANDLES} candles de M1)." else "Super Sala: a central está parada. Inicie a central para ver os assistentes revisores ao vivo.")
+                superHead.put(if (LiveState.superOff) "Super Salas desligadas por erro nesta sessão; abaixo, as salas atuais." else if (LiveState.running) "Super Sala: aguardando a primeira leitura (${SuperRooms.CANDLES} candles de M1)." else "Super Sala: a central está parada. Inicie a central para ver os assistentes revisores ao vivo.")
                 auditTv.put("Sem leitura das Super Salas nesta sessão: nada foi auditado ainda.")
                 assistants?.let { all -> revViews.forEachIndexed { k, tv -> tv.put("Assistente revisor: ${all[room * Rooms.SIZE + k].specialty}"); tv.setTextColor(Theme.MUTED) } }; dialogFill?.invoke(null) }
             return }
@@ -221,7 +221,7 @@ class RoomsActivity : Activity() {
                 "Sem lado: ${r.families.size - fb.size - fs.size} de ${r.families.size} famílias\n" +
                 "Contexto: ${c.label} · ATR de ${String.format(br, "%.3f", c.atrPct)}% do preço · eficiência de ${RoomContext.ER_BARS} candles ${n2(c.er)}\n" +
                 "As três salas juntas: ${v.label}" + (if (v.dir == 0) "" else if (!v.closed) " · ANTECIPADO: candle ainda em formação (leitura não medida no laboratório), ${v.familiesOnSide} famílias do lado"
-                    else if (v.early) " · ANTECIPADO: só ${v.familiesOnSide} famílias do lado (menos de ${SuperRooms.EARLY_FAMILIES})" else " · CONFIRMADO: candle fechado, ${v.familiesOnSide} famílias do lado") + "\n" +
+                    else if (v.early) " · ANTECIPADO: só ${v.familiesOnSide} famílias do lado (menos de ${SuperRooms.EARLY_FAMILIES})" else " · candle fechado, ${v.familiesOnSide} famílias do lado") + "\n" +
                 "O que invalida a sala: ${r.invalidation}\n" + "O que invalida o conjunto: ${v.invalidation}")
             if (c.index != shownCtx) { shownCtx = c.index; for (k in 0 until Rooms.SIZE) relText[k] = reliability(s.memory, room * Rooms.SIZE + k, c.index) }
             r.pairs.forEachIndexed { k, p -> val tv = revViews.getOrNull(k) ?: return@forEachIndexed
@@ -259,7 +259,7 @@ class RoomsActivity : Activity() {
         fun who(av: PairAvatar, title: String, name: String, body: String) = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL
             addView(av, LinearLayout.LayoutParams(dpi(44), dpi(44))); addView(text(title, 10.5f, Theme.MUTED, Theme.BOLD), lp(top = 6)); addView(text(name, 14f, Theme.TEXT, Theme.BOLD), lp(top = 2)); addView(text(body, 12f, Theme.MUTED, Theme.REGULAR), lp(top = 4)) }
         val talk = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val dialog = Dialog(this)
+        val dialog = Dialog(this); pairDialog = dialog
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dpi(16), dpi(16), dpi(16), dpi(14))
             addView(LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL
                 addView(who(left, "TRADER ${t.code} · SALA ${Rooms.names[t.room].uppercase()}", t.style, "Regra fixa: ${t.rule}."), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -310,5 +310,7 @@ class RoomsActivity : Activity() {
     }
 
     override fun onResume() { super.onResume(); h.post(tick) }
+    private var pairDialog: Dialog? = null
+    override fun onDestroy() { runCatching { pairDialog?.dismiss() }; pairDialog = null; super.onDestroy() }          // a dialog left open on rotation would leak its window
     override fun onPause() { h.removeCallbacks(tick); super.onPause() }
 }

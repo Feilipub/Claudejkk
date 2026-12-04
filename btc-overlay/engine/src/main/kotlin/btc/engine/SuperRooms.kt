@@ -343,7 +343,7 @@ data class FamilyOpinion(val style: String, val dir: Int, val net: Int, val weig
 class RoomReport internal constructor(val index: Int, val name: String, val buy: Double, val sell: Double, val neutral: Double, val dir: Int, val pairs: List<TraderPair>, val families: List<FamilyOpinion>,
                                       /** What would make this room's side wrong: the nearest real level against it. */ val invalidation: String) {
     val label get() = if (dir > 0) "COMPRA" else if (dir < 0) "VENDA" else "NEUTRA"
-    private fun top(d: Int) = pairs.filter { it.counted && it.dir == d }.sortedWith(compareByDescending<TraderPair> { it.weight }.thenByDescending { p -> p.review.points.count { it.agrees } }).take(SuperRooms.EVIDENCE_TOP)
+    private fun top(d: Int) = pairs.filter { it.counted && it.dir == d }.sortedByDescending { it.weight }.take(SuperRooms.EVIDENCE_TOP)          // by weight alone (stable): a tie-breaker on the review would build every review text of the side
         .map { p -> "${p.trader.code} ${p.trader.style} (${p.trader.rule}): " + (p.review.points.firstOrNull { it.agrees }?.text ?: "sem objeção do assistente") }
     /** The strongest surviving votes on each side, with the first point their reviewer found in favour. */
     val evidenceBuy: List<String> by lazy(LazyThreadSafetyMode.NONE) { top(1) }
@@ -430,8 +430,8 @@ object SuperRooms {
     }
 
     internal fun invalidation(dir: Int, base: RoomsView): String = when {
-        dir > 0 -> if (base.down.isNaN()) "sem nível abaixo nos últimos 120 candles" else "a compra perde a validade abaixo de ${px(base.down)}"
-        dir < 0 -> if (base.up.isNaN()) "sem nível acima nos últimos 120 candles" else "a venda perde a validade acima de ${px(base.up)}"
+        dir > 0 -> if (base.down.isNaN()) "sem nível abaixo nos últimos 120 candles" else "nível mais próximo contra a compra: ${px(base.down)}"
+        dir < 0 -> if (base.up.isNaN()) "sem nível acima nos últimos 120 candles" else "nível mais próximo contra a venda: ${px(base.up)}"
         else -> "sem lado: entre ${px(base.down)} e ${px(base.up)}"
     }
 

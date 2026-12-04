@@ -2,6 +2,18 @@
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
 
+## 7.0.1 — Auditoria das Super Salas
+
+Um auditor leu a 7.0.0 (nada foi rodado em aparelho; os tempos abaixo são estimativas dele, não medições).
+- **Os alertas não esperam mais as Super Salas.** Na 7.0.0 a revisão rodava antes de publicar cada atualização (estimativa: 0,5–3 ms por atualização e 20–100 ms na primeira). Agora roda depois dos alertas; só com o consenso ponderado ligado nos alertas ela precisa rodar antes.
+- Candle em formação é revisado no máximo uma vez por segundo (antes, a cada mudança de preço, até 6 passagens pelas regras).
+- O bloco do Oráculo não monta mais o texto de revisão de quase todos os pares a cada segundo, e um erro nele custa só o bloco.
+- Se as Super Salas se desligarem por erro, a tela e o painel dizem isso em vez de "aguardando a primeira leitura".
+- Desligadas, nada delas é carregado na partida. A memória do aparelho é gravada ao parar a central.
+- Palavras: "CONFIRMADO/confirmada" virou "candle fechado" (o limite de 4 famílias não foi medido); "perde a validade abaixo de X" virou "nível mais próximo contra a compra: X"; o cartão chama-se "Auditoria das contagens".
+
+**Não feito:** com o consenso ponderado ligado nos alertas, o motivo do alerta ainda mostra contagens brutas de votos ao lado do lado ponderado; o resultado "−4,32" do veto dos assistentes e as datas dos períodos estão escritos à mão na tela das salas.
+
 ## 7.0.0 — Super Salas: 150 assistentes revisores, consenso ponderado e auditoria
 
 Pedido "Supreme Scalping Intelligence". Feito de verdade no motor e medido; **o laboratório não mostrou melhoria que pague o custo**, então as Super Salas entram como informação e revisão e os alertas continuam nas salas atuais por padrão. Nada foi rodado em aparelho.

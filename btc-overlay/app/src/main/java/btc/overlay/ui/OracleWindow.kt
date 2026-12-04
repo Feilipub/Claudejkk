@@ -679,13 +679,15 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
      * evaluation time and the state of the data. Information only. The texts are rebuilt when the reading changes and at most once a second
      * (they make the engine write the reviews of the votes with a side); main thread only.
      */
-    private fun salasBlock(voice: String) {
+    /** The Super Salas block. Guarded: its texts are built lazily from the reading, and a failure there must cost this block only, never the window. */
+    private fun salasBlock(voice: String) { runCatching { salasBlockNow(voice) }.onFailure { salasHas = false; salasView = null; salas.oput("") } }
+    private fun salasBlockNow(voice: String) {
         val s = sup; if (s == null) { if (salasHas) { salasHas = false; salasView = null; salas.oput("") }; return }
         val now = System.currentTimeMillis(); val late = s.stale || now - s.at > 15_000
         if (salasHas && late == salasLate && ((s.view === salasView && voice == salasVoice) || now - salasAt < 1000)) return
         salasView = s.view; salasLate = late; salasAt = now; salasVoice = voice; salasHas = true
         val v = s.view; val sb = StringBuilder(600)
-        sb.append("SUPER SALAS (informação, não é sinal): ").append(v.label).append(if (v.early) " · leitura antecipada" else if (v.confirmed) " · confirmada" else "").append(" · ").append(v.context.label)
+        sb.append("SUPER SALAS (informação, não é sinal): ").append(v.label).append(if (v.early) " · leitura antecipada" else if (v.confirmed) " · candle fechado" else "").append(" · ").append(v.context.label)
         if (voice.isNotEmpty()) sb.append("\nVoz das salas: ").append(voice)
         var data = 0; var active = 0
         for (r in v.rooms) {
