@@ -10,21 +10,24 @@ class ScalpDesk(val inst: Instrument, var config: EngineConfig = EngineConfig(),
     val timeline = OpinionTimeline()
     private var warmed = false; private var lastCommitted = Long.MIN_VALUE
     private var earlyDir = 0; private var earlyBar = Long.MIN_VALUE; private var earlySince = 0L
+    /** Follower of the open operation for the fast exit; null while there is none (or the option is off). */
+    private var fast: FastExit? = null
     private val excluded = indicators.filter { it.source !in inst.sources }.map { it.name }.toSet()
 
     class Update(val signal: ScalpSignal, val panel: SpecialistPanel?, val trades: List<ScalpTrade>, val opened: Boolean, val change: OpinionChange?, val features: Features?)
 
     /** Forgets everything (instrument data restarted or settings changed). */
-    fun reset() { state = ScalpStateData(); warmed = false; lastCommitted = Long.MIN_VALUE }
+    fun reset() { state = ScalpStateData(); warmed = false; lastCommitted = Long.MIN_VALUE; fast = null }
 
     fun features(candles: List<Candle>) = Features(Series(candles), indicators, keepValues = true, useLiveOnly = config.useLiveOnly, excluded = excluded + config.disabled)
 
     /**
      * @param candles consecutive M1 candles ending with the latest; [lastClosed] says whether that one is final.
      * @param problems what is wrong with the data right now (shown to the user); [stale] blocks the signal.
+     * @param priceMs when the latest price was received (0 = now): the fast exit never judges a price older than its limit.
      */
     fun update(candles: List<Candle>, lastClosed: Boolean, spread: Double = Double.NaN, stale: Boolean = false, problems: List<String> = emptyList(),
-               pre: Features? = null, blocks: List<String> = emptyList(), nowMs: Long = 0): Update {
+               pre: Features? = null, blocks: List<String> = emptyList(), nowMs: Long = 0, priceMs: Long = 0): Update {
         val last = candles.size - 1
         if (candles.size < MIN_CANDLES) return Update(blocked(candles, "coletando dados: ${candles.size} de $MIN_CANDLES candles M1", problems), null, emptyList(), false, null, null)
         if (stale) return Update(blocked(candles, "dados atrasados: sinais bloqueados" + (if (state.pos != null) "; havia uma operação aberta, agora sem acompanhamento" else ""), problems), null, emptyList(), false, null, null)
@@ -54,7 +57,22 @@ class ScalpDesk(val inst: Instrument, var config: EngineConfig = EngineConfig(),
                 state = c.state; c.closed?.let { trades += it }; if (c.opened) opened = true; s = c; earlyDir = 0
             }
         }
+        // fast protective exit: the open operation is judged on every price update, whatever the entry logic says
+        var warn = ""; val fc = scalp.fastExit?.takeIf { it.active }; val p = state.pos
+        if (fc == null || p == null) fast = null else {
+            val bar = times[last] / 60_000; val c = candles[last]; val t = if (nowMs > 0) nowMs else c.openTime + (if (lastClosed) 60_000 else 0)
+            val fx = fast?.takeIf { it.entryTime == p.entryTime && it.dir == p.dir && it.cfg == fc } ?: FastExit(fc, p.dir, p.entry, p.atr0, p.entryBar, p.entryTime, p.best).also { fast = it }
+            fx.sync(p.best)
+            // the entry candle also holds prices from before the entry: only what is seen from now on counts there
+            val own = bar > p.entryBar
+            val ev = fx.tick(t, bar, c.close, if (own) c.high else c.close, if (own) c.low else c.close, if (priceMs > 0) priceMs else t)
+            if (ev != null && ev.hard) PanelExit.close(state, bar, t, c.close, ev.text, inst, scalp, fc)?.let { (ns, tr) ->
+                state = ns; trades += tr; fast = null
+                s = ScalpEngine.step(state, f, last, times, config, scalp, inst, detail = true, commit = false) }
+            else if (ev != null) warn = ev.text
+        }
         var sig = s.signal!!
+        if (warn.isNotEmpty()) sig = sig.copy(fastWarn = warn)
         if (problems.isNotEmpty()) sig = sig.copy(dataProblems = problems)
         val v = ConsensusEngine.view(f, last, config, sig.regime)
         val ctx = AgentContext(f, last, times[last], v, sig.regime, SidewaysDetector.score(f, last, config), inst, config, null, times[last] / 60_000, spread, false, blocks, s.trigger)

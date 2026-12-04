@@ -123,6 +123,14 @@ class SettingsActivity : Activity() {
             }, lp(top = 14))
             addView(section("Avisos", "Um aviso só toca quando o fato muda; atualizações de preço sem mudança ficam em silêncio.") {
                 for (t in AlertType.entries) sw(t.label, prefs.alertOn(t)) { prefs.setAlert(t, it) }
+                // the panel's fast exit: every number below comes from the generated lab tables of the chosen profile
+                run { val pr = prefs.profile; val br = java.util.Locale("pt", "BR"); val m = btc.engine.PanelExitStats.m1[pr.name]; val s = btc.engine.PanelExitStats.sec[pr.name]; val st = btc.engine.PanelExit.status(pr)
+                    fun n(x: Double) = String.format(br, "%+.2f", x).replace("-", "−")
+                    if (m == null || s == null || st == 0) addView(text("Saída rápida do painel: não oferecida para o perfil ${pr.label} (não se sustentou no laboratório).", 12f, Theme.MUTED, Theme.REGULAR), lp(top = 8))
+                    else sw("Saída rápida do painel", prefs.fastExit, "Dá o SAIA DA OPERAÇÃO dentro do candle quando o preço devolve o ganho, sem esperar o fechamento. " + (if (st == 2) "Passou no teste" else "Não comprovado no teste") +
+                        String.format(br, " (perfil %s, mesmas entradas, por operação a 1 BTC): %s ± %.2f no M1 e %s ± %.2f em %.0f operações com dados de 1 segundo; devolução média do melhor ponto de US$ %.0f para US$ %.0f. Sai antes e devolve menos, mas corta operações que continuariam; as entradas seguem perdendo depois do custo.", pr.label, n(m[1]), m[2], n(s[1]), s[2], s[0], s[3], s[4])) { prefs.fastExit = it }
+                    if (s != null) sw("Aviso: operação devolvendo", prefs.fastWarn, if (s[5] < 30) String.format(br, "Informação, não é comando. Desligado por padrão no perfil %s: só %.0f casos nos dados de 1 segundo, amostra insuficiente.", pr.label, s[5])
+                        else String.format(br, "Informação, não é comando. Nos dados de 1 segundo veio antes da saída rápida em %.0f%% dos casos (mediana de %.0f s) e %.0f%% dos avisos foram alarme falso. Dispara em quase toda operação.", s[6] * 100, s[8], s[7] * 100)) { prefs.fastWarn = it } }
                 label("Filtros")
                 sw("Entradas só para notas A+ e A (no teste a nota não melhorou o acerto)", prefs.alertTopOnly) { prefs.alertTopOnly = it }
                 sw("Avisos de BTCUSDT", prefs.alertBtc) { prefs.alertBtc = it }

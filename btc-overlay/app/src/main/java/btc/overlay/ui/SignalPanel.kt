@@ -169,7 +169,8 @@ class SignalPanel(ctx: Context, private val prefs: Prefs) : FrameLayout(ctx), Fl
         sMom = if (sig) "Momentum ${g!!.momentum.weak}" else "Momentum · sem sinal"
 
         val w = StringBuilder(); val i1 = StringBuilder(); val i2 = StringBuilder()
-        if (g != null && g.exit && g.exitWhy.isNotEmpty()) w.line((if (g.pos != null) "Candle aberto, pode voltar atrás: " else "Motivo da saída: ") + g.exitWhy)          // the exit reason is never pushed out by a notice
+        if (g != null && g.exit && g.exitWhy.isNotEmpty()) w.line((if (g.pos != null) "Candle aberto, pode voltar atrás: " else if (g.exitWhy.startsWith("Saída rápida")) "" else "Motivo da saída: ") + g.exitWhy)          // the exit reason is never pushed out by a notice
+        if (g != null && g.fastWarn.isNotEmpty()) w.line(g.fastWarn)          // first, so the two lines of the small panel hold it whole
         if (d.lastAlert.isNotEmpty()) w.line("Aviso: ${d.lastAlert}")          // the newest alert is the first warning line: the block is cut at its end
         if (raw != null && g == null) w.line(raw.blocked)
         if (g != null) {

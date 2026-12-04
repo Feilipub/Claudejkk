@@ -105,6 +105,8 @@ data class ScalpConfig(
     val intrabar: Boolean = false, val confirmSeconds: Int = 20,
     /** The knobs were changed by hand: the profile's calibration tables no longer apply. */
     val custom: Boolean = false,
+    /** Fast protective exit and its warning tier, run by [ScalpDesk] on every price update (null = off: exits exactly as before). */
+    val fastExit: FastExitConfig? = null,
 ) {
     /** Key of this configuration's calibration tables; a hand-tuned configuration has none. */
     fun statsKey(inst: Instrument) = if (custom) "" else inst.symbol + "/" + profile.name
@@ -126,7 +128,12 @@ data class ScalpTrade(val dir: Int, val entryTime: Long, val exitTime: Long, val
     val win get() = pnlNet > 0
 }
 
-data class ScalpStateData(val pos: ScalpPos? = null, val lastExitBar: Long = Long.MIN_VALUE, val lastExitWhy: String = "", val cooldownUntil: Long = Long.MIN_VALUE)
+data class ScalpStateData(val pos: ScalpPos? = null, val lastExitBar: Long = Long.MIN_VALUE, val lastExitWhy: String = "", val cooldownUntil: Long = Long.MIN_VALUE,
+                          /** After a fast exit: no new entry on side [blockDir] up to and including candle [blockUntil] (the evidence that opened the operation is still on the screen). */
+                          val blockDir: Int = 0, val blockUntil: Long = Long.MIN_VALUE) {
+    /** A new entry on side [dir] at candle [bar] would repeat the operation a fast exit has just closed. */
+    fun blocks(dir: Int, bar: Long) = dir != 0 && dir == blockDir && bar <= blockUntil
+}
 
 /** One family of indicators seen from the signal's direction. */
 data class FamilyView(val group: Group, /** Mean vote toward the signal direction, -1..1. */ val toward: Double, val available: Int, val total: Int)
@@ -160,6 +167,8 @@ data class ScalpSignal(
     val pos: ScalpPos?, val ageBars: Int,
     /** Non-empty = signals are blocked and why (late data, missing history). */
     val blocked: String = "",
+    /** Warning tier of the fast exit: the followed operation is giving back (empty = no warning). Information, not a command. */
+    val fastWarn: String = "",
 ) {
     val favor get() = pros.size
     val against get() = cons.size
@@ -212,16 +221,16 @@ object ScalpEngine {
                 pos = null; lastExit = bar; exitWhy = closeWhy; cooldown = bar + sc.cooldownBars
             }
         }
-        val canOpen = pos == null && trigger != 0 && atr > 0 && (bar > cooldown || closed?.dir == -trigger) && !(closeOnly && closed != null)
+        val canOpen = pos == null && trigger != 0 && atr > 0 && (bar > cooldown || closed?.dir == -trigger) && !(closeOnly && closed != null) && !st.blocks(trigger, bar)
         if (canOpen && commit) {
             pos = ScalpPos(trigger, px, times[i], bar, atr, px, Quality.of(tg.grade), DurationModel.bucket(f, i, c), regime, tg.setup); opened = true
         }
-        val next = if (commit) ScalpStateData(pos, lastExit, exitWhy, cooldown) else st
+        val next = if (commit) st.copy(pos = pos, lastExitBar = lastExit, lastExitWhy = exitWhy, cooldownUntil = cooldown) else st
         if (!detail) return Step(next, null, closed, opened, trigger)
 
         // ---- the full description of this moment ----
         val shown = if (commit) pos else st.pos
-        val early = if (!commit && st.pos == null && trigger != 0 && bar > st.cooldownUntil) trigger else if (!commit && st.pos != null && trigger == -st.pos.dir) trigger else 0
+        val early = if (!commit && st.pos == null && trigger != 0 && bar > st.cooldownUntil && !st.blocks(trigger, bar)) trigger else if (!commit && st.pos != null && trigger == -st.pos.dir) trigger else 0
         val dir = shown?.dir ?: if (early != 0) early else if (v.dominant != 0) v.dominant else 1
         val entry = EntryConfirmation.evaluate(f, i, dir, v, sideways, regime, c)
         val with = if (dir > 0) v.weightedBuy else v.weightedSell; val agree = if (dir > 0) v.agreeBuy else v.agreeSell

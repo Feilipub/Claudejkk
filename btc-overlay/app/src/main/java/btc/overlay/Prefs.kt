@@ -82,7 +82,10 @@ class Prefs(ctx: Context) {
     /** Family weight multiplier in percent (100 = lab value, 0 = family ignored). */
     fun familyWeight(g: Group) = i("fw_" + g.name, 100)
     fun setFamilyWeight(g: Group, v: Int) = set("fw_" + g.name, v)
-    fun scalpConfig() = ScalpProfiles.config(profile, knobs(profile))
+    fun scalpConfig() = ScalpProfiles.config(profile, knobs(profile)).copy(fastExit = btc.engine.PanelExit.config(profile, fastExit, fastWarn))
+    /** Fast exit of the panel (closes the followed operation inside the candle) and its warning tier. Defaults are the lab's verdict for the profile; both off = the exits of before. */
+    var fastExit: Boolean get() = b("fastExit", btc.engine.PanelExit.status(profile) == 2); set(v) = set("fastExit", v)
+    var fastWarn: Boolean get() = b("fastWarn", btc.engine.PanelExitStats.warnOn[profile.name] == true); set(v) = set("fastWarn", v)
     fun engineConfig(): EngineConfig { val d = EngineConfig()
         return ScalpProfiles.engine(d.copy(useLiveOnly = liveOnly, groupWeights = d.groupWeights.mapValues { it.value * familyWeight(it.key) / 100.0 }), knobs(profile)) }
     fun resetSizes() { val e = p.edit(); for (k in listOf("pw", "ph", "sw", "sh", "pmin", "smin", "px", "py", "sx", "sy", "ix", "iy", "ox", "oy", "ow", "oh", "omin", "rx", "ry", "rmin")) e.remove(k); e.apply() }

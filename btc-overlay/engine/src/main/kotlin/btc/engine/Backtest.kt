@@ -85,6 +85,7 @@ fun main(args: Array<String>) {
     if (args[0] == "council") { councilBacktest(args); return }
     if (args[0] == "scalp") { scalpLab(args); return }
     if (args[0] == "rapid") { rapidLab(args); return }
+    if (args[0] == "panelexit") { panelExitLab(args); return }
     if (args[0] == "rooms") { roomsLab(args); return }
     if (args[0] == "superrooms") { superRoomsLab(args); return }
     if (args[0] == "minds") { mindsLab(args); return }

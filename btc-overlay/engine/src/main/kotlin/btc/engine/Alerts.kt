@@ -32,6 +32,8 @@ data class AlertSnapshot(
     val detail: String = "",
     /** Headline message of the scalping specialists (empty = none) and whether it is one worth an alert. */
     val advice: String = "", val adviceKey: String = "",
+    /** Warning tier of the panel's fast exit: the followed operation is giving back (empty = none). */
+    val warn: String = "",
 )
 
 /** Turns state changes into alerts. Nothing fires while the facts stay the same, whatever the price does. */
@@ -51,6 +53,7 @@ class AlertEngine(var prefs: AlertPrefs = AlertPrefs()) {
         if (s.state != p.state && s.state != ScalpState.AGUARDAR && (!prefs.topOnly || top))
             fire(if (s.state == ScalpState.COMPRA) AlertType.COMPRA else AlertType.VENDA, "${s.state.label} ${s.symbol} · qualidade ${s.quality.label}" + (if (s.detail.isNotEmpty()) " · ${s.detail}" else ""))
         if (s.attention && !p.attention) fire(AlertType.PERDEU_FORCA, "${s.symbol}: o sinal perdeu força")
+        if (s.warn.isNotEmpty() && p.warn.isEmpty()) fire(AlertType.PERDEU_FORCA, "${s.symbol}: ${s.warn}", "devolve")
         if (p.early != 0 && s.early == 0 && s.state == p.state && s.state == ScalpState.AGUARDAR) fire(AlertType.INVALIDADO, "${s.symbol}: o sinal em formação não se confirmou")
         if (s.reversal && !p.reversal) fire(AlertType.REVERSAO, "${s.symbol}: possível reversão contra a operação")
         if (s.exit && !p.exit) fire(AlertType.SAIDA, "${s.symbol}: SAIA DA OPERAÇÃO" + (if (s.detail.isNotEmpty()) " · ${s.detail}" else ""))

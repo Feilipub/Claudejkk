@@ -243,11 +243,13 @@ class OverlayService : Service() {
 
     private fun onCandles(candles: List<Candle>, lastClosed: Boolean) {
         if (lastClosed) pendingClosed.set(candles)       // a final candle is never merged into the next open one
+        candles.lastOrNull()?.let { livePx = it.close; livePxAt = System.currentTimeMillis() }          // the panel's price does not wait for the analysis
         val prev = pending.getAndSet(candles to lastClosed)
         if (prev == null) workerH.post(::compute)
     }
 
     private val pendingClosed = java.util.concurrent.atomic.AtomicReference<List<Candle>?>(null)
+    @Volatile private var livePx = Double.NaN; @Volatile private var livePxAt = 0L
     private fun compute() {
         val fin = pendingClosed.getAndSet(null); val (candles, closed) = pending.getAndSet(null) ?: return
         if (destroyed) return
@@ -376,7 +378,7 @@ class OverlayService : Service() {
             superDesk = if (superAlerts) runCatching { superNow?.asRoomsView?.copy(time = now) }.getOrNull() else null          // opt-in only: the weighted side, key and plan in the shape the alerts take
         }
         if (superAlerts) superStep() else { superDesk = null; if (stale || !superOn) superNow = null }
-        var up = btcDesk.update(candles, closed, q?.spread ?: Double.NaN, stale, problems, f, nowMs = now); btcRecent = candles.takeLast(30)
+        var up = btcDesk.update(candles, closed, q?.spread ?: Double.NaN, stale, problems, f, nowMs = now, priceMs = feed?.lastReceivedAt ?: 0L); btcRecent = candles.takeLast(30)
         up = ScalpDesk.Update(up.signal.copy(latencyMicros = (System.nanoTime() - t0) / 1000), up.panel, up.trades, up.opened, up.change, up.features)
         val fd = feed
         publish(up, now, conn?.state != ConnStatus.State.RECONECTANDO, stale, q?.let { it.spread > Instrument.BTCUSDT.maxSpread } ?: false, closed, fd?.lastEventAt ?: 0L, fd?.lastReceivedAt ?: 0L, fd?.feedLatency ?: -1L)
@@ -425,7 +427,7 @@ class OverlayService : Service() {
             connected, stale, spreadHigh,
             pn?.opinions?.firstOrNull { it.id == Specialists.RISK }?.veto == true, set.first, g.duration?.takeIf { g.state != ScalpState.AGUARDAR }?.likely ?: "", pos,
             if (g.exit) g.exitWhy else if (g.state != ScalpState.AGUARDAR) "força ${g.strength}" else "",
-            set.second, set.third))
+            set.second, set.third, warn = g.fastWarn))
         if (fired.isNotEmpty()) main.post { fired.forEach(::deliver) }
         val od = if (sym == "XAUUSD") goldOracle else btcOracle
         val audible = prefs.alertOn(AlertType.ORACULO) && (if (sym == "XAUUSD") prefs.alertGold else prefs.alertBtc)
@@ -671,9 +673,10 @@ class OverlayService : Service() {
         if (!::panel.isInitialized) return
         val sym = prefs.symbol; val gold = sym == "XAUUSD"
         val up = if (gold) this.gold else btc; val desk = if (gold) goldDesk else btcDesk
+        val live = livePx.takeIf { !gold && !it.isNaN() && System.currentTimeMillis() - livePxAt < 3000 }          // newest trade price: price and result line are not held back by a slow analysis
         val secs = (60 - (System.currentTimeMillis() / 1000) % 60).toInt()
         val alert = lastAlert.takeIf { System.currentTimeMillis() - lastAlertAt < 10_000 } ?: ""
-        panel.apply(PanelData(up?.signal, if (gold) null else conn, secs, if (gold) "Corretora (tela do MetaTrader)" else "Binance", alert, if (gold) goldRecent else btcRecent, if (gold) "" else roomTag(true)))
+        panel.apply(PanelData(up?.signal?.let { g -> if (live != null && g.blocked.isEmpty()) g.copy(price = live) else g }, if (gold) null else conn, secs, if (gold) "Corretora (tela do MetaTrader)" else "Binance", alert, if (gold) goldRecent else btcRecent, if (gold) "" else roomTag(true)))
         icon?.set(up?.panel); spec?.set(up?.panel, desk.timeline.changes); oracleWin?.set(oracleViews[sym], mindViews[sym], if (gold) "" else roomTag(false).let { t -> val c = lastRoomClose?.takeIf { System.currentTimeMillis() - it.time < 12_000 }; if (c == null) t else if (t.isEmpty()) "SALAS: FECHE A " + (if (c.dir > 0) "COMPRA" else "VENDA") else "FECHE → $t" }, LiveState.superRooms[sym])          // a close of the rooms is named on the Oráculo too, for as long as the strip blinks it
         roomsWin?.set(LiveState.rooms[sym], LiveState.superRooms[sym], LiveState.minds[sym])
         LiveState.conn = conn; LiveState.stale = feed?.isStale() ?: true
