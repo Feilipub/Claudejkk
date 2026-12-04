@@ -137,6 +137,32 @@ class Prefs(ctx: Context) {
     fun oracleMemory(sym: String) = p.getString("omem_" + sym, "") ?: ""
     fun saveOracleMemory(sym: String, s: String) = set("omem_" + sym, s)
     var oracleVisible: Boolean get() = b("ovis", true); set(v) = set("ovis", v)
+
+    // ---- Trader Tony: the second, exclusive operation mode. Its settings, window and state are its own; the normal mode's are never touched by it ----
+    /** true = MODO 2, operating with Trader Tony: the normal windows stop commanding and Tony is the only voice. */
+    var tonyMode: Boolean get() = b("tmode", false); set(v) = set("tmode", v)
+    var tonyAsset: String get() = p.getString("tasset", "BTCUSDT") ?: "BTCUSDT"; set(v) = set("tasset", v)
+    /** 0 = Moderado, 1 = Agressivo. */
+    var tonyProfile: Int get() = i("tprof", 1); set(v) = set("tprof", v)
+    var tonySound: Boolean get() = b("tsnd", true); set(v) = set("tsnd", v)
+    var tonyVibrate: Boolean get() = b("tvib", true); set(v) = set("tvib", v)
+    /** How much Tony talks: 0 = only commands, 1 = normal, 2 = everything. */
+    var tonyIntensity: Int get() = i("tint", 1); set(v) = set("tint", v)
+    var tonyShowPrices: Boolean get() = b("tsp", true); set(v) = set("tsp", v)
+    var tonyShowTargets: Boolean get() = b("tst", true); set(v) = set("tst", v)
+    var tonyShowStats: Boolean get() = b("tss", true); set(v) = set("tss", v)
+    var tonyX: Int get() = i("tx", dpx(8)); set(v) = set("tx", v)
+    var tonyY: Int get() = i("ty", dpx(140)); set(v) = set("ty", v)
+    var tonyWidth: Int get() = i("tw", 300); set(v) = set("tw", v)
+    var tonyHeight: Int get() = i("th", 330); set(v) = set("th", v)
+    var tonyMin: Boolean get() = b("tmin", false); set(v) = set("tmin", v)
+    var tonyAlpha: Int get() = i("ta", 96); set(v) = set("ta", v)
+    /** Tony's saved state per asset (open operation, session): written at once on every change, read back after a restart. */
+    fun tonyState(sym: String) = tony.getString("state_" + sym, "") ?: ""
+    fun saveTonyState(sym: String, s: String) { tony.edit().putString("state_" + sym, s).commit() }
+    /** Tony's journal per asset: every closed operation, newest last. */
+    fun tonyJournal(sym: String) = tony.getString("journal_" + sym, "") ?: ""
+    fun saveTonyJournal(sym: String, s: String) { tony.edit().putString("journal_" + sym, s).apply() }
     var roomsVisible: Boolean get() = b("rvis", true); set(v) = set("rvis", v)
     /** Open operation of the rooms, kept across a restart ("" = none). */
     var roomOp: String get() = run.getString("rop", "") ?: ""; set(v) { run.edit().putString("rop", v).commit() }
@@ -151,6 +177,7 @@ class Prefs(ctx: Context) {
     var superAlerts: Boolean get() = b("superAlerts", false); set(v) = set("superAlerts", v)
     // the device layer of the reviewers' memory has its own file: up to a few KB, written at most once a minute, and not rewritten with every other preference
     private val sup by lazy { ctx.getSharedPreferences("btc_super", Context.MODE_PRIVATE) }
+    private val tony by lazy { ctx.getSharedPreferences("btc_tony", Context.MODE_PRIVATE) }
     /** What this device saw of each trader per context, as written by `TraderMemory.save` ("" = nothing yet). Shown and audited only; no vote or weight reads it. */
     var superMemory: String get() = sup.getString("live", "") ?: ""; set(v) { sup.edit().putString("live", v).apply() }
     var roomsMin: Boolean get() = b("rmin", true); set(v) = set("rmin", v)

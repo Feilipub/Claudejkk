@@ -173,13 +173,19 @@ class OverlayService : Service() {
     private fun err(where: String, t: Throwable) { val now = System.currentTimeMillis(); if (now - errAt < 10_000) return; errAt = now; log.event("ENGINE_ERROR", now, where + " " + t.toString().replace(',', ' '))
         main.post { lastAlert = "ERRO DE ANÁLISE ($where): confira os sinais na corretora"; lastAlertAt = now; renderSoon() } }
     @Volatile private var destroyed = false
+    /**
+     * MODO 2, Trader Tony. While true the normal windows are not shown and none of the normal sources (panel, specialists, rooms, Oráculo, robot)
+     * commands an entry or an exit: their analysis goes on and feeds Tony, their messages are only logged. Data warnings (connection, late data,
+     * spread) still pass, because they are about the feed and not a signal of either mode.
+     */
+    @Volatile private var tonyOn = false
     private val clock = object : Runnable { override fun run() { render(); main.postDelayed(this, 1000) } }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
-        prefs = Prefs(this); log = TradeLog(this); wm = getSystemService(WindowManager::class.java)
+        prefs = Prefs(this); log = TradeLog(this); wm = getSystemService(WindowManager::class.java); tonyOn = prefs.tonyMode
         if (!android.provider.Settings.canDrawOverlays(this) || runCatching { startInForeground() }.isFailure) { dead = true; stopSelf(); return }
         buildEngines()
         // an unexpected death is noticed by the flag that stayed up: say so now, then keep the flag and the alarm while running
@@ -187,7 +193,7 @@ class OverlayService : Service() {
         prefs.runFlag = true; prefs.alive = System.currentTimeMillis(); WatchdogReceiver.schedule(this)
         savedRoom = prefs.roomOp; if (savedRoom!!.isNotEmpty()) roomsDesk.restore(savedRoom!!)          // the rooms' open operation survives a restart: its FECHE is still announced
         runCatching { loadSpread() }
-        runner = RobotRunner(this, robotH, main) { render() }.also { it.active = prefs.execEnabled }
+        runner = RobotRunner(this, robotH, main) { render() }.also { it.active = prefs.execEnabled && !prefs.tonyMode }
         buildWindows()
         tone = runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, prefs.soundVolume) }.getOrNull()
         if (prefs.oracleVoice) tts = runCatching { android.speech.tts.TextToSpeech(this) { st -> ttsOk = st == android.speech.tts.TextToSpeech.SUCCESS && runCatching { (tts?.setLanguage(java.util.Locale("pt", "BR")) ?: -2) >= 0 }.getOrDefault(false); runCatching { tts?.setSpeechRate(1.15f); tts?.setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build()) } } }.getOrNull()
@@ -218,7 +224,7 @@ class OverlayService : Service() {
     private fun buildEngines() {
         val c = prefs.engineConfig(); val sc = prefs.scalpConfig()
         engine = LiveEngine(c); btcDesk = ScalpDesk(Instrument.BTCUSDT, c, sc); goldDesk = ScalpDesk(Instrument.XAUUSD, c, sc)
-        alerts.prefs = prefs.alertPrefs(); oracleViews.clear()
+        alerts.prefs = prefs.alertPrefs(); oracleViews.clear(); LiveState.tonyMode = prefs.tonyMode
         superOn = prefs.superRooms; superAlerts = superOn && prefs.superAlerts; superFails = 0; LiveState.superOff = false; mindsFails.clear()
         btcMind.reset(); goldMind.reset(); mindViews.clear()
         for (o in listOf(btcOracle, goldOracle)) { if (o.op == null) o.reset()          // a settings change never drops an operation being followed
@@ -227,10 +233,10 @@ class OverlayService : Service() {
 
     /** Settings changed while running: new engine parameters, alert preferences and windows. */
     private fun reload() {
-        workerH.post { buildEngines(); btc = null; gold = null; goldRun = 0; runner?.active = prefs.execEnabled; runner?.reload() }
+        workerH.post { buildEngines(); btc = null; gold = null; goldRun = 0; runner?.active = prefs.execEnabled && !prefs.tonyMode; runner?.reload() }
         tone?.release(); tone = runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, prefs.soundVolume) }.getOrNull()
-        val specOpen = spec != null
-        removeWindows(); buildWindows(); if (specOpen) toggleSpecialists()
+        val specOpen = spec != null; tonyOn = prefs.tonyMode          // main thread, before the windows are rebuilt: no normal message is delivered after the switch
+        removeWindows(); buildWindows(); if (specOpen && !tonyOn) toggleSpecialists()
     }
 
     // ---- data: feed thread -> worker thread -> main thread ----
@@ -337,6 +343,7 @@ class OverlayService : Service() {
     private fun deliverRoom(a: RoomAlert) {
         if (destroyed) return
         log.event("ROOMS_" + a.kind.name, a.time, (a.text + " | " + a.why).replace(',', ' '))
+        if (tonyOn) return          // Tony mode: the rooms keep analysing and are logged, they do not command
         val feche = a.kind == RoomAlertKind.FECHE; val sound = prefs.alertBtc && prefs.roomsAlerts
         // entries follow the switches and the strip; a FECHE always leaves its text (the panel and the Oráculo show the rooms' operation even with the strip hidden)
         if (!feche && (!sound || !prefs.roomsVisible)) return
@@ -382,7 +389,7 @@ class OverlayService : Service() {
 
     /** Once a second on the worker: gold is analysed from the broker's own bid/ask read on MetaTrader's screen. */
     private fun goldTick() {
-        if (prefs.symbol != "XAUUSD" && !prefs.alertGold) return
+        if (prefs.symbol != "XAUUSD" && !prefs.alertGold && !(tonyOn && prefs.tonyAsset == "XAUUSD")) return
         val now = System.currentTimeMillis()
         val reading = RobotHub.accessibility != null || RobotHub.captureActive
         val q = RobotHub.screen?.takeIf { now - it.time < 3000 && it.confident && it.instrument == Instrument.XAUUSD }?.quote          // the reading's own time (one volatile read): a quote read once is never stamped as new again while the robot thread is busy
@@ -445,7 +452,7 @@ class OverlayService : Service() {
         btcMind.cost = prefs.costBtc.toDouble(); btcOracle.cost = prefs.costBtc.toDouble()          // the user's own round-trip cost: the Oráculo's cost gates, its virtual results and the break-even it shows
         runCatching { mindViews[sym] = (if (sym == "XAUUSD") goldMind else btcMind).update(ov, roomViews[sym], if (sym == "BTCUSDT") roomsDesk.op else null, g.pos?.dir ?: g.early, said, od.wisdom, now, if (sym == "BTCUSDT") superNow else null) }.onFailure { log.event("MIND_ERROR", now, it.toString().replace(',', ' ')) }          // the voice must never take the signals down with it
         // spoken: only a sentence written in this very update, in its short form; an entry or exit cuts whatever was being said
-        if (audible && prefs.sound && sym == prefs.symbol && prefs.oracleVoice && ttsOk) mindViews[sym]?.talk?.firstOrNull { it.time == now && it.spoken.isNotEmpty() }?.let { l ->
+        if (!tonyOn && audible && prefs.sound && sym == prefs.symbol && prefs.oracleVoice && ttsOk) mindViews[sym]?.talk?.firstOrNull { it.time == now && it.spoken.isNotEmpty() }?.let { l ->
             runCatching { tts?.speak(l.spoken, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "o" + l.time) } }
     }
 
@@ -497,6 +504,7 @@ class OverlayService : Service() {
 
     private fun deliver(a: Alert) {
         if (destroyed) return
+        if (tonyOn && a.type !in setOf(AlertType.CONEXAO_PERDIDA, AlertType.DADOS_ATRASADOS, AlertType.SPREAD_ELEVADO)) { log.event("ALERT_" + a.type.name, a.time, "(modo Tony: não entregue) " + a.text.replace(',', ' ')); return }
         note((if (a.type == AlertType.MENSAGEM || a.type == AlertType.OPINIAO_MUDOU) "Especialistas: " else "Painel: ") + a.text, a.type == AlertType.SAIDA, System.currentTimeMillis())          // the source that said it: the specialists' count is not the panel's signal
         log.event("ALERT_" + a.type.name, a.time, a.text.replace(',', ' '))
         val kind = when (a.type) { AlertType.COMPRA, AlertType.VENDA -> 0; AlertType.SAIDA, AlertType.REVERSAO, AlertType.PERDEU_FORCA, AlertType.INVALIDADO -> 1
@@ -515,6 +523,7 @@ class OverlayService : Service() {
         m.emittedMs = System.currentTimeMillis()
         log.event("ORACLE_" + (if (m.command == OracleCommand.NENHUM) m.state.name else m.command.name), m.time,
             m.text.replace(',', ' ') + " | evento=${m.eventMs} recebido=${m.receivedMs} calculado=${m.computedMs} exibido=${m.emittedMs} total_ms=${m.totalLatency}")
+        if (tonyOn) return          // Tony mode: the Oráculo is evidence for Tony, never a second voice
         if (m.command == OracleCommand.SAIA && !audible) { note("Oráculo: " + m.text, true, m.emittedMs); renderSoon() }          // with its sound switched off an exit still leaves its text
         if (m.command != OracleCommand.NENHUM && audible) {
             note("Oráculo: " + m.text, m.command == OracleCommand.SAIA, m.emittedMs)
@@ -603,18 +612,18 @@ class OverlayService : Service() {
             it.background = GradientDrawable().apply { cornerRadius = dp(16f); setColor(prefs.theme.surface) }; it.setPadding(dpi(10), dpi(6), dpi(10), dpi(8))
             root.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dpi(4) }) } else null
         panelParams = overlayParams(wrap(), wrap(), prefs.panelX, prefs.panelY)
-        root.visibility = if (prefs.panelVisible) View.VISIBLE else View.GONE
+        root.visibility = if (prefs.panelVisible && !tonyOn) View.VISIBLE else View.GONE          // Tony mode: the normal windows are off the screen, their analysis goes on
         panel.handle.setOnTouchListener(Dragger(root, panelParams, pinch = true, onTap = { act(prefs.panelTap, true) }, onLong = { prefs.panelMin = !prefs.panelMin; sizePanel(); root.post { separate() } }) { clamp(panelParams, root); runCatching { wm.updateViewLayout(root, panelParams) }; prefs.panelX = panelParams.x; prefs.panelY = panelParams.y; separate() })
         panel.grip.setOnTouchListener(Resizer(150, 60, 420, 460, { prefs.panelWidth to prefs.panelHeight }) { w, h, done -> prefs.panelWidth = w; prefs.panelHeight = h; sizePanel(); if (done) root.post { separate() } })
         panel.onMinimize = { prefs.panelMin = !prefs.panelMin; sizePanel(); root.post { separate() } }
         panel.onCycleSize = { cyclePanel() }
         clamp(panelParams, null); if (runCatching { wm.addView(root, panelParams) }.isFailure) { stopSelf(); return }
-        if (prefs.iconVisible) {
+        if (prefs.iconVisible && !tonyOn) {
             val v = SpecialistsIcon(this, prefs); val p = overlayParams(dpi(prefs.iconSize), dpi(prefs.iconSize), prefs.iconX, prefs.iconY)
             v.setOnTouchListener(Dragger(v, p, pinch = false, onTap = { act(prefs.iconTap, false) }, onLong = {}) { clamp(p, v); runCatching { wm.updateViewLayout(v, p) }; prefs.iconX = p.x; prefs.iconY = p.y; separate() })
             clamp(p, null); runCatching { wm.addView(v, p) }; icon = v; iconParams = p
         }
-        showOracle(); showRooms()
+        if (tonyOn) showTony() else { showOracle(); showRooms() }
         render()
     }
 

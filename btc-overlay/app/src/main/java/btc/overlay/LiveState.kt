@@ -41,6 +41,8 @@ class MindsLive(val view: btc.engine.MindsView, /** Wall-clock time of this publ
 
 /** Latest engine output, shared in-process between the overlay service and the screens. */
 object LiveState {
+    /** true while the service runs in Trader Tony mode: the screens of the normal mode say so. */
+    @Volatile var tonyMode = false
     @Volatile var out: Output? = null
     @Volatile var conn: ConnStatus? = null
     @Volatile var sources: SourceStatus? = null

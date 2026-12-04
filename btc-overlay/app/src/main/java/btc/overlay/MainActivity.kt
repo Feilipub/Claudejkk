@@ -41,7 +41,8 @@ class MainActivity : Activity() {
                 addView(text("O painel parou sem você mandar", 15f, Theme.SELL, Theme.BOLD))
                 addView(text("Último sinal de vida: " + WatchdogReceiver.whenText(prefs.alive) + ". Pode ter sido o sistema economizando bateria, o telefone reiniciado ou uma falha do aplicativo. Nenhum alerta foi entregue desde então; se você está em uma operação, confira no MetaTrader. Para evitar isso, tire o aplicativo da otimização de bateria nas configurações do telefone.", 13f, Theme.MUTED, Theme.REGULAR), lp(top = 4))
                 addView(button("Religar a central", Theme.BUY, Color.parseColor("#052E16"), filled = true) { start() }, lp(top = 12, h = 46)) }, lp(top = 14))
-            addView(startCard(), lp(top = 22))
+            addView(modeCard(), lp(top = 22))
+            addView(startCard(), lp(top = 14))
             addView(toolsCard(), lp(top = 14))
             addView(gesturesCard(), lp(top = 14))
             addView(warningCard(), lp(top = 14))
@@ -52,10 +53,22 @@ class MainActivity : Activity() {
 
     private fun header() = btc.overlay.ui.NoirBanner(this, "BTC Signal ${runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: ""} · scalp M1 · swing · 3 salas · Oráculo")
 
+    /** The two operation modes. They never run together: choosing one silences the other, and each keeps its own settings and history. */
+    private fun modeCard() = card(stroke = if (prefs.tonyMode) btc.overlay.ui.Miami.PINK else Theme.STROKE).apply {
+        addView(text("Modo de operação", 16f, Theme.TEXT, Theme.MEDIUM))
+        addView(segmented(listOf("1 · Operação normal", "2 · Trader Tony"), if (prefs.tonyMode) 1 else 0) { prefs.tonyMode = it == 1; notifyService(); build() }, lp(top = 10))
+        if (prefs.tonyMode) {
+            addView(text("TRADER TONY NO COMANDO", 14f, btc.overlay.ui.Miami.PINK, Theme.BOLD).apply { letterSpacing = 0.06f }, lp(top = 12))
+            addView(text("Só o Tony fala: painel, especialistas, salas e Oráculo continuam analisando e entregam tudo a ele, mas não dão entrada nem saída, e as janelas deles saem da tela. Uma operação por vez, em sequência. Ativo, perfil, sons e histórico do Tony ficam na janela dele (botão ⚙). Voltar ao modo 1 não apaga nada dos dois lados.", 12f, Theme.MUTED, Theme.REGULAR), lp(top = 4))
+            addView(text("O Tony recomenda; quem aperta o botão no MetaTrader é você. Nenhuma ordem é enviada pelo aplicativo neste modo, e a execução assistida fica desligada enquanto ele estiver ativo.", 12f, Color.parseColor("#FBBF24"), Theme.MEDIUM), lp(top = 6))
+            addView(button("Histórico e desempenho do Tony", btc.overlay.ui.Miami.PINK, btc.overlay.ui.Miami.PINK, filled = false) { startActivity(Intent(this@MainActivity, TonyActivity::class.java)) }, lp(top = 10, h = 44))
+        } else addView(text("Painel, especialistas, salas e Oráculo, como sempre. O Trader Tony fica desligado.", 12f, Theme.MUTED, Theme.REGULAR), lp(top = 8))
+    }
+
     private fun startCard() = card().apply {
         addView(text("Central flutuante", 16f, Theme.TEXT, Theme.MEDIUM))
         val syms = listOf("BTCUSDT", "XAUUSD")
-        addView(segmented(syms, syms.indexOf(prefs.symbol).coerceAtLeast(0)) { prefs.symbol = syms[it]; notifyService() }, lp(top = 10))
+        if (!prefs.tonyMode) addView(segmented(syms, syms.indexOf(prefs.symbol).coerceAtLeast(0)) { prefs.symbol = syms[it]; notifyService() }, lp(top = 10))
         addView(button(if (LiveState.running) "Reiniciar central" else "Iniciar central", Theme.BUY, Color.parseColor("#052E16"), filled = true) { start() }, lp(top = 12, h = 50))
         addView(button("Parar", Theme.STROKE, Theme.TEXT, filled = false) { prefs.runFlag = false; WatchdogReceiver.cancel(this@MainActivity); stopService(Intent(this@MainActivity, OverlayService::class.java)); LiveState.running = false; build() }, lp(top = 10, h = 46))
         addView(text("Medido em dados reais: nenhuma estratégia deste aplicativo mostrou vantagem depois do custo; os poucos resultados positivos são de amostra pequena ou da alta do mercado. Os sinais são informação, não garantia.", 12f, Color.parseColor("#FBBF24"), Theme.MEDIUM), lp(top = 12))
