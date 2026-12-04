@@ -61,9 +61,10 @@ class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
     private fun tv(size: Float, color: Int, bold: Boolean) = TextView(context).apply { textSize = size; setTextColor(color); typeface = if (bold) Theme.BOLD else Theme.MEDIUM; includeFontPadding = false; fontFeatureSettings = Theme.TNUM }
     private fun lp(top: Int) = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = context.dpi(top) }
     private fun TextView.put(s: String) { if (!TextUtils.equals(text, s)) text = s }
-    private var lastBig = ""
+    private var lastBig = ""; private var hadData = false
     /** The instruction. On the small strip a levels line with the source at its end ("… MT5", "… BINANCE") is drawn smaller, so it stays one line and the strip keeps three. */
     private fun bigPut(s: String) { if (s == lastBig) return; lastBig = s
+        if (compact && s.startsWith("SALAS: FECHE")) { val n = s.indexOf('\n'); if (n > 0 && n < s.length - 1) { big.text = android.text.SpannableString(s).apply { setSpan(android.text.style.RelativeSizeSpan(0.72f), n + 1, s.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }; return } }          // the reason of a close, smaller: its ending is "confira na corretora"
         val i = if (compact) s.indexOf("\nALVO ") else -1; val e = if (i < 0) -1 else s.indexOf('\n', i + 1).let { if (it < 0) s.length else it }
         val k = if (i < 0) 1f else if (s.regionMatches(e - 4, " MT5", 0, 4)) 0.82f else if (s.regionMatches(e - 8, " BINANCE", 0, 8)) 0.72f else 1f
         if (k == 1f) big.text = s else big.text = android.text.SpannableString(s).apply { setSpan(android.text.style.RelativeSizeSpan(k), i + 1, e, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) } }
@@ -92,9 +93,9 @@ class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
                 (if (compact) "" else "\ngerencie pela corretora"))
             band(Theme.ACCENT); bar.color = Theme.ACCENT; bar.frac = (held.end - now).toFloat() / (held.minutes * 60_000f); bar.invalidate(); votes.put("sem leitura das salas"); team.put(""); story.put(""); stat.put(""); fast = true; return }
         val shut = l?.last
-        if (l != null && (v == null || late) && shut != null && shut.kind == RoomAlertKind.FECHE && now - shut.time < 12_000) { bigPut("SALAS: FECHE A " + (if (shut.dir > 0) "COMPRA" else "VENDA") + "\n" + shut.why); band(if ((now / 400) % 2 == 0L) Theme.ACCENT else Color.parseColor("#7C2D12")); team.put(""); story.put(""); stat.put(""); fast = true; return }          // a FECHE without data is still shown
-        if (l == null || v == null || late) { fast = false; bigPut("AGUARDANDO DADOS"); band(Theme.STROKE); votes.put("carregando o histórico de M1…"); stat.put(""); team.put(""); story.put(""); bar.frac = -1f; bar.invalidate(); frame.setStroke(context.dpi(1), Theme.STROKE); return }
-        val op = l.op; val last = l.last
+        if (l != null && (v == null || late) && shut != null && shut.kind == RoomAlertKind.FECHE && now - shut.time < 12_000) { bigPut("SALAS: FECHE A " + (if (shut.dir > 0) "COMPRA" else "VENDA") + "\n" + shut.why); band(if ((now / 400) % 2 == 0L) Theme.ACCENT else Color.parseColor("#7C2D12")); votes.put("sem leitura das salas"); team.put(""); story.put(""); stat.put(""); bar.frac = -1f; bar.invalidate(); fast = true; return }          // a FECHE without data is still shown
+        if (l == null || v == null || late) { fast = false; bigPut(if (hadData) "DADOS ATRASADOS\nsem leitura das salas" else "AGUARDANDO DADOS"); band(Theme.STROKE); votes.put(if (hadData) "a última leitura tem mais de 15 s" else "carregando o histórico de M1…"); stat.put(""); team.put(""); story.put(""); bar.frac = -1f; bar.invalidate(); frame.setStroke(context.dpi(1), Theme.STROKE); return }
+        hadData = true; val op = l.op; val last = l.last
         when {
             op != null -> { val left = ((op.end - now) / 1000).coerceAtLeast(0)
                 // two short lines that always fit: side and time, then the levels; the entry price only on the expanded strip

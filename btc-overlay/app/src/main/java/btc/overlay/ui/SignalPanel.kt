@@ -169,10 +169,11 @@ class SignalPanel(ctx: Context, private val prefs: Prefs) : FrameLayout(ctx), Fl
         sMom = if (sig) "Momentum ${g!!.momentum.weak}" else "Momentum · sem sinal"
 
         val w = StringBuilder(); val i1 = StringBuilder(); val i2 = StringBuilder()
+        if (d.lastAlert.isNotEmpty()) w.line("Aviso: ${d.lastAlert}")          // the newest alert is the first warning line: the block is cut at its end
         if (raw != null && g == null) w.line(raw.blocked)
         if (g != null) {
             if (g.exit && g.exitWhy.isNotEmpty()) w.line("Motivo da saída: ${g.exitWhy}")
-            if (g.early != 0) w.line("SINAL EM FORMAÇÃO: ${arrow(g.early)} — só vale se confirmar no fechamento")
+            if (g.early != 0) w.line("SINAL EM FORMAÇÃO: ${arrow(g.early)} (não confirmado)")
             if (g.attention) w.line("ATENÇÃO: o sinal perdeu força (risco ${g.risk}/100)")
             if (g.reversal) w.line("POSSÍVEL REVERSÃO contra a operação")
             g.pos?.let { i1.line(String.format(Locale.US, "Entrada %.2f há %d candles  ·  resultado bruto %+.2f", it.entry, g.ageBars, g.pnl)) }
@@ -189,7 +190,6 @@ class SignalPanel(ctx: Context, private val prefs: Prefs) : FrameLayout(ctx), Fl
         // the rooms' own operation: on the opposite side of what this panel says it is a warning (kept at every size), otherwise information
         val roomBuy = d.room.contains("COMPRA"); val against = d.room.isNotEmpty() && g != null && !g.exit && ((roomBuy && g.dir < 0) || (!roomBuy && g.dir > 0))
         if (against) w.line("SALAS DO OUTRO LADO: " + d.room.substringAfter(": ")) else if (d.room.isNotEmpty()) i1.line(d.room)
-        if (d.lastAlert.isNotEmpty()) w.line("Aviso: ${d.lastAlert}")          // the newest alert goes with the warnings: it is the last text to be cut, not the first
         if (prefs.showConnection) {
             i2.line(listOf(d.source, d.conn?.let { conn(it) } ?: "", g?.let { "dados ${it.dataQuality}%" } ?: "").filter { it.isNotEmpty() }.joinToString("  ·  "))
             raw?.dataProblems?.takeIf { it.isNotEmpty() }?.let { i2.line("Faltando: " + it.joinToString(", ")) }

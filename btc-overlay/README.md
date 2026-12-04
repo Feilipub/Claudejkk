@@ -2,6 +2,17 @@
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
 
+## 7.0.4 — Uma voz só (auditoria de contradições) e PAUSAR imediato
+
+Textos e exibição, mais uma trava do robô; nenhum resultado de sinal muda. Nada foi rodado em aparelho.
+
+- **FECHE das salas aparece no Oráculo:** por 12 s o cabeçalho do Oráculo mostra "SALAS: FECHE A COMPRA/VENDA" em cor de aviso; a mesma cor quando as salas estão do outro lado da operação aberta.
+- **Aviso com a origem certa:** a contagem dos especialistas chega ao painel como "Especialistas: …", não mais "Painel: …" (o painel podia estar em AGUARDAR).
+- **O aviso mais novo é a primeira linha de avisos do painel**, não a que é cortada. "SINAL EM FORMAÇÃO" ficou mais curto: "(não confirmado)".
+- **Super Salas no Oráculo:** com o consenso ponderado nos alertas, o bloco diz "definem os alertas das salas" em vez de "não é sinal".
+- **Faixa das salas:** o motivo de um FECHE é desenhado menor para não perder o final; depois de já ter tido dados, a falta deles aparece como "DADOS ATRASADOS", não "AGUARDANDO DADOS".
+- **Robô:** PAUSAR e emergência barram na hora uma entrada que ainda está na fila ou conferindo a tela. Um toque já enviado não é desfeito; fechar nunca é bloqueado.
+
 ## 7.0.3 — Menos tela coberta (auditoria de espaço)
 
 Só exibição e disposição; nenhum resultado de sinal muda. Medidas estimadas pelo código e por uma captura de tela de 360 dp de largura; nada foi rodado em aparelho.

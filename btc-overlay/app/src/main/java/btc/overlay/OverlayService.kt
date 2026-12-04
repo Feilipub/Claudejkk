@@ -451,7 +451,8 @@ class OverlayService : Service() {
 
     private fun deliver(a: Alert) {
         if (destroyed) return
-        lastAlert = "Painel: " + a.text; lastAlertAt = System.currentTimeMillis(); log.event("ALERT_" + a.type.name, a.time, a.text.replace(',', ' '))
+        lastAlert = (if (a.type == AlertType.MENSAGEM || a.type == AlertType.OPINIAO_MUDOU) "Especialistas: " else "Painel: ") + a.text;          // the source that said it: the specialists' count is not the panel's signal
+        lastAlertAt = System.currentTimeMillis(); log.event("ALERT_" + a.type.name, a.time, a.text.replace(',', ' '))
         val kind = when (a.type) { AlertType.COMPRA, AlertType.VENDA -> 0; AlertType.SAIDA, AlertType.REVERSAO, AlertType.PERDEU_FORCA, AlertType.INVALIDADO -> 1
             AlertType.CONEXAO_PERDIDA, AlertType.DADOS_ATRASADOS, AlertType.SPREAD_ELEVADO, AlertType.RISCO_EXCESSIVO -> 2; else -> 3 }
         when { a.type == AlertType.SAIDA -> { runCatching { tts?.stop() }; alert(4, EXIT) }; kind == 1 -> alert(3, WARN); kind == 0 -> alert(2, if (a.type == AlertType.VENDA) SELL else BUY, if (a.type == AlertType.VENDA) -1 else 1)
@@ -617,7 +618,7 @@ class OverlayService : Service() {
         val secs = (60 - (System.currentTimeMillis() / 1000) % 60).toInt()
         val alert = lastAlert.takeIf { System.currentTimeMillis() - lastAlertAt < 10_000 } ?: ""
         panel.apply(PanelData(up?.signal, if (gold) null else conn, secs, if (gold) "Corretora (tela do MetaTrader)" else "Binance", alert, if (gold) goldRecent else btcRecent, if (gold) "" else roomTag(true)))
-        icon?.set(up?.panel); spec?.set(up?.panel, desk.timeline.changes); oracleWin?.set(oracleViews[sym], mindViews[sym], if (gold) "" else roomTag(false), LiveState.superRooms[sym]); roomsWin?.set(LiveState.rooms[sym], LiveState.superRooms[sym])
+        icon?.set(up?.panel); spec?.set(up?.panel, desk.timeline.changes); oracleWin?.set(oracleViews[sym], mindViews[sym], if (gold) "" else roomTag(false).ifEmpty { lastRoomClose?.takeIf { System.currentTimeMillis() - it.time < 12_000 }?.let { "SALAS: FECHE A " + (if (it.dir > 0) "COMPRA" else "VENDA") } ?: "" }, LiveState.superRooms[sym])          // a close of the rooms is named on the Oráculo too, for as long as the strip blinks it; roomsWin?.set(LiveState.rooms[sym], LiveState.superRooms[sym])
         LiveState.conn = conn; LiveState.stale = feed?.isStale() ?: true
         val ro = RobotHub.output; strip?.apply(ro)
         if (root.isAttachedToWindow) { val loc = IntArray(2); root.getLocationOnScreen(loc); RobotHub.panelBox = Box(loc[0], loc[1], loc[0] + root.width, loc[1] + root.height) } else RobotHub.panelBox = null

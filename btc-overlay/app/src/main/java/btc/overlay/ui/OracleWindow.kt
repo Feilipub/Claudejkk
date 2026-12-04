@@ -603,6 +603,8 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
                 else if (cmd == OracleCommand.SAIA && o == null && age > 10_000) (if (age < 60_000) "SAÍDA há " + age / 1000 + " s" else "SAÍDA há mais de 1 min") else cmd.label
             band.content(label, col, ink, 0, prog, ink) }
         symbol.oput(if (roomTag.isEmpty()) v.symbol else roomTag); tint(col)
+        // the rooms closing, or on the other side of the open operation: the tag takes the warning colour
+        val tagWarn = roomTag.startsWith("SALAS: FECHE") || (o != null && ((roomTag.contains("COMPRA") && o.dir < 0) || (roomTag.contains("VENDA") && o.dir > 0))); val tagCol = if (tagWarn) Theme.REVERSAL else th.muted; if (symbol.currentTextColor != tagCol) symbol.setTextColor(tagCol)
         // real events only: a new command animates the band once, a new headline pulses the avatar
         val ck = if (cm == null) 0L else cm.time * 31 + cm.command.ordinal + 1
         if (ck != cmdKey) { cmdKey = ck
@@ -688,7 +690,7 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
         salasView = s.view; salasLate = late; salasAt = now; salasVoice = voice; salasHas = true
         val v = s.view; val sb = StringBuilder(600)
         if (late) sb.append("DADOS ATRASADOS (leitura das ").append(clock(s.at)).append(") · ")
-        sb.append("SUPER SALAS (informação, não é sinal): ").append(v.label).append(if (v.early) " · leitura antecipada" else if (v.confirmed) " · candle fechado" else "").append(" · ").append(v.context.label)
+        sb.append(if (s.alerts) "SUPER SALAS (definem os alertas das salas): " else "SUPER SALAS (informação, não é sinal): ").append(v.label).append(if (v.early) " · leitura antecipada" else if (v.confirmed) " · candle fechado" else "").append(" · ").append(v.context.label)
         if (voice.isNotEmpty()) sb.append("\nVoz das salas: ").append(voice)
         var data = 0; var active = 0
         for (r in v.rooms) {
