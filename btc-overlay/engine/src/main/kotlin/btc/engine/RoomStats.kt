@@ -6,6 +6,8 @@ object RoomStats {
     const val deskGross = 2.30
     /** The same before-cost average with every stop filled at the close of the candle that touched it ([deskGrossStopClose]), and only when that close is worse ([deskGrossStopWorse]). Scenarios, not bounds. */
     const val deskGrossStopClose = -0.60; const val deskGrossStopWorse = -2.23
+    /** The numbers the screens quote, so no text is typed by hand: assumed cost, share of the machine's trades that ended in profit after it, lowest and highest gross by UTC hour, share of losing days, and the team with the screen plan (share in profit, net per trade). All on the test period. */
+    const val cost = 6.40; const val deskWin = 0.3790; const val hourLow = 0.85; const val hourHigh = 4.29; const val lossDays = 0.8897; const val teamWin = 0.3394; const val teamNet = -4.43
     const val targetAtr = 2.0; const val stopAtr = 1.0; const val strongAtr = 70.31; const val flipExit = false; const val rearm = false
     /** [Rooms.key] -> holding time chosen on the selection period, with its out-of-sample cases, net hit rate and expectancy (USD per 1 BTC after cost). */
     val plans: Map<Int, RoomPlan> = mapOf(8 to RoomPlan(2, 883, 0.4281, -2.96), 14 to RoomPlan(5, 14754, 0.4473, -5.77), 16 to RoomPlan(5, 1420, 0.4493, -4.83), 17 to RoomPlan(1, 237, 0.3882, -7.03), 20 to RoomPlan(1, 15957, 0.3645, -5.19), 22 to RoomPlan(1, 17854, 0.3735, -5.39), 23 to RoomPlan(5, 17358, 0.4403, -5.40), 24 to RoomPlan(5, 4975, 0.4567, -5.27), 25 to RoomPlan(2, 1093, 0.4318, -4.48), 26 to RoomPlan(5, 289, 0.4464, -3.90))

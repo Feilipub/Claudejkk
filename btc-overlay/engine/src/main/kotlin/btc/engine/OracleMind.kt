@@ -112,7 +112,7 @@ class OracleMind(/** Round-trip cost per unit used in the sentences only; the ap
             wis += "O preço já andou ${String.format(br, "%.2f", abs(rooms.changePct))}% nos últimos 20 candles, quase todo para o mesmo lado. Entrar depois do esticão não foi medido."
         wis += wisdom.notes(look, now, rooms?.dir ?: 0)
         if (roomOp != null && look != 0 && roomOp.dir == -look) wis += "As salas estão em operação de ${side(roomOp.dir)}, contra ${if (op != null) "a minha" else "o que eu leio"}. Atenção dobrada."
-        if (measured) ScalpStats.oracleLevels[v.level.name]?.let { wis += "Minha conta medida neste nível (teste, candles fechados): ${money(it[3])} por $unit, por operação, depois do custo. Eu aviso, não garanto." }
+        if (measured) ScalpStats.oracleLevels[v.level.name]?.let { wis += "Minha conta medida neste nível (teste, candles fechados): ${String.format(br, "%+.2f", it[3])} por $unit, por operação, depois do custo de 6,40. Dentro do candle, como eu rodo, o teste curto foi pior. Eu aviso, não garanto." }
         // ---- what to say now ----
         val exit = said.firstOrNull { it.command == OracleCommand.SAIA }; val entry = said.firstOrNull { it.command == OracleCommand.COMPRA || it.command == OracleCommand.VENDA }?.takeIf { op != null }
         val warn = said.firstOrNull { it.command == OracleCommand.ATENCAO }

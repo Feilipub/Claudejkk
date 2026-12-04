@@ -23,7 +23,9 @@ Dois auditores leram a 6.8.0 (saídas e contradições entre telas). Nada foi ro
 - Com custo informado abaixo de 2,30 a faixa avisa: "positivo só no papel: depende de sair exatamente no stop".
 - Estatísticas: 200 operações e 32,5% (estava 201 e 32%).
 
-**Não feito:** os níveis do Oráculo citam o teste de candles fechados, mas o nível roda dentro do candle (o teste intrabar de 5 dias deu −7,91 contra −6,44); números das telas das salas e de moedas ainda escritos à mão em vez de lidos do arquivo gerado; posição do robô não sobrevive a reinício; registrar o spread real por hora.
+**Depois do APK 6.9.0 (entra na próxima versão):** os números das telas das salas e de moedas passaram a ser lidos do arquivo gerado pelo laboratório; os textos do nível do Oráculo dizem que o teste citado é de candles fechados e que o teste curto dentro do candle (5 dias) foi pior, entre −6,97 e −7,91.
+
+**Não feito:** posição do robô não sobrevive a reinício; registrar o spread real por hora.
 
 ## 6.8.0 — Ciclo 8: auditoria dos números da 6.7
 
