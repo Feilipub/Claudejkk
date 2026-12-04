@@ -2,6 +2,13 @@
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
 
+## Trader Tony 1.0.0 — aplicativo independente (módulo `:tony`) e BTC Signal 7.3.1
+
+- **Trader Tony virou um aplicativo próprio** (`tony.trader`, APK separado). Não precisa do BTC Signal instalado. Usa a mesma biblioteca de análise (`:engine`): 150 traders e seus revisores, mentes, máquinas, Oráculo e conselho, motor do Tony. Sete seções: HOME, LIVE, GRÁFICO, INTELIGÊNCIA, HISTÓRICO, PERFORMANCE, CONFIGURAÇÕES. Central de Risco, memória com detecção de degradação, banco local de auditoria, notificações por evento. Documentação: `docs/trader-tony-app.md`.
+- XAUUSD no Trader Tony exige uma fonte de cotações configurada por você (endereço HTTPS com bid/ask). Sem ela, fica sem leitura.
+- Não há IA externa; nenhuma ordem é enviada; o laboratório continua dizendo que o Tony **não paga o custo**.
+- **BTC Signal 7.3.1**: a janela do Tony (e a do Oráculo) minimizada reabre com um toque; o aviso "SEM LEITURA… sem conexão" não fica mais preso na abertura quando os dados já estão chegando; o texto de espera informa a frequência medida de cada perfil.
+
 ## 7.3.0 — Trader Tony (segundo modo de operação), saída rápida do painel, intérpretes e profetas do Oráculo
 
 Conferido em imagens geradas fora do aparelho, nos testes do motor e nos laboratórios; nada foi rodado em um telefone. Nenhuma estratégia paga o custo, o Tony incluído.

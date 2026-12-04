@@ -161,7 +161,7 @@ class OverlayService : Service() {
         // the robot's own position is in trouble (close failed, safe state, close by hand): the exit buzz, repeated every 20 s until it is resolved
         val tr = runCatching { runner?.trouble() }.getOrNull(); if (tr == null) troubleAt = 0L else if (now - troubleAt > 20_000) { troubleAt = now
             main.post { lastAlert = "ROBÔ: $tr"; lastAlertAt = System.currentTimeMillis(); alert(4, EXIT); renderSoon() } }
-        if (dead && tonyOn && prefs.tonyAsset == "BTCUSDT") tonyStep("BTCUSDT", btcRecent, false, conn?.state != ConnStatus.State.RECONECTANDO, true, now, Double.NaN, Double.NaN, Double.NaN, 0L)          // no update arrives from a dead feed: Tony is told so from this clock
+        if (dead && tonyOn && prefs.tonyAsset == "BTCUSDT" && (feed?.lastReceivedAt ?: 0L) > 0L) tonyStep("BTCUSDT", btcRecent, false, conn?.state != ConnStatus.State.RECONECTANDO, true, now, Double.NaN, Double.NaN, Double.NaN, 0L)          // no update arrives from a dead feed: Tony is told so from this clock
         val o = roomsDesk.op ?: return; if (!dead && now < o.end) return          // a flat tape publishes nothing: the time exit does not wait for the next price change
         val ra = roomsDesk.update(null, btc?.signal?.price ?: o.entry, now, blind = dead); if (ra.isEmpty()) return
         lastRoomAlert = ra.last(); ra.forEach { a -> main.post { deliverRoom(a) } }; val prev = LiveState.rooms["BTCUSDT"]
@@ -427,7 +427,7 @@ class OverlayService : Service() {
         if (tonyWin != null) return
         val p = overlayParams(wrap(), wrap(), prefs.tonyX, prefs.tonyY); clamp(p, null)
         val v = TonyWindow(this, prefs)
-        v.handle.setOnTouchListener(Dragger(v, p, pinch = false, onTap = {}, onLong = { prefs.tonyMin = !prefs.tonyMin; sizeTony() }) { clamp(p, v); runCatching { wm.updateViewLayout(v, p) }; prefs.tonyX = p.x; prefs.tonyY = p.y })
+        v.handle.setOnTouchListener(Dragger(v, p, pinch = false, onTap = { if (prefs.tonyMin) { prefs.tonyMin = false; sizeTony() } }, onLong = { prefs.tonyMin = !prefs.tonyMin; sizeTony() }) { clamp(p, v); runCatching { wm.updateViewLayout(v, p) }; prefs.tonyX = p.x; prefs.tonyY = p.y })
         v.grip.setOnTouchListener(Resizer(220, 110, 2000, 3000, { prefs.tonyWidth to prefs.tonyHeight }) { w, h, _ -> prefs.tonyWidth = w; prefs.tonyHeight = h; sizeTony() })
         v.onMinimize = { prefs.tonyMin = !prefs.tonyMin; sizeTony() }
         v.onCycleSize = { cycleTony() }
@@ -709,7 +709,7 @@ class OverlayService : Service() {
         if (oracleWin != null || !prefs.oracleVisible) return
         val p = overlayParams(wrap(), wrap(), prefs.oracleX, prefs.oracleY); clamp(p, null)
         val v = OracleWindow(this, prefs) { prefs.oracleVisible = false; prefs.oracleMin = false; android.widget.Toast.makeText(this, "Oráculo oculto: reative em Configurações", android.widget.Toast.LENGTH_LONG).show(); oracleWin?.let { runCatching { wm.removeView(it) } }; oracleWin = null; oracleParams = null }
-        v.handle.setOnTouchListener(Dragger(v, p, pinch = false, onTap = {}, onLong = { prefs.oracleMin = !prefs.oracleMin; sizeOracle() }) { clamp(p, v); runCatching { wm.updateViewLayout(v, p) }; prefs.oracleX = p.x; prefs.oracleY = p.y })
+        v.handle.setOnTouchListener(Dragger(v, p, pinch = false, onTap = { if (prefs.oracleMin) { prefs.oracleMin = false; sizeOracle() } }, onLong = { prefs.oracleMin = !prefs.oracleMin; sizeOracle() }) { clamp(p, v); runCatching { wm.updateViewLayout(v, p) }; prefs.oracleX = p.x; prefs.oracleY = p.y })
         v.grip.setOnTouchListener(Resizer(170, 70, 2000, 3000, { prefs.oracleWidth to prefs.oracleHeight }) { w, h, _ -> prefs.oracleWidth = w; prefs.oracleHeight = h; sizeOracle() })
         v.onMinimize = { prefs.oracleMin = !prefs.oracleMin; sizeOracle() }
         v.onCycleSize = { cycleOracle() }

@@ -224,10 +224,11 @@ class TonyWindow(ctx: Context, private val prefs: Prefs) : FrameLayout(ctx), Flo
         bandTv.tput(band); bandBg.setColor(color); bandTv.setTextColor(if (color == T_GOLD_DIM || color == Theme.IDLE) T_INK else T_BLACK); avatar.tint = if (op != null) color else T_GOLD
         pillTv.tput(if (op != null) side + " " + px(op.entry + off, btc) + " · " + sg(op.pnl, btc) else if (!hasData) "TONY · sem leitura" else if (v?.phase == TonyPhase.ENTRY_CANDIDATE) "TONY · oportunidade" else "TONY · analisando"); pillTv.setTextColor(if (op != null) color else T_GOLD)
         // main message: the last thing he said, command first
-        val last = live?.talk?.lastOrNull()
+        // a "no data" message is only the headline while there is no data: once the market is being read again the last real message comes back
+        val last = live?.talk?.lastOrNull { !(hasData && it.comm == TonyComm.DADOS) }
         if (last != null && last.time != lastMsgAt) { lastMsgAt = last.time; flashUntil = now + 1200; msgTv.alpha = 0.2f; msgTv.animate().alpha(1f).setDuration(350).start() }
         msgTv.tput(when { blocked.isNotEmpty() && op == null -> SpannableStringBuilder(blocked.replaceFirstChar { it.uppercase() } + ".").also { it.setSpan(ForegroundColorSpan(Color.parseColor("#FBBF24")), 0, it.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
-            last == null -> SpannableStringBuilder("Tony está lendo o mercado. Ele só fala quando tem o que dizer.").also { it.setSpan(ForegroundColorSpan(T_MUTED), 0, it.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+            last == null -> SpannableStringBuilder("Tony está lendo o mercado e ainda não viu entrada que passe nos critérios. " + (if (prof == TonyProfile.MODERADO) "No perfil Moderado isso foi cerca de 1 entrada por dia no teste; o Agressivo, cerca de 13." else "No perfil Agressivo foram cerca de 13 entradas por dia no teste.")).also { it.setSpan(ForegroundColorSpan(T_MUTED), 0, it.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
             else -> SpannableStringBuilder().also { b -> val c0 = b.length; b.append(last.command + "."); b.setSpan(StyleSpan(Typeface.BOLD), c0, b.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 if (last.line.isNotEmpty()) { val l0 = b.length; b.append(" " + last.line); b.setSpan(ForegroundColorSpan(T_GOLD), l0, b.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); b.setSpan(StyleSpan(Typeface.ITALIC), l0, b.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
                 if (last.reason.isNotEmpty()) { val r0 = b.length; b.append("\n" + last.reason); b.setSpan(ForegroundColorSpan(T_MUTED), r0, b.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
