@@ -402,7 +402,7 @@ class OverlayService : Service() {
             val sv = roomsDesk.save(); if (sv != savedRoom) { savedRoom = sv; prefs.roomOp = sv }          // written at once (commit): a FECHE is not repeated after a kill
         } else LiveState.rooms[sym] = RoomsLive(rv, null, null, rv?.team())
         if (sym == "BTCUSDT" && ((!(stale || !connected) && up.panel != null && up.features != null) || (roomsDesk.op == null && od.op == null))) { carryHigh = Double.NaN; carryLow = Double.NaN }          // gold never clears what BTC carries
-        btcMind.cost = prefs.costBtc.toDouble()          // sentences about "paying the cost" use the user's own cost; no rule reads it
+        btcMind.cost = prefs.costBtc.toDouble(); btcOracle.cost = prefs.costBtc.toDouble()          // the user's own round-trip cost: the Oráculo's cost gates, its virtual results and the break-even it shows
         runCatching { mindViews[sym] = (if (sym == "XAUUSD") goldMind else btcMind).update(ov, roomViews[sym], if (sym == "BTCUSDT") roomsDesk.op else null, g.pos?.dir ?: g.early, said, od.wisdom, now, if (sym == "BTCUSDT") superNow else null) }.onFailure { log.event("MIND_ERROR", now, it.toString().replace(',', ' ')) }          // the voice must never take the signals down with it
         // spoken: only a sentence written in this very update, in its short form; an entry or exit cuts whatever was being said
         if (audible && prefs.sound && sym == prefs.symbol && prefs.oracleVoice && ttsOk) mindViews[sym]?.talk?.firstOrNull { it.time == now && it.spoken.isNotEmpty() }?.let { l ->

@@ -649,14 +649,16 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
             val pr = o.projection; val tag = if (LiveState.offset(System.currentTimeMillis()).let { btc && !it.isNaN() }) " MT5" else ""
             // broker prices when MetaTrader is being read: Binance and the broker can be far apart
             val off = LiveState.offset(System.currentTimeMillis()).takeIf { btc && !it.isNaN() } ?: 0.0
-            val dT = abs(o.target - o.entry); val dS = abs(o.stop - o.entry); val rr = if (dS > 0.0) dT / dS else Double.NaN
+            val rr = o.rr; val be = o.breakEven
             grid.put(0, "Entrada$tag", px(o.entry + off), th.text)
             grid.put(1, (if (o.projected) "Alvo" else "Alvo técnico") + tag, px(o.target + off), sig(o.dir))
             grid.put(2, "Stop$tag", px(o.stop + off), Theme.EXIT)
             grid.put(3, "Agora " + px(v.price + off), osigned(v.opPnl, btc), if (v.opPnl > 0.0) cols.buy else if (v.opPnl < 0.0) cols.sell else th.text)
             grid.put(4, "Candles", if (pr != null) "${v.opBars} de ${pr.barsLow}–${pr.barsHigh}" else v.opBars.toString(), th.text)
             // what the target pays for each unit risked at the stop; under 1 the operation risks more than it aims for
-            grid.put(5, "Alvo ÷ stop", if (rr.isNaN()) "–" else String.format(O_BR, "%.1f", rr), if (!rr.isNaN() && rr < 1.0) Theme.EXIT else th.text)
+            // and the share of targets-before-stop that this target, stop and cost need just to break even
+            if (o.targetBelowCost) grid.put(5, "Alvo ÷ stop", "não paga custo", Theme.EXIT)
+            else grid.put(5, if (be.isNaN() || o.cost <= 0.0) "Alvo ÷ stop" else "Alvo÷stop · precisa", if (rr.isNaN()) "–" else String.format(O_BR, "%.1f", rr) + (if (be.isNaN() || o.cost <= 0.0) "" else " · " + Math.round(be * 100) + "%"), if (!rr.isNaN() && rr < 1.0) Theme.EXIT else th.text)
             sb.append("Momentum: ${v.momentum.ifEmpty { "–" }} · Reversão: ${v.reversalRisk?.risk ?: "–"}")
             sb.append("\nResultado pelo preço, sem o custo; não é a posição da corretora")
         } else {
@@ -679,9 +681,13 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
         if (c != null) { mb.append(" · ").append(c.agree.toString()).append("% de ").append(c.voters.toString()).append(" especialistas do mesmo lado")
             if (c.divergence.isNotEmpty()) mb.append(" · divergem: ").append(c.divergence.joinToString(", ")) }
         mb.append("\nConcordância não é chance de acerto.")
+        val mh = v.measuredHit
+        if (mh != null) mb.append(" Medido neste nível (").append(mh.label).append(", custo 6,40): alvo antes do stop em ").append(String.format(O_BR, "%.1f%%", mh.share * 100)).append(" de ").append(String.format(O_BR, "%,d", mh.n))
+            .append(" operações; para empatar precisava de ").append(String.format(O_BR, "%.1f%%", mh.breakEven * 100)).append(".")
+        else mb.append(" Histórico deste nível: não medido para ").append(v.symbol).append(".")
         val r = v.record
         mb.append('\n'); capInto(mb, "SESSÃO"); mb.append(r.ops.toString()).append(" operações · ").append(r.wins.toString()).append(" com ganho · ").append(r.targets.toString()).append(" no alvo · ")
-            .append(r.stops.toString()).append(" no stop · líquido ").append(osigned(r.net, btc)).append(" (virtual, custo ").append(if (btc) "6,40" else "da corretora").append(")")
+            .append(r.stops.toString()).append(" no stop · líquido ").append(osigned(r.net, btc)).append(" (virtual, custo ").append(if (v.cost > 0.0) String.format(O_BR, "%.2f", v.cost) else "não informado").append(")")
         val l0 = mb.length; mb.append("\nAtualizado ").append(clock(v.time))
         if (cm != null) { val tot = cm.totalLatency; mb.append(" · do evento à tela: ").append(if (tot >= 0L) "$tot ms" else "–") }
         mb.setSpan(ForegroundColorSpan(th.muted), l0, mb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
