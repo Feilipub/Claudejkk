@@ -142,7 +142,7 @@ class OverlayService : Service() {
         val ra = roomsDesk.update(null, btc?.signal?.price ?: o.entry, now, blind = dead); if (ra.isEmpty()) return
         lastRoomAlert = ra.last(); ra.forEach { a -> main.post { deliverRoom(a) } }; val prev = LiveState.rooms["BTCUSDT"]
         lastRoomClose = ra.lastOrNull { it.kind == RoomAlertKind.FECHE } ?: lastRoomClose; LiveState.rooms["BTCUSDT"] = RoomsLive(prev?.view, roomsDesk.op, lastRoomAlert, prev?.team, roomScore(), lastRoomClose); main.post(::render); val sv = roomsDesk.save(); savedRoom = sv; prefs.roomOp = sv }
-    private var lastRoomClose: RoomAlert? = null
+    @Volatile private var lastRoomClose: RoomAlert? = null
     // the broker's real BTC spread by UTC hour, as read from MetaTrader's screen (only when it is being read): shown in Settings beside "Seu custo"
     private var spreadSeenAt = 0L; private var spreadSavedAt = 0L; private val spreadSum = DoubleArray(24); private val spreadN = IntArray(24)
     private fun loadSpread() { prefs.spreadHours.split(';').forEachIndexed { i, s -> if (i < 24) { val p = s.split(':'); if (p.size == 2) { spreadSum[i] = p[0].toDoubleOrNull() ?: 0.0; spreadN[i] = p[1].toIntOrNull() ?: 0 } } } }
@@ -202,7 +202,7 @@ class OverlayService : Service() {
         if (!dead) { prefs.runFlag = false; WatchdogReceiver.cancel(this) }
         // each step guarded: a failure in one must not leave the floating windows orphaned on the screen
         runCatching { if (prefs.superRooms && superDirty) superMemory?.let { prefs.superMemory = it.save() } }          // what the device learned in the last minute is not lost on stop
-        runCatching { feed?.stop() }; LiveState.clear(); runCatching { workerH.removeCallbacksAndMessages(null) }; runCatching { robotH.removeCallbacksAndMessages(null); runner?.let { r -> robotH.post { runCatching { r.stop() } } } }; RobotHub.clear(); runCatching { robotThread.quitSafely() }; runCatching { worker.quitSafely() }; main.removeCallbacksAndMessages(null)
+        runCatching { feed?.stop() }; LiveState.clear(); runCatching { workerH.removeCallbacksAndMessages(null) }; runCatching { robotH.removeCallbacksAndMessages(null); runner?.let { r -> r.halt(); robotH.post { runCatching { r.stop() } } } }; RobotHub.clear(); runCatching { robotThread.quitSafely() }; runCatching { worker.quitSafely() }; main.removeCallbacksAndMessages(null)
         runCatching { removeWindows() }; runCatching { tone?.release() }; runCatching { tts?.shutdown() }
         super.onDestroy()
     }
@@ -241,7 +241,7 @@ class OverlayService : Service() {
     }
 
     // ---- operation rooms ----
-    private val roomViews = HashMap<String, RoomsView?>(); private val roomsDesk = RoomsDesk(flipMs = 10_000); private var lastRoomAlert: RoomAlert? = null
+    private val roomViews = HashMap<String, RoomsView?>(); private val roomsDesk = RoomsDesk(flipMs = 10_000); @Volatile private var lastRoomAlert: RoomAlert? = null
     private var roomsWin: RoomsWindow? = null; private var roomMemo: RoomsView? = null; private var roomKey = 0L
 
     // ---- Super Salas: information and review beside the rooms. Written by the worker thread only (the two switches and the restore of the memory also at start, before the feed exists); the screens read the SuperLive it publishes ----
@@ -544,7 +544,7 @@ class OverlayService : Service() {
 
     private fun cycleSpec() {
         val dm = resources.displayMetrics; val fullW = (dm.widthPixels / density).toInt() - 12; val fullH = (dm.heightPixels / density * 0.82f).toInt()
-        val next = when { prefs.specWidth < 300 -> Prefs.SPEC_W to Prefs.SPEC_H; prefs.specWidth < fullW - 20 -> fullW to fullH; else -> 260 to 300 }
+        val next = when { prefs.specHeight < 400 -> Prefs.SPEC_W to Prefs.SPEC_H; prefs.specHeight < fullH - 20 -> fullW to fullH; else -> 260 to 300 }          // by height: on a 360 dp screen the full width is close to the standard one and the step was skipped
         prefs.specWidth = next.first; prefs.specHeight = next.second; prefs.specMin = false; sizeSpec()
     }
 
@@ -618,7 +618,8 @@ class OverlayService : Service() {
         val secs = (60 - (System.currentTimeMillis() / 1000) % 60).toInt()
         val alert = lastAlert.takeIf { System.currentTimeMillis() - lastAlertAt < 10_000 } ?: ""
         panel.apply(PanelData(up?.signal, if (gold) null else conn, secs, if (gold) "Corretora (tela do MetaTrader)" else "Binance", alert, if (gold) goldRecent else btcRecent, if (gold) "" else roomTag(true)))
-        icon?.set(up?.panel); spec?.set(up?.panel, desk.timeline.changes); oracleWin?.set(oracleViews[sym], mindViews[sym], if (gold) "" else roomTag(false).ifEmpty { lastRoomClose?.takeIf { System.currentTimeMillis() - it.time < 12_000 }?.let { "SALAS: FECHE A " + (if (it.dir > 0) "COMPRA" else "VENDA") } ?: "" }, LiveState.superRooms[sym])          // a close of the rooms is named on the Oráculo too, for as long as the strip blinks it; roomsWin?.set(LiveState.rooms[sym], LiveState.superRooms[sym])
+        icon?.set(up?.panel); spec?.set(up?.panel, desk.timeline.changes); oracleWin?.set(oracleViews[sym], mindViews[sym], if (gold) "" else roomTag(false).ifEmpty { lastRoomClose?.takeIf { System.currentTimeMillis() - it.time < 12_000 }?.let { "SALAS: FECHE A " + (if (it.dir > 0) "COMPRA" else "VENDA") } ?: "" }, LiveState.superRooms[sym])          // a close of the rooms is named on the Oráculo too, for as long as the strip blinks it
+        roomsWin?.set(LiveState.rooms[sym], LiveState.superRooms[sym])
         LiveState.conn = conn; LiveState.stale = feed?.isStale() ?: true
         val ro = RobotHub.output; strip?.apply(ro)
         if (root.isAttachedToWindow) { val loc = IntArray(2); root.getLocationOnScreen(loc); RobotHub.panelBox = Box(loc[0], loc[1], loc[0] + root.width, loc[1] + root.height) } else RobotHub.panelBox = null

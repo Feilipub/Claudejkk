@@ -43,6 +43,13 @@ class Prefs(ctx: Context) {
     private val p = ctx.getSharedPreferences("btc_overlay", Context.MODE_PRIVATE)
     // run state lives in its own small file: written every few seconds, and never wiped by "restaurar padrão"
     private val run = ctx.getSharedPreferences("btc_run", Context.MODE_PRIVATE)
+    // 7.0.3 made the first-run windows smaller. An install that already ran keeps what it had: sizes and positions that were never
+    // changed (so never written) are written once with the old defaults, here and in the saved layouts. Only a new install or "restaurar padrão" gets the small ones.
+    init { if (!p.contains("lay704")) { val e = p.edit().putBoolean("lay704", true)
+        if (p.getBoolean("noir60", false)) { val old = mapOf("pw" to 280, "ph" to 250, "sw" to 330, "sh" to 520, "ow" to 280, "oh" to 200, "oy" to (438 * ctx.resources.displayMetrics.density).toInt(), "sx" to 40, "sy" to 280)
+            for ((k, v) in old) if (!p.contains(k)) e.putInt(k, v)
+            for (slot in 0..9) runCatching { val o = JSONObject(p.getString("layout$slot", null) ?: return@runCatching); for ((k, v) in old) if (!o.has(k)) o.put(k, v); e.putString("layout$slot", o.toString()) } }
+        e.apply() } }
     // 6.0 turned the whole interface to the Miami noir look: applied once, the user can pick another theme afterwards
     init { if (!p.getBoolean("noir60", false)) p.edit().putBoolean("noir60", true).putString("theme", PanelTheme.MIAMI.name).apply() }
     private fun b(k: String, d: Boolean) = p.getBoolean(k, d)
@@ -183,7 +190,10 @@ class Prefs(ctx: Context) {
     private val layoutKeys = listOf("ovis", "ox", "oy", "ow", "oh", "omin", "oa", "pmin", "smin", "sdur", "mode", "theme", "colors", "px", "py", "pw", "ph", "sw", "sh", "anim", "charts", "pa", "ts", "horiz", "pvis", "ptap", "sPrice", "sStr", "sInd", "sCnt", "sConn", "sDur",
         "ivis", "ix", "iy", "isz", "ia", "itap", "sx", "sy")
     fun hasLayout(slot: Int) = p.contains("layout$slot")
-    fun saveLayout(slot: Int) { val o = JSONObject(); val all = p.all; for (k in layoutKeys) all[k]?.let { o.put(k, it) }; set("layout$slot", o.toString()) }
+    fun saveLayout(slot: Int) { val o = JSONObject(); val all = p.all; for (k in layoutKeys) all[k]?.let { o.put(k, it) }
+        // sizes and positions are saved as they are now, even when never changed: a later change of the defaults must not move a saved layout
+        for ((k, v) in mapOf("pw" to panelWidth, "ph" to panelHeight, "px" to panelX, "py" to panelY, "ow" to oracleWidth, "oh" to oracleHeight, "ox" to oracleX, "oy" to oracleY, "sw" to specWidth, "sh" to specHeight, "sx" to specX, "sy" to specY, "ix" to iconX, "iy" to iconY)) if (!o.has(k)) o.put(k, v)
+        set("layout$slot", o.toString()) }
     fun loadLayout(slot: Int): Boolean {
         val o = runCatching { JSONObject(p.getString("layout$slot", null) ?: return false) }.getOrNull() ?: return false
         val e = p.edit(); for (k in layoutKeys) e.remove(k)
@@ -194,5 +204,5 @@ class Prefs(ctx: Context) {
     companion object { const val PANEL_W = 280; const val PANEL_H = 250; const val SPEC_W = 330; const val SPEC_H = 520; const val ORACLE_W = 280; const val ORACLE_H = 200 }
 
     /** Back to the defaults (saved layouts and the trade history are kept). */
-    fun restoreDefaults() { val e = p.edit(); for (k in p.all.keys) if (!k.startsWith("layout") && k != "noir60" && k != "intro_ver") e.remove(k); e.putBoolean("intro", true).apply() }
+    fun restoreDefaults() { val e = p.edit(); for (k in p.all.keys) if (!k.startsWith("layout") && k != "noir60" && k != "lay704" && k != "intro_ver") e.remove(k); e.putBoolean("intro", true).apply() }
 }
