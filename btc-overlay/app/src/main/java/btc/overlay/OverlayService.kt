@@ -138,6 +138,11 @@ class OverlayService : Service() {
         lastRoomAlert = ra.last(); ra.forEach { a -> main.post { deliverRoom(a) } }; val prev = LiveState.rooms["BTCUSDT"]
         lastRoomClose = ra.lastOrNull { it.kind == RoomAlertKind.FECHE } ?: lastRoomClose; LiveState.rooms["BTCUSDT"] = RoomsLive(prev?.view, roomsDesk.op, lastRoomAlert, prev?.team, roomScore(), lastRoomClose); main.post(::render); val sv = roomsDesk.save(); savedRoom = sv; prefs.roomOp = sv }
     private var lastRoomClose: RoomAlert? = null
+    // the broker's real BTC spread by UTC hour, as read from MetaTrader's screen (only when it is being read): shown in Settings beside "Seu custo"
+    private var spreadSeenAt = 0L; private var spreadSavedAt = 0L; private val spreadSum = DoubleArray(24); private val spreadN = IntArray(24)
+    private fun loadSpread() { prefs.spreadHours.split(';').forEachIndexed { i, s -> if (i < 24) { val p = s.split(':'); if (p.size == 2) { spreadSum[i] = p[0].toDoubleOrNull() ?: 0.0; spreadN[i] = p[1].toIntOrNull() ?: 0 } } } }
+    private fun noteSpread(sp: Double, at: Long, now: Long) { spreadSeenAt = at; val h = ((at / 3_600_000) % 24).toInt(); spreadSum[h] += sp; spreadN[h] += 1
+        if (now - spreadSavedAt > 60_000) { spreadSavedAt = now; prefs.spreadHours = (0 until 24).joinToString(";") { String.format(java.util.Locale.US, "%.2f:%d", spreadSum[it], spreadN[it]) } } }
     private var scoreN = -1; private var scoreEnd = 0L; private var scoreCost = 0f; private var scoreText = ""
     /** The rooms' virtual trades of this session, with the user's own cost taken out. Rebuilt only when a trade closes or the cost changes. */
     private fun roomScore(): String { val tr = roomsDesk.trades; val cost = prefs.costBtc; val last = tr.lastOrNull()?.end ?: 0L; if (tr.size == scoreN && last == scoreEnd && cost == scoreCost) return scoreText; scoreN = tr.size; scoreEnd = last; scoreCost = cost
@@ -168,6 +173,7 @@ class OverlayService : Service() {
         WatchdogReceiver.clearNotice(this); prefs.killNotified = false          // the user is turning it on: any old "parou" notice is over
         prefs.runFlag = true; prefs.alive = System.currentTimeMillis(); WatchdogReceiver.schedule(this)
         savedRoom = prefs.roomOp; if (savedRoom!!.isNotEmpty()) roomsDesk.restore(savedRoom!!)          // the rooms' open operation survives a restart: its FECHE is still announced
+        runCatching { loadSpread() }
         runner = RobotRunner(this, robotH, main) { render() }.also { it.active = prefs.execEnabled }
         buildWindows()
         tone = runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, prefs.soundVolume) }.getOrNull()
@@ -262,6 +268,7 @@ class OverlayService : Service() {
         val f = if (stale || candles.size < ScalpDesk.MIN_CANDLES) null else btcDesk.features(candles)
         if (f != null) { val u = engine.updateDetailed(candles, closed, false, now, f); LiveState.out = u.display; LiveState.sources = src; LiveState.updatedAt = now }
         val q = RobotHub.screen?.takeIf { now - it.time < 3000 && it.confident && it.instrument == Instrument.BTCUSDT }?.quote
+        if (q != null && q.time != spreadSeenAt && q.spread > 0 && q.spread < 500) noteSpread(q.spread, q.time, now)          // each reading once; an absurd value is a misread, not a spread
         val lc = candles.lastOrNull(); val rk = if (lc == null) 0L else lc.openTime * 31 + lc.close.toBits() * 7 + lc.volume.toBits() + candles.size
         roomViews["BTCUSDT"] = if (stale) null else if (rk == roomKey && roomMemo != null) roomMemo!!.copy(time = now)      // same candle, same votes: 150 rules are not run twice
             else runCatching { Rooms.evaluate(candles, now) }.getOrNull().also { roomMemo = it; roomKey = rk }
