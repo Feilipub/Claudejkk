@@ -24,6 +24,9 @@ object RF {
         var afterOpen: BrokerPosition? = null; var cancelOk = true
         /** What close() answers, and whether the screen is read with certainty afterwards. */
         var closeResult = OrderResult(OrderState.EXECUTADA, 100.0); var confidentAfterClose = true
+        /** true = the position this broker reports was never read on the screen (inferred from a message, or restored from disk). */
+        var unverified = false
+        override val positionUnverified get() = unverified
         override fun snapshot(inst: Instrument) = snap
         override fun open(req: OrderRequest): OrderResult { opens++; if (result.state != OrderState.RECUSADA) afterOpen?.let { p -> snap = snap?.copy(position = p) }; return result }
         override fun close(inst: Instrument): OrderResult { closes++; snap = snap?.copy(position = null, confident = confidentAfterClose); return closeResult }

@@ -155,4 +155,143 @@ class RobotTest {
         val o = h.update(h.quote)
         assertNull(o.position); assertFalse(h.exec.autoEnabled); assertTrue(o.blocks.any { "sumiu da plataforma" in it }); assertTrue("fora do robô" in h.robot.closed.single().reason)
     }
+    @Test fun aPositionThatVanishesWithNoQuoteEverSeenIsNeverPricedAtItsEntry() {
+        val h = Held(); h.broker.snap = RF.snapshot()
+        val o = h.update(null)
+        assertNull(o.position); assertTrue(h.robot.closed.single().pnl.isNaN(), "the entry price is not an exit price"); assertEquals(0.0, h.prot.state.dayPnl)
+        assertTrue(o.blocks.any { "desconhecido" in it })
+    }
+
+    // ---- F1: the tap of an unconfirmed order lands late ----
+    /** A demo robot in AUTO whose scripted platform shows nothing after the order: the result is unknown. */
+    private class Unanswered(at: Long = RF.NOON) {
+        val broker = RF.FakeBroker().apply { snap = RF.snapshot(); afterOpen = null; result = OrderResult(OrderState.DESCONHECIDO) }
+        val prot = CapitalProtection(RF.limits.copy(minSecondsBetweenTrades = 0)); val exec = ExecutionEngine(broker, prot, Mode.AUTONOMO, Readiness(30, 0, false, true))
+        val robot = Robot(Instrument.BTCUSDT, EngineConfig(), Council(), exec); val saved = ArrayList<SavedPosition?>(); val t = at
+        val req = RF.request("u", lots = 0.01, dist = 4_000.0, at = t); val quote = Quote("BTCUSDT", 60_000.0, 60_002.0, t)
+        init {
+            robot.journal = { saved += it }; robot.paused = false; assertNull(exec.enableAuto(t))
+            assertEquals(ExecStatus.SEM_CONFIRMACAO, exec.onPlan(req, t, 100).status); assertEquals(1, broker.opens)
+        }
+        fun update(at: Long, q: Quote? = quote) = robot.update(emptyList(), true, q, at, 100)
+    }
+    @Test fun theLatePositionOfAnUnconfirmedOrderIsAdoptedWithItsOwnStop() {
+        val u = Unanswered()
+        assertEquals(false, u.saved.single()!!.confirmed, "the intent is on disk before the tap"); assertEquals(u.req.stop, u.saved.single()!!.stop)
+        assertNull(u.update(u.t + 2_000).position); assertTrue(u.exec.hasUnconfirmed); assertFalse(u.exec.autoEnabled)
+        u.broker.snap = RF.snapshot(position = BrokerPosition("BTCUSDT", 1, 0.01, 60_010.0))          // the tap landed at second 8
+        val o = u.update(u.t + 8_000)
+        assertEquals(60_010.0, o.position!!.entryPrice); assertEquals(0.01, o.positionLots); assertEquals(u.req.stop + 8.0, o.stop, 1e-9); assertEquals(u.req.target + 8.0, o.target, 1e-9)
+        assertFalse(u.exec.hasUnconfirmed); assertFalse(u.exec.autoEnabled, "taking the position over never re-arms the automation")
+        assertNotNull(u.prot.state.safeReason, "the safe state stays until the user looks"); assertEquals(1, u.prot.state.dayTrades)
+        assertTrue(u.saved.last()!!.confirmed); assertEquals(60_010.0, u.saved.last()!!.entry); assertEquals(1, u.broker.opens, "no second order")
+        // and it is protected from now on: the stop closes it
+        val bad = Quote("BTCUSDT", o.stop - 5, o.stop - 3, u.t + 9_000)
+        assertNull(u.update(u.t + 9_000, bad).position); assertEquals(1, u.broker.closes); assertEquals("stop técnico", u.robot.closed.single().reason); assertNull(u.saved.last())
+    }
+    @Test fun anUnrelatedOrLatePositionIsNotAdopted() {
+        val wrong = Unanswered(); wrong.broker.snap = RF.snapshot(position = BrokerPosition("BTCUSDT", -1, 0.01, 60_000.0))
+        assertNull(wrong.update(wrong.t + 5_000).position); assertTrue(wrong.exec.hasUnconfirmed)
+        val late = Unanswered(); late.broker.snap = RF.snapshot(position = BrokerPosition("BTCUSDT", 1, 0.01, 60_010.0))
+        assertNull(late.update(late.t + 61_000).position, "after a minute it could be anything: the user decides"); assertTrue(late.exec.hasUnconfirmed)
+        assertFalse(late.saved.last()!!.confirmed, "the intent stays on disk")
+    }
+
+    // ---- F2: what is written, and what a restart does with it ----
+    @Test fun thePositionIsWrittenWhenItOpensAndErasedWhenItSettles() {
+        val broker = RF.FakeBroker().apply { snap = RF.snapshot(); afterOpen = BrokerPosition("BTCUSDT", 1, 0.01, 60_005.0) }
+        val exec = ExecutionEngine(broker, CapitalProtection(RF.limits), Mode.COPILOTO, Readiness(30, 0, false, true))
+        val robot = Robot(btc, EngineConfig(), Council(), exec); val saved = ArrayList<SavedPosition?>(); robot.journal = { saved += it }
+        val req = RF.request("j", lots = 0.01, dist = 4_000.0)
+        exec.onPlan(req, RF.NOON, 100); assertTrue(saved.isEmpty(), "nothing is written for an order that only waits for approval")
+        assertEquals(ExecStatus.EXECUTADA, robot.approve(RF.NOON + 1_000, 100).status)
+        assertEquals(listOf(false, true), saved.map { it!!.confirmed }); val s = saved.last()!!
+        assertEquals(SavedPosition("BTCUSDT", Venue.DEMO, 1, 0.01, 60_005.0, s.entryTime, s.entryBar, req.stop + 3.0, req.target + 3.0, true), s)
+        assertTrue("fechada" in robot.closeByUser(RF.NOON + 5_000)); assertNull(saved.last())
+        // a refused order leaves nothing behind
+        val no = RF.FakeBroker().apply { snap = RF.snapshot(); result = OrderResult(OrderState.RECUSADA, message = "Requote") }
+        val e2 = ExecutionEngine(no, CapitalProtection(RF.limits), Mode.COPILOTO, Readiness(30, 0, false, true)); val r2 = Robot(btc, EngineConfig(), Council(), e2); val w = ArrayList<SavedPosition?>(); r2.journal = { w += it }
+        e2.onPlan(RF.request("k", lots = 0.01, dist = 4_000.0), RF.NOON, 100); assertEquals(ExecStatus.RECUSADA, r2.approve(RF.NOON + 1_000, 100).status)
+        assertEquals(2, w.size); assertFalse(w[0]!!.confirmed); assertNull(w[1])
+    }
+    /** A demo robot rebuilt after a restart from a position saved an hour earlier; the platform has not shown it yet. */
+    private class Restarted(confirmed: Boolean = true) {
+        val t = RF.NOON; val then = t - 3_600_000
+        val sv = SavedPosition("BTCUSDT", Venue.DEMO, 1, 0.01, 60_002.0, then, then / 60_000, 56_002.0, 66_002.0, confirmed)
+        val held = BrokerPosition("BTCUSDT", 1, 0.01, 60_002.0)
+        /** unverified + the believed position: what the screen broker reports for a restored position it has not read. */
+        val broker = RF.FakeBroker().apply { unverified = confirmed; snap = RF.snapshot(position = if (confirmed) held else null) }
+        val prot = CapitalProtection(RF.limits.copy(minSecondsBetweenTrades = 0)); val exec = ExecutionEngine(broker, prot, Mode.AUTONOMO, Readiness(30, 0, false, true))
+        val robot = Robot(Instrument.BTCUSDT, EngineConfig(), Council(), exec); val saved = ArrayList<SavedPosition?>()
+        val quote = Quote("BTCUSDT", 63_000.0, 63_002.0, t)          // an hour later the market is far from the entry
+        init { robot.journal = { saved += it }; robot.paused = false; assertNull(exec.enableAuto(t)); assertTrue(robot.recover(sv, t)) }
+        fun update(at: Long, q: Quote? = quote) = robot.update(emptyList(), true, q, at, 100)
+    }
+    @Test fun aRestoredPositionComesBackPausedUnconfirmedAndWithItsStop() {
+        val r = Restarted()
+        assertTrue(r.robot.recovering); assertTrue(r.robot.paused); assertFalse(r.exec.autoEnabled); assertEquals(CapitalProtection.RECOVERED, r.prot.state.safeReason)
+        val o = r.update(r.t + 1_000)
+        assertEquals(RobotState.PAUSADO, o.state); assertEquals(60_002.0, o.position!!.entryPrice); assertEquals(56_002.0, o.stop); assertEquals(66_002.0, o.target); assertEquals(0.01, o.positionLots)
+        assertTrue(r.robot.recovering, "a believed position is not a confirmation"); assertTrue(o.blocks.any { "restaurada" in it }); assertTrue("NÃO confirmada" in o.message)
+        assertTrue(r.saved.isEmpty(), "nothing is rewritten per tick"); assertEquals(0, r.prot.state.dayTrades, "the trade was counted before the restart")
+        assertFalse(Robot(Instrument.XAUUSD, EngineConfig(), Council(), ExecutionEngine(RF.FakeBroker(), CapitalProtection(RF.limits))).recover(r.sv, r.t), "another instrument's position is never taken")
+    }
+    @Test fun aRestoredPositionSeenAgainOnThePlatformIsConfirmed() {
+        val r = Restarted(); r.update(r.t + 1_000)
+        r.broker.unverified = false                                                  // the platform itself shows it now
+        val o = r.update(r.t + 2_000)
+        assertFalse(r.robot.recovering); assertNull(r.prot.state.safeReason); assertNotNull(o.position); assertEquals(56_002.0, o.stop)
+        assertTrue(r.robot.paused); assertFalse(r.exec.autoEnabled, "confirmation never re-arms anything"); assertTrue(r.robot.closed.isEmpty())
+        // a reason that the restart did not set is not lifted by the reading
+        val k = Restarted(); k.exec.reconcile(k.t); k.prot.enterSafeState(k.t, "fechamento automático falhou"); k.broker.unverified = false; k.update(k.t + 2_000)
+        assertFalse(k.robot.recovering); assertEquals("fechamento automático falhou", k.prot.state.safeReason)
+    }
+    @Test fun aRestoredPositionThatIsGoneSettlesAsUnknownNeverAtTheLateQuote() {
+        val r = Restarted(); r.prot.onClose(r.t, -40.0); r.update(r.t + 1_000)       // one loss already counted today; the robot has seen today's quote
+        r.broker.snap = RF.snapshot()                                                // the Trade tab positively lists nothing
+        val o = r.update(r.t + 2_000)
+        assertNull(o.position); assertFalse(r.robot.recovering); val f = r.robot.closed.single()
+        assertTrue(f.pnl.isNaN() && f.exit.isNaN(), "the quote of an hour later says nothing about the result"); assertTrue("desconhecido" in f.reason); assertTrue("reinício" in f.reason)
+        assertEquals(-40.0, r.prot.state.dayPnl); assertEquals(1, r.prot.state.consecutiveLosses); assertEquals(0, r.exec.readiness.demoTrades)
+        assertTrue(o.blocks.any { "resultado da última operação desconhecido" in it }); assertFalse(r.exec.autoEnabled); assertNull(r.saved.single())
+    }
+    @Test fun theStopStaysArmedOnARestoredPositionAndAnUnseenExitIsUnknown() {
+        val r = Restarted(); val bad = Quote("BTCUSDT", 55_990.0, 55_992.0, r.t + 1_000)
+        // the broker only closes a line it reads; here it finds none and reports the position gone, still never read
+        assertNull(r.update(r.t + 1_000, bad).position); assertEquals(1, r.broker.closes); assertTrue(r.robot.closed.single().pnl.isNaN())
+        // the line WAS read during the close: the position existed until now, so this close has a real price
+        val s = Restarted(); s.update(s.t + 1_000); s.broker.unverified = false; s.broker.closeResult = OrderResult(OrderState.EXECUTADA, 55_990.0)
+        assertTrue("fechada" in s.robot.closeByUser(s.t + 2_000)); assertEquals(55_990.0, s.robot.closed.single().exit); assertFalse(s.robot.closed.single().pnl.isNaN()); assertNull(s.prot.state.safeReason)
+    }
+    @Test fun anOrderStillUnconfirmedAfterARestartStaysBlocked() {
+        val r = Restarted(confirmed = false)
+        assertNull(r.robot.position); assertFalse(r.robot.recovering); assertTrue(r.exec.hasUnconfirmed); assertTrue(r.robot.paused); assertFalse(r.exec.autoEnabled)
+        assertEquals(CapitalProtection.UNCONFIRMED_BEFORE_RESTART, r.prot.state.safeReason)
+        val o = r.update(r.t + 1_000); assertNull(o.position); assertTrue(o.blocks.any { "sem confirmação" in it })
+        r.exec.enableAuto(r.t); assertEquals(ExecStatus.BLOQUEADA, r.exec.onPlan(RF.request("n", lots = 0.01, dist = 4_000.0, at = r.t + 2_000), r.t + 2_000, 100).status); assertEquals(0, r.broker.opens)
+        // a position that shows up an hour after the order is not assumed to be it
+        r.broker.snap = RF.snapshot(position = r.held)
+        assertNull(r.update(r.t + 3_000).position); assertTrue(r.exec.hasUnconfirmed); assertNotNull(r.prot.state.safeReason); assertTrue(r.saved.isEmpty(), "the intent on disk is untouched")
+        r.exec.reconcile(r.t + 4_000); assertFalse(r.exec.hasUnconfirmed)                 // only the user (CONFERI) clears it
+    }
+
+    // ---- F5: assisted execution switched off ----
+    @Test fun withEntriesOffTheStopStillWorksAndNothingNewIsOpened() {
+        val g = Rig(Mode.AUTONOMO, true); var done = false
+        g.run(market) { i, o -> val p = o.position
+            if (!done && p != null) { done = true; g.robot.entriesOff = true                  // the user switches assisted execution off with a position open
+                val bad = o.stop - p.dir * 5.0; val q = Quote("BTCUSDT", bad - 1, bad + 1, market[i].openTime + 59_500); g.paper.onQuote(q)
+                assertNull(g.robot.update(market.subList(0, i + 1), true, q, q.time, 100).position, "the stop of the open position is kept") } }
+        assertTrue(done); assertEquals(1, g.robot.closed.size, "no re-entry after the stop"); assertEquals(1, g.paper.fills.size); assertNull(g.paper.snapshot(btc)!!.position)
+        assertTrue(g.outs.last().entriesOff)
+        val off = Rig(Mode.AUTONOMO, true); off.robot.entriesOff = true; off.run(market)
+        assertEquals(0, off.paper.fills.size); assertTrue(off.outs.all { it.position == null && it.plan == null && it.exec == null })
+        assertTrue(off.outs.any { it.decision?.dir != 0 && it.decision != null && "Execução assistida desligada" in it.message }, "the council saw entries and none was planned")
+    }
+    @Test fun withEntriesOffAPendingApprovalIsRefused() {
+        val g = Rig(Mode.COPILOTO, false); var tried = false
+        g.run(market) { _, o -> if (!tried && o.state == RobotState.PREPARANDO) { tried = true; g.robot.entriesOff = true
+            assertEquals(ExecStatus.BLOQUEADA, g.robot.approve(o.time + 1_000, 100).status); assertNull(g.exec.pending) } }
+        assertTrue(tried); assertEquals(0, g.paper.fills.size); assertNull(g.paper.snapshot(btc)!!.position)
+    }
 }

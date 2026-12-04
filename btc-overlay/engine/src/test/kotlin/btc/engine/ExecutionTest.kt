@@ -98,6 +98,30 @@ class ExecutionTest {
         e2.emergency(t, btc, closePositions = false); assertEquals(0, keep.closes, "closing positions follows the user's configuration")
         val c = fake().apply { cancelOk = false }; assertTrue(engine(c, Mode.COPILOTO).emergency(t, btc, false).any { "não foi possível cancelar" in it })
     }
+    @Test fun aTimeoutMessageIsAnUnknownResultNotARefusal() {
+        for (m in listOf("Timeout", "No connection", "Sem conexão")) {
+            val s = ScreenReader.read(RF.mt5(extra = listOf(ScreenText(m, Box(300, 1500, 700, 1540)))))
+            assertEquals(Feedback.RECUSADA, s.feedback); assertTrue(ScreenReader.outcomeUnknown(s.feedbackText), "$m does not say what happened to the order")
+        }
+        assertFalse(ScreenReader.outcomeUnknown("Not enough money")); assertFalse(ScreenReader.outcomeUnknown("Requote")); assertFalse(ScreenReader.outcomeUnknown(null))
+        // what the engine does with that unknown answer: one send, no second one on the next candle, the order kept as unconfirmed
+        val b = fake().apply { afterOpen = null; result = OrderResult(OrderState.DESCONHECIDO, message = "Timeout") }; val e = engine(b, Mode.AUTONOMO); e.enableAuto(t)
+        assertEquals(ExecStatus.SEM_CONFIRMACAO, e.onPlan(RF.request("x"), t, 100).status); assertEquals("x", e.unconfirmedRequest?.id)
+        assertEquals(ExecStatus.BLOQUEADA, e.onPlan(RF.request("y"), t + 60_000, 100).status); assertEquals(1, b.opens)
+    }
+    @Test fun theIntentIsHandedOverBeforeTheOrderLeaves() {
+        val b = fake(); val e = engine(b, Mode.AUTONOMO); e.enableAuto(t); var opensWhenWritten = -1
+        e.onSend = { opensWhenWritten = b.opens }
+        e.onPlan(RF.request(lots = 2.0), t, 100); assertEquals(-1, opensWhenWritten, "a blocked order writes nothing")
+        assertEquals(ExecStatus.EXECUTADA, e.onPlan(RF.request(), t, 100).status); assertEquals(0, opensWhenWritten, "written before the broker is touched")
+    }
+    @Test fun anOrderFromBeforeARestartIsUnconfirmedAgain() {
+        val b = fake(); val e = engine(b, Mode.AUTONOMO); e.enableAuto(t)
+        e.restoreUnconfirmed(RF.request("old", at = t - 600_000), t)
+        assertTrue(e.hasUnconfirmed); assertFalse(e.autoEnabled); assertEquals(CapitalProtection.UNCONFIRMED_BEFORE_RESTART, e.protection.state.safeReason)
+        e.enableAuto(t); assertEquals(ExecStatus.BLOQUEADA, e.onPlan(RF.request("new"), t + 1_000, 100).status); assertEquals(0, b.opens)
+        e.reconcile(t + 2_000); assertFalse(e.hasUnconfirmed); assertNull(e.protection.state.safeReason)
+    }
     @Test fun aVenueThatCannotCloseNeverRunsUnattended() {
         val b = object : Broker by fake() { override val canClose get() = false }
         val e = engine(b, Mode.AUTONOMO); assertTrue("Copiloto" in e.enableAuto(t)!!); assertFalse(e.autoEnabled)

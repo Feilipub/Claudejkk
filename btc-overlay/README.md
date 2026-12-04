@@ -1,6 +1,29 @@
-# FRC Trader · BTC Signal 6.10 — central de scalping M1 com painéis flutuantes, 50 especialistas, 3 salas de operação e Oráculo de uma só voz
+# FRC Trader · BTC Signal 6.11 — central de scalping M1 com painéis flutuantes, 50 especialistas, 3 salas de operação e Oráculo de uma só voz
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
+
+## 6.11.0 — Ciclo 11: primeira captura em aparelho, preço da corretora e segurança do robô
+
+**Da captura de tela enviada pelo usuário (6.10.0 em aparelho, a única evidência real até aqui)**
+- A corretora estava cerca de US$ 103 abaixo da Binance (51.712 contra 51.815), mais que a distância até o alvo. Todos os níveis do aplicativo são calculados no preço da Binance. Agora: com a leitura da tela do MetaTrader ligada, faixa das salas e Oráculo mostram alvo e stop no preço da corretora ("MT5"); sem a leitura, a faixa mostra a distância a partir do preço atual e o Oráculo mostra a distância do stop. **Não medido:** o laboratório inteiro usa preços da Binance; não se sabe se essa diferença é estável.
+- O painel dizia AGUARDAR e o aviso "8 de 35 scalpers: COMPRE". O texto virou "8 de 35 especialistas rápidos em COMPRA (opinião, não é sinal)".
+- Textos cortados encurtados ("SALAS: COMPRA 4:53"; linha de força do painel).
+- Confirmado na captura: "FECHE A VENDA →" acima da nova entrada cabe em três linhas na faixa compacta.
+
+**Robô (auditoria da 6.10.0; nada disso foi rodado em aparelho: só conta demo)**
+- A posição do robô, o stop e o alvo são gravados antes do toque e sobrevivem a reinício. Ao voltar, o robô NÃO presume que a posição existe: fica pausado, AUTO desligado, em estado seguro, com o stop armado, até ler a posição de novo no MetaTrader. Se a lista estiver vazia, fecha com resultado desconhecido, nunca com a cotação de horas depois. O aviso do vigia passa a dizer "posição aberta sem stop".
+- Ordem sem confirmação cuja posição aparece depois (toque atrasado) é adotada com o stop e o alvo da própria ordem, e o alarme repete a cada 20 s enquanto houver ordem sem confirmação.
+- Binance fora do ar não cega mais o stop: sem referência confiável, o robô usa a cotação lida do MetaTrader e nunca um preço congelado.
+- Com "Execução assistida" desligada o robô não abre nem reabre posição; AUTO é recusado.
+- "Timeout" e "sem conexão" do MetaTrader são resultado desconhecido, não recusa (evita ordem duplicada).
+- A tecla voltar não é mais pressionada quando o menu não foi identificado.
+- Posição que sumiu da lista depois de um fechamento atrasado é registrada como fechada (preço aproximado), em vez de pedir fechamento manual de algo que não existe.
+- Textos da tela do robô corrigidos onde tinham ficado falsos.
+
+**Outros**
+- Configurações › Avisos mostra o spread do BTC lido do MetaTrader, média por hora, ao lado de "Seu custo" (só com a leitura da tela ligada; só o spread).
+
+**Não feito:** STOP do robô ainda espera na fila atrás de um toque em andamento (até ~20 s); posição inicial das janelas ainda pode cobrir os botões SELL/BUY do MetaTrader; medir no laboratório o efeito da diferença Binance × corretora.
 
 ## 6.10.0 — Ciclo 10: o robô depois de mudar de linha de execução
 
