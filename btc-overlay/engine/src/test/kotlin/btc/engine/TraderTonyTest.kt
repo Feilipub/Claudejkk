@@ -339,7 +339,8 @@ class TraderTonyTest {
     }
 
     @Test fun `the lab record is a past measurement with its warning`() {
-        for (p in TonyProfile.entries) { val r = assertNotNull(TonyRecord.of("BTCUSDT", p)); assertTrue(r.ops > 0); assertTrue(r.period.startsWith(TonyStats.testFrom)); assertEquals(r.net + TonyStats.cost, r.gross, 0.011)
+        assertNull(TonyRecord.of("BTCUSDT", TonyProfile.CONTINUO), "the continuous profile is measured in docs/office-lab.md, not in TonyStats")
+        for (p in listOf(TonyProfile.MODERADO, TonyProfile.AGRESSIVO)) { val r = assertNotNull(TonyRecord.of("BTCUSDT", p)); assertTrue(r.ops > 0); assertTrue(r.period.startsWith(TonyStats.testFrom)); assertEquals(r.net + TonyStats.cost, r.gross, 0.011)
             assertEquals(if (p == TonyProfile.MODERADO) TonyStats.paysCostModerado else TonyStats.paysCostAgressivo, r.paysCost) }
         assertEquals(TonyStats.paysCostModerado || TonyStats.paysCostAgressivo, TonyStats.paysCost); assertFalse(TonyStats.intrabarValidated)
         for (k in listOf("MODERADO", "AGRESSIVO", "BASICO", "ORACULO", "SALAS")) assertTrue(k in TonyStats.record, "the lab compared against $k")
