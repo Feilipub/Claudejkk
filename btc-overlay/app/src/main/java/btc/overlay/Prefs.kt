@@ -18,6 +18,8 @@ enum class PanelMode(val label: String) { COMPACTO("Compacto"), DETALHADO("Detal
 
 /** Colour themes of the floating windows. [decor] = how much background artwork (circuit lines, grid, glow) the theme draws, 0..1. */
 enum class PanelTheme(val label: String, val surface: Int, val surface2: Int, val text: Int, val muted: Int, val accent: Int, val decor: Float) {
+    /** Miami at night: purple-black glass, hot-pink neon line. The default since 7.2. */
+    VICE("Miami Neon", Color.parseColor("#0D0221"), Color.parseColor("#1F0B33"), Color.parseColor("#FDF4FF"), Color.parseColor("#BBA8D8"), Color.parseColor("#FF2E97"), 1f),
     MIAMI("Noir", Color.parseColor("#070506"), Color.parseColor("#170D10"), Color.parseColor("#FAF5E6"), Color.parseColor("#B8A88A"), Color.parseColor("#D4AF37"), 1f),
     FUTURISTA("Futuro", Color.parseColor("#070D18"), Color.parseColor("#0E1A2E"), Color.parseColor("#F1F5F9"), Color.parseColor("#8DA2C0"), Color.parseColor("#F7931A"), 1f),
     NEON("Neon", Color.parseColor("#000000"), Color.parseColor("#0A0A12"), Color.parseColor("#FFFFFF"), Color.parseColor("#A1A1AA"), Color.parseColor("#39FF14"), 1f),
@@ -51,6 +53,8 @@ class Prefs(ctx: Context) {
             for (slot in 0..9) runCatching { val o = JSONObject(p.getString("layout$slot", null) ?: return@runCatching); for ((k, v) in old) if (!o.has(k)) o.put(k, v); e.putString("layout$slot", o.toString()) } }
         e.apply() } }
     // 6.0 turned the whole interface to the Miami noir look: applied once, the user can pick another theme afterwards
+    // 7.2: the Miami Neon theme becomes the theme once; choosing another one afterwards sticks
+    init { if (!p.getBoolean("vice72", false)) p.edit().putBoolean("vice72", true).putBoolean("noir60", true).putString("theme", PanelTheme.VICE.name).apply() }
     init { if (!p.getBoolean("noir60", false)) p.edit().putBoolean("noir60", true).putString("theme", PanelTheme.MIAMI.name).apply() }
     private fun b(k: String, d: Boolean) = p.getBoolean(k, d)
     private fun i(k: String, d: Int) = p.getInt(k, d)
@@ -85,7 +89,7 @@ class Prefs(ctx: Context) {
 
     // ---- main panel ----
     var mode: PanelMode get() = en("mode", PanelMode.DETALHADO); set(v) = set("mode", v.name)
-    var theme: PanelTheme get() = en("theme", PanelTheme.MIAMI); set(v) = set("theme", v.name)
+    var theme: PanelTheme get() = en("theme", PanelTheme.VICE); set(v) = set("theme", v.name)
     var colors: SignalColors get() = en("colors", SignalColors.CLASSICO); set(v) = set("colors", v.name)
     var panelX: Int get() = i("px", dpx(8)); set(v) = set("px", v)
     var panelY: Int get() = i("py", dpx(250)); set(v) = set("py", v)
