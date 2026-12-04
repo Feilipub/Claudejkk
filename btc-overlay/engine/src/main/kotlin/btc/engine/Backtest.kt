@@ -92,6 +92,7 @@ fun main(args: Array<String>) {
     if (args[0] == "coins") { coinsLab(args); return }
     if (args[0] == "signal") { signalLab(args); return }
     if (args[0] == "oraclecouncil") { oracleCouncilLab(args); return }
+    if (args[0] == "tony") { tonyLab(args); return }
     val t0 = System.currentTimeMillis()
     val candles = loadCsv(args[1])
     val times = LongArray(candles.size) { candles[it].openTime }
