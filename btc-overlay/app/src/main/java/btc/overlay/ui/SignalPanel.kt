@@ -158,7 +158,7 @@ class SignalPanel(ctx: Context, private val prefs: Prefs) : FrameLayout(ctx), Fl
         secs = d.secondsToClose.coerceIn(0, 60); sCount = "fecha em ${d.secondsToClose}s"; sCountShort = "${d.secondsToClose}s"
         strength = g?.strength?.coerceIn(0, 100) ?: 0; sStr = if (g != null) "$strength" else "–"
         sQual = if (g != null) "Qualidade ${g.quality.label}" else "sem dados válidos"
-        sConf = if (g == null) "" else g.confidence?.let { "Confiança ${Math.round(it * 100)}%" } ?: "Confiança: sem calibração"
+        sConf = if (g == null) "" else g.confidence?.let { "Acerto medido ${Math.round(it * 100)}%" } ?: "Acerto: sem medição"
         sStrLine = if (g == null) "" else "Força $strength/100 (${arrow(g.dir)})  ·  ${g.quality.label}  ·  $sConf"
         val sig = g != null && (g.state != ScalpState.AGUARDAR || g.early != 0); val du = g?.duration
         sDurShort = if (!sig || !prefs.showDuration) "" else if (du == null) "Duração: sem base estatística" else "Duração ${du.likely} · inversão ${du.reversalRisk.risk}"
@@ -186,7 +186,9 @@ class SignalPanel(ctx: Context, private val prefs: Prefs) : FrameLayout(ctx), Fl
                 i2.line("Validade: ${g.validity}")
             }
         }
-        if (d.room.isNotEmpty()) i1.line(d.room)
+        // the rooms' own operation: on the opposite side of what this panel says it is a warning (kept at every size), otherwise information
+        val roomBuy = d.room.contains("COMPRA"); val against = d.room.isNotEmpty() && g != null && !g.exit && ((roomBuy && g.dir < 0) || (!roomBuy && g.dir > 0))
+        if (against) w.line("SALAS DO OUTRO LADO: " + d.room.substringAfter(": ")) else if (d.room.isNotEmpty()) i1.line(d.room)
         if (d.lastAlert.isNotEmpty()) w.line("Aviso: ${d.lastAlert}")          // the newest alert goes with the warnings: it is the last text to be cut, not the first
         if (prefs.showConnection) {
             i2.line(listOf(d.source, d.conn?.let { conn(it) } ?: "", g?.let { "dados ${it.dataQuality}%" } ?: "").filter { it.isNotEmpty() }.joinToString("  ·  "))
@@ -205,7 +207,7 @@ class SignalPanel(ctx: Context, private val prefs: Prefs) : FrameLayout(ctx), Fl
             val span = if (hi - lo > 0) hi - lo else 1.0
             for (j in 0 until nC) { val c = r[from + j]; cO[j] = ((c.open - lo) / span).toFloat(); cH[j] = ((c.high - lo) / span).toFloat(); cL[j] = ((c.low - lo) / span).toFloat(); cC[j] = ((c.close - lo) / span).toFloat() }
         }
-        val pill = sSym + " · " + sTitle + (if (g != null && showStrength) " · $strength" else "")
+        val pill = sSym + " · PAINEL " + sTitle + (if (g != null && showStrength) " · $strength" else "")
         if (pill != sPill) { sPill = pill; if (minimized) hud.requestLayout() }
         val parts = arrayListOf(sSym, sTitle)
         if (g != null && showStrength) parts += "$strength"

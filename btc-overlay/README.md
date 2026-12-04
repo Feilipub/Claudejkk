@@ -1,6 +1,29 @@
-# FRC Trader · BTC Signal 6.8 — central de scalping M1 com painéis flutuantes, 50 especialistas, 3 salas de operação e Oráculo de uma só voz
+# FRC Trader · BTC Signal 6.9 — central de scalping M1 com painéis flutuantes, 50 especialistas, 3 salas de operação e Oráculo de uma só voz
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
+
+## 6.9.0 — Ciclo 9: saídas que não esperam o robô e uma só voz entre as janelas
+
+Dois auditores leram a 6.8.0 (saídas e contradições entre telas). Nada foi rodado em aparelho; nenhuma regra de sinal mudou e nenhum resultado medido mudou.
+
+**Saídas**
+- O robô ganhou uma linha de execução própria. Um fechamento no MetaTrader dorme vários segundos (até cerca de 10 s por tentativa, três tentativas) e antes segurava todos os alertas de saída do aplicativo nesse tempo. Os candles chegam ao robô por uma caixa de "o mais recente vence", com a hora de chegada preservada. **Precisa de teste em conta demo: mexe em concorrência e não há como medir no laboratório.**
+- FECHE das salas sempre deixa o texto no painel, mesmo com a faixa escondida (o painel e o Oráculo continuam mostrando a operação das salas). O som segue os interruptores.
+- FECHE que chega junto com a entrada do lado oposto (o caso normal de stop) não some mais: a faixa mostra "FECHE A COMPRA →" por 12 s acima da nova operação, e o aviso do painel junta os dois.
+- Saída por tempo com a conexão viva não diz mais "SEM DADOS" nem sai do placar; o placar não apaga depois de uma saída pelo relógio.
+- O aviso de saída do robô já nasce com texto e diz o lado.
+
+**Uma só voz**
+- A faixa das salas, o comprimido do painel e a voz dizem quem fala: "SALAS: COMPRA · 0:42", "BTC · PAINEL COMPRA", "Oráculo: compra. Agora."
+- Salas em operação no lado oposto ao painel viram aviso ("SALAS DO OUTRO LADO"), visível em todos os tamanhos.
+- As frases do Oráculo sobre "pagar o custo" usam o Seu custo. O placar do Oráculo continua em 6,40 e agora diz isso.
+- Três placares, três rótulos: Salas (desde que a central ligou, seu custo), Oráculo (sessão, 6,40), Estatísticas (só o painel principal).
+- A faixa não mostra mais dois "alvos": a linha de contexto diz "Próximo nível acima/abaixo". A contagem da equipe é só das 150 regras, como no laboratório.
+- Palavras que soavam como vantagem: "FORTE" virou "ATR ALTO"; "Confiança 30%" virou "Acerto medido 30%"; "chance histórica" virou "alvo antes do stop em X% do histórico (não é lucro depois do custo)"; saíram "guarda o lucro" e "Estou inteiro nessa".
+- Com custo informado abaixo de 2,30 a faixa avisa: "positivo só no papel: depende de sair exatamente no stop".
+- Estatísticas: 200 operações e 32,5% (estava 201 e 32%).
+
+**Não feito:** os níveis do Oráculo citam o teste de candles fechados, mas o nível roda dentro do candle (o teste intrabar de 5 dias deu −7,91 contra −6,44); números das telas das salas e de moedas ainda escritos à mão em vez de lidos do arquivo gerado; posição do robô não sobrevive a reinício; registrar o spread real por hora.
 
 ## 6.8.0 — Ciclo 8: auditoria dos números da 6.7
 

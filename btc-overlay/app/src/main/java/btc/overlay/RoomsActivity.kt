@@ -76,12 +76,12 @@ class RoomsActivity : Activity() {
 
     private fun refresh() {
         val live = LiveState.rooms[Prefs(this).symbol]; val v = live?.view?.takeIf { System.currentTimeMillis() - it.time < 15_000 }
-        if (v == null) { status.text = if (LiveState.running) "Aguardando dados: as salas precisam de 140 candles de M1." else "A central está parada. Inicie a central para ver as salas ao vivo."
+        if (v == null) { status.text = if (live?.op != null) (if (live.op.dir > 0) "COMPRA" else "VENDA") + " · DADOS ATRASADOS · gerencie pela corretora" else if (LiveState.running) "Aguardando dados: as salas precisam de 140 candles de M1." else "A central está parada. Inicie a central para ver as salas ao vivo."
             roomHead.text = Rooms.focus[room]; voteViews.forEach { it.text = "–"; it.setTextColor(Theme.MUTED) }; hud.set(0, 0, 0, "AGUARDANDO", ""); return }
         val op = live.op
         (live.team ?: v.team()).let { hud.set(it.dir, it.buy, it.sell, it.label, "${it.buy} × ${it.sell}") }
         val line = if (op != null) (if (op.dir > 0) "COMPRA" else "VENDA") + " — " + RoomsDesk.label(op.minutes) + " · faltam " + ((op.end - System.currentTimeMillis()) / 1000).coerceAtLeast(0) + " s"
-            else if (v.dir == 0) "AGUARDE: salas sem lado definido" else "Lado " + (if (v.dir > 0) "COMPRA" else "VENDA") + " mantido, sem novo sinal"
+            else if (v.dir == 0) "AGUARDE: salas sem lado definido" else (if (v.plan == null) "SEM INSTRUÇÃO: combinação sem histórico medido" else "SEM ENTRADA NOVA: salas seguem em " + (if (v.dir > 0) "COMPRA" else "VENDA"))
         status.text = line + "\n" + v.rooms.joinToString("\n") { "Sala ${it.name}: ${it.label} · ${it.buy} compra, ${it.sell} venda, ${it.neutral} neutros, ${50 - it.buy - it.sell - it.neutral} sem dados" } +
             (live.last?.let { "\nÚltimo alerta: ${it.text} (${it.why})" } ?: "")
         val r = v.rooms[room]; roomHead.text = "Sala ${r.name}: ${r.focus}"

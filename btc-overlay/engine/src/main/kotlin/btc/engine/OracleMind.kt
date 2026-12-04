@@ -65,7 +65,7 @@ data class MindView(
  * what it says is written by fixed rules from the live reading: there is no language model here and nothing is
  * invented. Sentences carry only numbers that do not move (entry, target, stop); the moving ones stay on the grid.
  */
-class OracleMind(private val cost: Double, private val unit: String, /** The lab table of this instrument exists (BTC only). */ private val measured: Boolean, private val money: (Double) -> String) {
+class OracleMind(/** Round-trip cost per unit used in the sentences only; the app sets the user's own. */ @Volatile var cost: Double, private val unit: String, /** The lab table of this instrument exists (BTC only). */ private val measured: Boolean, private val money: (Double) -> String) {
     private val talk = ArrayDeque<MindLine>()
     private val saidAt = HashMap<String, Long>(); private var lastKey = ""; private var lastAt = 0L; private var turn = 0
     private var seenOps = 0
@@ -107,7 +107,7 @@ class OracleMind(private val cost: Double, private val unit: String, /** The lab
         // ---- own observations ----
         val wis = ArrayList<String>(5); val br = java.util.Locale("pt", "BR")
         val atr = op?.atr ?: rooms?.atr ?: Double.NaN
-        if (!atr.isNaN() && atr > 0 && atr < 2 * cost) wis += "O candle médio vale ${money(atr)} e o custo é ${money(cost)}. Movimento curto demais para pagar a operação."
+        if (!atr.isNaN() && atr > 0 && atr < 2 * cost) wis += "O candle médio vale ${money(atr)} e o custo é ${String.format(br, "%.1f", cost)}. Movimento curto demais para pagar a operação."
         if (rooms != null && !rooms.efficiency.isNaN() && rooms.efficiency >= 0.45 && look != 0 && rooms.changePct * look > 0 && op == null)
             wis += "O preço já andou ${String.format(br, "%.2f", abs(rooms.changePct))}% nos últimos 20 candles, quase todo para o mesmo lado. Entrar depois do esticão não foi medido."
         wis += wisdom.notes(look, now, rooms?.dir ?: 0)
@@ -116,20 +116,20 @@ class OracleMind(private val cost: Double, private val unit: String, /** The lab
         // ---- what to say now ----
         val exit = said.firstOrNull { it.command == OracleCommand.SAIA }; val entry = said.firstOrNull { it.command == OracleCommand.COMPRA || it.command == OracleCommand.VENDA }?.takeIf { op != null }
         val warn = said.firstOrNull { it.command == OracleCommand.ATENCAO }
-        fun entryTail(o: OracleOp) = " Alvo ${money(o.target)}, stop ${money(o.stop)}. " + (if (whole) "Estou inteiro nessa: ${voices.size} de ${voices.size}." else if (against.isNotEmpty()) "Vou com ressalva: ${against.joinToString(", ")} contra." else "A favor: ${favor.joinToString(", ").ifEmpty { "só o gatilho" }}.")
+        fun entryTail(o: OracleOp) = " Alvo ${money(o.target)}, stop ${money(o.stop)}. " + (if (whole) "${voices.size} de ${voices.size} do mesmo lado." else if (against.isNotEmpty()) "Vou com ressalva: ${against.joinToString(", ")} contra." else "A favor: ${favor.joinToString(", ").ifEmpty { "só o gatilho" }}.")
         if (exit != null || entry != null) {
             val how = when { exit == null -> ""; exit.state == OracleState.ALVO -> "Alvo"; exit.state == OracleState.INVALIDADA -> "Stop"; exit.text.contains("virou") -> "Virou"; exit.text.contains("Sem dados") -> "Sem dados"; else -> "Tempo" }
             if (exit != null && entry != null && op != null)
-                say(now, "Fecha a ${side(-op.dir)} e vira: ${side(op.dir).uppercase()} a ${money(op.entry)}." + entryTail(op), op.dir, "Fecha e vira. ${side(op.dir)}. Agora.")
+                say(now, "Fecha a ${side(-op.dir)} e vira: ${side(op.dir).uppercase()} a ${money(op.entry)}." + entryTail(op), op.dir, "Oráculo: fecha e vira. ${side(op.dir)}. Agora.")
             else if (exit != null) say(now, when (how) {
-                "Alvo" -> pick("Alvo batido. Sai agora e guarda o lucro.", "Chegou no alvo. Fecha, não fica querendo mais.")
+                "Alvo" -> pick("Alvo batido. Sai agora.", "Chegou no alvo. Fecha, não fica querendo mais.")
                 "Stop" -> pick("Stop atingido. Sai. Essa eu errei; já estou lendo a próxima.", "Bateu no stop. Fecha; a leitura continua rodando.")
                 "Virou" -> pick("A leitura virou contra. Sai agora.", "Mudou o lado. Fecha a operação.")
                 "Sem dados" -> "Fiquei sem dados tempo demais. Parei de acompanhar: decide na corretora."
                 else -> pick("Não andou no tempo que devia. Sai; dinheiro parado em scalp é risco.", "Passou do tempo. Fecha e espera a próxima.")
-            }, 3, "Sai. $how.")
-            else if (op != null) say(now, pick("Agora. Entra na ${side(op.dir).uppercase()} a ${money(op.entry)}.", "É agora: ${side(op.dir).uppercase()} a ${money(op.entry)}.") + entryTail(op), op.dir, "${side(op.dir)}. Agora.")
-            val r = v.record; if (exit != null && r.ops > seenOps) { seenOps = r.ops; say(now, "Placar da sessão: ${r.wins} de ${r.ops} no lucro, líquido ${money(r.net)} por $unit" + (if (wisdom.lossRun >= OracleWisdom.STREAK) ". ${wisdom.lossRun} perdas seguidas do mesmo lado." else "."), 0) }
+            }, 3, "Oráculo: sai. $how.")
+            else if (op != null) say(now, pick("Agora. Entra na ${side(op.dir).uppercase()} a ${money(op.entry)}.", "É agora: ${side(op.dir).uppercase()} a ${money(op.entry)}.") + entryTail(op), op.dir, "Oráculo: ${side(op.dir)}. Agora.")
+            val r = v.record; if (exit != null && r.ops > seenOps) { seenOps = r.ops; say(now, "Placar do Oráculo (virtual): ${r.wins} de ${r.ops} no lucro, líquido ${money(r.net)} por $unit" + (if (wisdom.lossRun >= OracleWisdom.STREAK) ". ${wisdom.lossRun} perdas seguidas do mesmo lado." else "."), 0) }
             lastKey = if (op != null) "in" else "exit"
         } else if (warn != null) {
             val why = reason(warn.text)
@@ -153,7 +153,7 @@ class OracleMind(private val cost: Double, private val unit: String, /** The lab
             else if (v.blocked.isNotEmpty()) { key = "blk" + v.blocked.hashCode(); tone = 2; text = "Entradas bloqueadas: ${v.blocked.take(80)}." }
             else if (v.forming != 0 && v.heldSeconds >= v.needSeconds) { key = "stale" + v.forming; tone = 0; text = "${side(v.forming).replaceFirstChar { it.uppercase() }} de pé, mas essa leitura já passou: não chamo. Espero uma nova." }
             else if (v.forming != 0) { key = "form" + v.forming; tone = v.forming; text = pick("Estou vendo ${side(v.forming)} nascer. Ainda não é entrada: espero confirmar.", "Tem ${side(v.forming)} se formando. Seguro para confirmar antes de te chamar.") }
-            else if (whole) { key = "all$dir"; tone = dir; text = "Lado claro: ${side(dir)}, todos do mesmo lado. Não é entrada ainda; falta o gatilho." }
+            else if (whole) { key = "all$dir"; tone = dir; text = "Todos em ${side(dir)}. Não é entrada ainda; falta o gatilho." }
             else if (dir != 0) { key = "most$dir" + against.size; tone = 0; text = "Pendendo para ${side(dir)} (${favor.joinToString(", ")})" + (if (against.isEmpty()) ". Não é entrada ainda." else ", mas ${against.joinToString(" e ")} ${if (against.size == 1) "discorda" else "discordam"}. Espero o desempate.") }
             else if (voices.any { it.dir > 0 } && voices.any { it.dir < 0 }) { key = "split"; tone = 0; text = pick("Estou dividido. Quando eu brigo comigo mesmo, o melhor é não entrar.", "Metade de mim compra, metade vende. Fico fora até alguém ceder.") }
             else { key = "flat"; tone = 0; text = pick("Mercado sem direção. Nada para fazer agora, e tudo bem.", "Parado. Ficar fora também é posição.") }

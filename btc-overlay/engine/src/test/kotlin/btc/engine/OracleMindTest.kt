@@ -45,7 +45,7 @@ class OracleMindTest {
         fun msg(cmd: OracleCommand, st: OracleState, text: String) = OracleMessage(0, "BTCUSDT", st, text, -1, 0, cmd)
         val v = mind().update(view(cons(-1, -0.5), op), rooms(1), RoomOp(-1, 100.0, 0, 2, RoomPlan(2, 1, 0.4, -3.0)), -1,
             listOf(msg(OracleCommand.SAIA, OracleState.ENCERRADA, "Leitura virou para venda"), msg(OracleCommand.VENDA, OracleState.ATIVA, "VENDA VALIDADA")), OracleWisdom(), 10_000)
-        val l = v.talk.first { it.tone == -1 }; assertTrue(l.text.startsWith("Fecha a compra e vira: VENDA")); assertEquals("Fecha e vira. venda. Agora.", l.spoken)
+        val l = v.talk.first { it.tone == -1 }; assertTrue(l.text.startsWith("Fecha a compra e vira: VENDA")); assertEquals("Oráculo: fecha e vira. venda. Agora.", l.spoken)
         assertEquals(-1, v.voices.last().dir)
         // the rooms' reading (buy) has left their open sell: the Oráculo does not claim to be whole, and says why
         assertTrue(!l.text.contains("inteiro")); assertTrue(v.verdict.contains("a leitura delas já mudou"))

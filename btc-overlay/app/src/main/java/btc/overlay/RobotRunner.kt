@@ -25,7 +25,8 @@ import java.util.concurrent.Executors
 
 /**
  * Runs the robot of the selected instrument inside the overlay service. Every method that touches
- * the robot runs on the service's worker thread; the screens talk to it through [RobotController].
+ * the robot runs on the robot's own thread ([worker]), never on the analysis thread: a close on MetaTrader
+ * sleeps for seconds. Candles arrive through a latest-wins inbox; the screens talk to it through [RobotController].
  */
 class RobotRunner(private val ctx: Context, private val worker: Handler, private val main: Handler, private val onChange: () -> Unit) : RobotController {
     private val settings = RobotSettings(ctx); private val engineSettings = Prefs(ctx)
@@ -37,7 +38,7 @@ class RobotRunner(private val ctx: Context, private val worker: Handler, private
     private lateinit var exec: ExecutionEngine
     private lateinit var robot: Robot
     private lateinit var perf: PerformanceBook
-    lateinit var instrument: Instrument; private set
+    @Volatile lateinit var instrument: Instrument; private set
     private var candles: List<Candle> = emptyList(); private var closed = false; private var feedAt = 0L; private var feedOk = false
     private var lastQuote: Quote? = null
     private var savedProtection: ProtectionState? = null; private var savedReadiness: Readiness? = null; private var bars = 0L
@@ -90,13 +91,21 @@ class RobotRunner(private val ctx: Context, private val worker: Handler, private
         }
     }
 
-    /** Binance candles (worker thread). Used only when the robot's instrument is BTCUSDT. */
+    /** Binance candles (from the analysis thread). Used only when the robot's instrument is BTCUSDT. */
     fun onBtcCandles(cs: List<Candle>, lastClosed: Boolean, stale: Boolean) {
-        candles = cs; closed = lastClosed; feedAt = System.currentTimeMillis(); feedOk = !stale
-        if (active && instrument == Instrument.BTCUSDT) step()
+        // called on the analysis thread: only hands the newest update over. feedAt is the time it arrived, so a wait behind a close never makes old candles look fresh
+        if (inbox.getAndSet(Feed(cs, lastClosed, stale, System.currentTimeMillis())) == null) worker.post(::drain)
     }
+    private class Feed(val cs: List<Candle>, val closed: Boolean, val stale: Boolean, val at: Long)
+    private val inbox = java.util.concurrent.atomic.AtomicReference<Feed?>(null)
+    private fun drain() { val f = inbox.getAndSet(null) ?: return
+        candles = f.cs; closed = f.closed; feedAt = f.at; feedOk = !f.stale
+        if (active && instrument == Instrument.BTCUSDT) step() }
+    @Volatile private var stopped = false
+    private val loop = object : Runnable { override fun run() { if (stopped) return; tick(); if (!stopped) worker.postDelayed(this, 1000) } }          // re-posted after the tick returns: it cannot pile up
+    init { worker.postDelayed(loop, 1000) }
 
-    /** Once a second (worker thread): refresh the screen reading and, for gold, advance the robot on broker quotes. */
+    /** Once a second (robot thread): refresh the screen reading and, for gold, advance the robot on broker quotes. */
     fun tick() { val now = System.currentTimeMillis(); guarded(now) { tickNow(now) } }
 
     private fun tickNow(now: Long) {
@@ -135,7 +144,7 @@ class RobotRunner(private val ctx: Context, private val worker: Handler, private
             !open -> null
             robot.closeFailed -> if (byHand) "Fechamento falhou: FECHE A POSIÇÃO MANUALMENTE no MetaTrader" else "Fechamento da posição falhou: confira o MetaTrader"
             safe != null -> "Posição aberta em estado seguro ($safe): confira o MetaTrader"
-            out.state == RobotState.SAIA && (byHand || !exec.autoEnabled) -> "SAIA DA OPERAÇÃO: feche a posição manualmente"
+            out.state == RobotState.SAIA && (byHand || !exec.autoEnabled) -> "SAIA DA " + (if ((robot.position?.dir ?: 0) > 0) "COMPRA" else "VENDA") + ": feche a posição manualmente"
             else -> null
         }
         if (protection.state != savedProtection) { savedProtection = protection.state; settings.protection = protection.state }
@@ -163,7 +172,7 @@ class RobotRunner(private val ctx: Context, private val worker: Handler, private
         return st
     }
 
-    fun stop() { settings.savePerformance(perf); pool.shutdownNow(); RobotHub.controller = null }
+    fun stop() { stopped = true; settings.savePerformance(perf); pool.shutdownNow(); RobotHub.controller = null }
 
     // ---- RobotController: every command hops to the worker thread ----
     override fun start() { worker.post { robot.paused = false; step() } }

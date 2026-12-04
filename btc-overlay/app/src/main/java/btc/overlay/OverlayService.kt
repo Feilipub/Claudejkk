@@ -88,6 +88,9 @@ class OverlayService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private val worker = HandlerThread("engine").apply { start() }
     private val workerH = Handler(worker.looper)
+    // the robot has its own thread: a close on MetaTrader sleeps for seconds and must never hold back an exit alert
+    private val robotThread = HandlerThread("robot").apply { start() }
+    private val robotH = Handler(robotThread.looper)
     private val pending = AtomicReference<Pair<List<Candle>, Boolean>?>(null)
 
     private lateinit var engine: LiveEngine
@@ -133,19 +136,20 @@ class OverlayService : Service() {
         val o = roomsDesk.op ?: return; if (!dead && now < o.end) return          // a flat tape publishes nothing: the time exit does not wait for the next price change
         val ra = roomsDesk.update(null, btc?.signal?.price ?: o.entry, now, blind = dead); if (ra.isEmpty()) return
         lastRoomAlert = ra.last(); ra.forEach { a -> main.post { deliverRoom(a) } }; val prev = LiveState.rooms["BTCUSDT"]
-        LiveState.rooms["BTCUSDT"] = RoomsLive(prev?.view, roomsDesk.op, lastRoomAlert, prev?.team); main.post(::render); val sv = roomsDesk.save(); savedRoom = sv; prefs.roomOp = sv }
+        lastRoomClose = ra.lastOrNull { it.kind == RoomAlertKind.FECHE } ?: lastRoomClose; LiveState.rooms["BTCUSDT"] = RoomsLive(prev?.view, roomsDesk.op, lastRoomAlert, prev?.team, roomScore(), lastRoomClose); main.post(::render); val sv = roomsDesk.save(); savedRoom = sv; prefs.roomOp = sv }
+    private var lastRoomClose: RoomAlert? = null
     private var scoreN = -1; private var scoreEnd = 0L; private var scoreCost = 0f; private var scoreText = ""
     /** The rooms' virtual trades of this session, with the user's own cost taken out. Rebuilt only when a trade closes or the cost changes. */
     private fun roomScore(): String { val tr = roomsDesk.trades; val cost = prefs.costBtc; val last = tr.lastOrNull()?.end ?: 0L; if (tr.size == scoreN && last == scoreEnd && cost == scoreCost) return scoreText; scoreN = tr.size; scoreEnd = last; scoreCost = cost
         // operations closed with no known price (no data, app closed) are counted apart and stay out of the sum
         val known = tr.filter { it.why != RoomsDesk.NO_PRICE }; val blind = tr.size - known.size
         scoreText = if (tr.isEmpty()) "" else { val gross = known.sumOf { (it.exit - it.entry) * it.dir }; val net = gross - cost * known.size
-            String.format(ptBr, "Sessão (virtual, sem ordens): %d op. · bruto %+.1f · custo %.1f · líquido %+.1f por BTC · lote 0,01: US$ %+.2f", known.size, gross, cost * known.size, net, net / 100) +
+            String.format(ptBr, "Salas, desde que a central ligou (virtual, seu custo): %d op. · bruto %+.1f · líquido %+.1f por BTC · lote 0,01: US$ %+.2f", known.size, gross, net, net / 100) +
                 (if (blind > 0) " · $blind sem preço, fora da soma" else "") }
         return scoreText }
     private var staleWarned = false; private var troubleAt = 0L
     private val tick = object : Runnable { override fun run() { val now = System.currentTimeMillis(); if (now - aliveAt > 15_000) { aliveAt = now; prefs.alive = now }          // proves the worker loop is alive, with or without feed
-        runCatching { runner?.tick() }.onFailure { err("ROBOT_TICK", it) }; runCatching { goldTick() }.onFailure { err("GOLD_TICK", it) }; runCatching { silentClock() }.onFailure { err("CLOCK", it) }; workerH.postDelayed(this, 1000) } }
+        runCatching { goldTick() }.onFailure { err("GOLD_TICK", it) }; runCatching { silentClock() }.onFailure { err("CLOCK", it) }; workerH.postDelayed(this, 1000) } }
     private var errAt = 0L
     /** A failure in the analysis is logged (at most once every 10 s) and shown; it never takes the service down silently. */
     private fun err(where: String, t: Throwable) { val now = System.currentTimeMillis(); if (now - errAt < 10_000) return; errAt = now; log.event("ENGINE_ERROR", now, where + " " + t.toString().replace(',', ' '))
@@ -164,7 +168,7 @@ class OverlayService : Service() {
         WatchdogReceiver.clearNotice(this); prefs.killNotified = false          // the user is turning it on: any old "parou" notice is over
         prefs.runFlag = true; prefs.alive = System.currentTimeMillis(); WatchdogReceiver.schedule(this)
         savedRoom = prefs.roomOp; if (savedRoom!!.isNotEmpty()) roomsDesk.restore(savedRoom!!)          // the rooms' open operation survives a restart: its FECHE is still announced
-        runner = RobotRunner(this, workerH, main) { render() }.also { it.active = prefs.execEnabled }
+        runner = RobotRunner(this, robotH, main) { render() }.also { it.active = prefs.execEnabled }
         buildWindows()
         tone = runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, prefs.soundVolume) }.getOrNull()
         if (prefs.oracleVoice) tts = runCatching { android.speech.tts.TextToSpeech(this) { st -> ttsOk = st == android.speech.tts.TextToSpeech.SUCCESS && runCatching { (tts?.setLanguage(java.util.Locale("pt", "BR")) ?: -2) >= 0 }.getOrDefault(false); runCatching { tts?.setSpeechRate(1.15f); tts?.setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build()) } } }.getOrNull()
@@ -183,10 +187,10 @@ class OverlayService : Service() {
 
     override fun onDestroy() {
         destroyed = true
-        if (dead) { runCatching { worker.quitSafely() }; super.onDestroy(); return }
+        if (dead) { runCatching { worker.quitSafely() }; runCatching { robotThread.quitSafely() }; super.onDestroy(); return }
         if (!dead) { prefs.runFlag = false; WatchdogReceiver.cancel(this) }
         // each step guarded: a failure in one must not leave the floating windows orphaned on the screen
-        runCatching { feed?.stop() }; LiveState.clear(); runCatching { workerH.removeCallbacksAndMessages(null) }; runCatching { runner?.stop() }; RobotHub.clear(); runCatching { worker.quitSafely() }; main.removeCallbacksAndMessages(null)
+        runCatching { feed?.stop() }; LiveState.clear(); runCatching { workerH.removeCallbacksAndMessages(null) }; runCatching { robotH.removeCallbacksAndMessages(null); runner?.let { r -> robotH.post { runCatching { r.stop() } } } }; RobotHub.clear(); runCatching { robotThread.quitSafely() }; runCatching { worker.quitSafely() }; main.removeCallbacksAndMessages(null)
         runCatching { removeWindows() }; runCatching { tone?.release() }; runCatching { tts?.shutdown() }
         super.onDestroy()
     }
@@ -241,16 +245,18 @@ class OverlayService : Service() {
     private fun deliverRoom(a: RoomAlert) {
         if (destroyed) return
         log.event("ROOMS_" + a.kind.name, a.time, (a.text + " | " + a.why).replace(',', ' '))
-        if (!prefs.alertBtc || !prefs.roomsVisible || !prefs.roomsAlerts) return          // hiding the rooms strip also silences it
-        lastAlert = "Salas BTC: " + (if (a.kind == RoomAlertKind.FECHE) "FECHE A " + (if (a.dir > 0) "COMPRA" else "VENDA") + " · " + a.why else a.text); lastAlertAt = a.time          // every exit names its source and its side
-        if (a.kind == RoomAlertKind.FECHE) { runCatching { tts?.stop() }; alert(4, EXIT) } else alert(2, if (a.dir > 0) BUY else SELL, a.dir)          // the side is felt; the minutes are in the text
+        val feche = a.kind == RoomAlertKind.FECHE; val sound = prefs.alertBtc && prefs.roomsAlerts
+        // entries follow the switches and the strip; a FECHE always leaves its text (the panel and the Oráculo show the rooms' operation even with the strip hidden)
+        if (!feche && (!sound || !prefs.roomsVisible)) return
+        val txt = if (feche) "FECHE A " + (if (a.dir > 0) "COMPRA" else "VENDA") + " · " + a.why else a.text          // every exit names its source and its side
+        lastAlert = if (!feche && lastAlert.startsWith("Salas BTC: FECHE") && a.time - lastAlertAt < 3000) "$lastAlert → $txt" else "Salas BTC: $txt"; lastAlertAt = a.time          // an entry in the same second does not erase the close
+        if (feche) { if (sound) { runCatching { tts?.stop() }; alert(4, EXIT) } } else alert(2, if (a.dir > 0) BUY else SELL, a.dir)          // the side is felt; the minutes are in the text
         renderSoon()
     }
 
     private fun process(candles: List<Candle>, closed: Boolean) {
         val t0 = System.nanoTime(); val now = System.currentTimeMillis()
         val stale = feed?.isStale() == true
-        runCatching { runner?.onBtcCandles(candles, closed, stale) }
         val src = feed?.sources()
         val problems = listOfNotNull("livro de ofertas".takeIf { src?.book == false }, "futuros".takeIf { src?.futures == false }, "contratos em aberto".takeIf { src?.openInterest == false })
         val f = if (stale || candles.size < ScalpDesk.MIN_CANDLES) null else btcDesk.features(candles)
@@ -264,6 +270,7 @@ class OverlayService : Service() {
         val fd = feed
         publish(up, now, conn?.state != ConnStatus.State.RECONECTANDO, stale, q?.let { it.spread > Instrument.BTCUSDT.maxSpread } ?: false, closed, fd?.lastEventAt ?: 0L, fd?.lastReceivedAt ?: 0L, fd?.feedLatency ?: -1L)
         btc = up; main.post(::render)
+        runCatching { runner?.onBtcCandles(candles, closed, stale) }          // a handoff to the robot's own thread, after this update's alerts are out
     }
 
     /** Once a second on the worker: gold is analysed from the broker's own bid/ask read on MetaTrader's screen. */
@@ -319,13 +326,14 @@ class OverlayService : Service() {
         if (said.isNotEmpty()) main.post { said.forEach { deliverOracle(it, audible) } }
         val rv = roomViews[sym]
         if (sym == "BTCUSDT") {
-            val ra = roomsDesk.update(if (stale || !connected) null else rv, g.price, now, maxOf(g.price, ex?.first ?: g.price), minOf(g.price, ex?.second ?: g.price))      // without data only the clock runs: the time exit is still announced
-            if (ra.isNotEmpty()) { lastRoomAlert = ra.last(); ra.forEach { a -> main.post { deliverRoom(a) } }       // both texts at once; the gate replays the entry's buzz when the FECHE buzz ends
+            val ra = roomsDesk.update(if (stale || !connected) null else rv, g.price, now, maxOf(g.price, ex?.first ?: g.price), minOf(g.price, ex?.second ?: g.price), blind = stale)      // without data only the clock runs: the time exit is still announced
+            if (ra.isNotEmpty()) { lastRoomAlert = ra.last(); lastRoomClose = ra.lastOrNull { it.kind == RoomAlertKind.FECHE } ?: lastRoomClose; ra.forEach { a -> main.post { deliverRoom(a) } }       // both texts at once; the gate replays the entry's buzz when the FECHE buzz ends
                 roomsDesk.op?.let { o -> workerH.postDelayed({ runCatching { silentClock() } }, (o.end - now + 20).coerceAtLeast(20)) } }          // the time exit is checked at the very second it is due
-            LiveState.rooms[sym] = RoomsLive(rv, roomsDesk.op, lastRoomAlert, rv?.team(pn?.buyers?.size ?: 0, pn?.sellers?.size ?: 0), roomScore())
+            LiveState.rooms[sym] = RoomsLive(rv, roomsDesk.op, lastRoomAlert, rv?.team(), roomScore(), lastRoomClose)          // the team is the 150 rules alone, as the lab measured it
             val sv = roomsDesk.save(); if (sv != savedRoom) { savedRoom = sv; prefs.roomOp = sv }          // written at once (commit): a FECHE is not repeated after a kill
-        } else LiveState.rooms[sym] = RoomsLive(rv, null, null, rv?.team(pn?.buyers?.size ?: 0, pn?.sellers?.size ?: 0))
+        } else LiveState.rooms[sym] = RoomsLive(rv, null, null, rv?.team())
         if (sym == "BTCUSDT" && ((!(stale || !connected) && up.panel != null && up.features != null) || (roomsDesk.op == null && od.op == null))) { carryHigh = Double.NaN; carryLow = Double.NaN }          // gold never clears what BTC carries
+        btcMind.cost = prefs.costBtc.toDouble()          // sentences about "paying the cost" use the user's own cost; no rule reads it
         runCatching { mindViews[sym] = (if (sym == "XAUUSD") goldMind else btcMind).update(ov, roomViews[sym], if (sym == "BTCUSDT") roomsDesk.op else null, g.pos?.dir ?: g.early, said, od.wisdom, now) }.onFailure { log.event("MIND_ERROR", now, it.toString().replace(',', ' ')) }          // the voice must never take the signals down with it
         // spoken: only a sentence written in this very update, in its short form; an entry or exit cuts whatever was being said
         if (audible && prefs.sound && sym == prefs.symbol && prefs.oracleVoice && ttsOk) mindViews[sym]?.talk?.firstOrNull { it.time == now && it.spoken.isNotEmpty() }?.let { l ->
@@ -553,7 +561,7 @@ class OverlayService : Service() {
         RobotHub.overlayBoxes = listOfNotNull<View>(roomsWin, oracleWin, spec, icon).filter { it.isAttachedToWindow && it.width > 0 }.map { v -> val l = IntArray(2); v.getLocationOnScreen(l); Box(l[0], l[1], l[0] + v.width, l[1] + v.height) }
         val rs = ro?.state
         if (strip != null && rs != lastRobotState) {
-            if (rs == RobotState.SAIA) alert(4, EXIT) else if (rs == RobotState.PREPARANDO) alert(1, WARN)
+            if (rs == RobotState.SAIA) { if (!lastAlert.startsWith("ROBÔ:") || System.currentTimeMillis() - lastAlertAt > 5000) { lastAlert = "ROBÔ: SAIA DA OPERAÇÃO"; lastAlertAt = System.currentTimeMillis() }; alert(4, EXIT) } else if (rs == RobotState.PREPARANDO) alert(1, WARN)
             lastRobotState = rs
         }
     }

@@ -91,7 +91,7 @@ class MainActivity : Activity() {
     private fun warningCard() = card(stroke = Color.parseColor("#78350F"), fill = Color.parseColor("#1C1408")).apply {
         addView(text("O que o laboratório mediu", 15f, Color.parseColor("#FBBF24"), Theme.MEDIUM))
         addView(text("Com dados reais de BTCUSDT M1 (2025 e 2026) e o spread de US$ 6,40, nenhum dos três perfis de scalping deu lucro fora da amostra. " +
-            "Conservador: ~1 sinal por dia, 32% com lucro, profit factor 0,86. Agressivo: ~140 por dia, 32%, 0,84. Ultra agressivo: ~300 por dia, 30%, 0,82. " +
+            "Perfis do painel principal (não são os níveis do Oráculo). Conservador: ~1 sinal por dia, 32% com lucro, profit factor 0,86. Agressivo: ~140 por dia, 32%, 0,84. Ultra agressivo: ~300 por dia, 30%, 0,82. " +
             "Os perfis agressivos dão mais sinais e mais curtos, mas não mais lucro: o pequeno ganho antes do custo é menor que o spread. " +
             "A confiança que o painel mostra é o acerto medido, não uma promessa; a duração em candles é uma faixa histórica. " +
             "A confirmação intrabar, os 10 scalpers e XAUUSD não têm validação de resultado. Use os sinais como informação; o aplicativo não garante resultado.", 13f, Theme.TEXT, Theme.REGULAR), lp(top = 6))

@@ -89,11 +89,11 @@ data class RoomsView(val time: Long, val rooms: List<RoomView>, val dir: Int, va
         val rev = rooms.getOrNull(1)?.dir ?: 0
         fun px(x: Double) = if (x.isNaN()) "–" else String.format(java.util.Locale("pt", "BR"), if (x >= 1000) "%,.0f" else "%,.2f", x)
         val story = when {
-            d != 0 && rev == -d -> "Mercado preparando reversão para ${if (d > 0) "baixo" else "cima"}: sala Reversão contra a equipe · nível ${px(if (d > 0) down else up)}"
-            d > 0 -> "O preço está buscando o alvo ${px(up)}"
-            d < 0 -> "O preço está buscando o alvo ${px(down)}"
-            rev != 0 -> "Mercado preparando reversão para ${if (rev > 0) "cima" else "baixo"} · nível ${px(if (rev > 0) up else down)}"
-            else -> "Mercado sem direção entre ${px(down)} e ${px(up)}"
+            d != 0 && rev == -d -> "Sala Reversão contra a equipe · nível ${px(if (d > 0) down else up)}"
+            d > 0 -> "Próximo nível acima: ${px(up)}"
+            d < 0 -> "Próximo nível abaixo: ${px(down)}"
+            rev != 0 -> "Sala Reversão em ${if (rev > 0) "COMPRA" else "VENDA"} · nível ${px(if (rev > 0) up else down)}"
+            else -> "Sem direção entre ${px(down)} e ${px(up)}"
         }
         return TeamView(b, s, d, story, if (d > 0) up else if (d < 0) down else Double.NaN)
     }

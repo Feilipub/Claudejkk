@@ -29,7 +29,7 @@ class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
     private var live: RoomsLive? = null; private var fast = false; private var strokeW = -1; private var strokeC = 0
     /** One tap on the strip: only the instruction and the countdown bar stay, so the chart is not covered. */
     var compact = false
-        set(v) { field = v; val vis = if (v) GONE else VISIBLE; for (x in listOf(head, team, story, votes, stat)) x.visibility = vis; minimumWidth = context.dpi(if (v) 170 else 230); val mw = context.dpi(if (v) 250 else 300); for (x in listOf(head, big, team, story, votes, stat)) x.maxWidth = mw }          // never as wide as the screen
+        set(v) { field = v; val vis = if (v) GONE else VISIBLE; for (x in listOf(head, team, story, votes, stat)) x.visibility = vis; minimumWidth = context.dpi(if (v) 170 else 230); val mw = context.dpi(if (v) 250 else 300); for (x in listOf(head, big, team, story, votes, stat)) x.maxWidth = mw; big.maxLines = if (v) 4 else 6 }          // never as wide as the screen
     private val tick = object : Runnable { override fun run() { paint(); postDelayed(this, if (fast) 100 else 250) } }
 
     init {
@@ -54,25 +54,27 @@ class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
         val late = v == null || now - v.time > 15_000; val held = l?.op
         if (l != null && late && held != null) {            // in a trade without data: never hide the trade, say the data is late
             val left = ((held.end - now) / 1000).coerceAtLeast(0)
-            big.put((if (held.dir > 0) "COMPRA" else "VENDA") + " · DADOS ATRASADOS" + (if (held.target.isNaN()) "" else String.format(Locale("pt", "BR"), "\nALVO %,.0f · STOP %,.0f", held.target, held.stop)) +          // the levels before the long words: they are never the line that is cut
+            big.put((if (held.dir > 0) "SALAS: COMPRA" else "SALAS: VENDA") + "\nDADOS ATRASADOS" + (if (held.target.isNaN()) "" else String.format(Locale("pt", "BR"), "\nALVO %,.0f · STOP %,.0f", held.target, held.stop)) +          // the levels before the long words: they are never the line that is cut
                 "\nfaltam " + left / 60 + ":" + String.format(Locale.US, "%02d", left % 60) + (if (compact) "" else " · gerencie pela corretora"))
             band(Theme.ACCENT); bar.color = Theme.ACCENT; bar.frac = (held.end - now).toFloat() / (held.minutes * 60_000f); bar.invalidate(); votes.put("sem leitura das salas"); team.put(""); story.put(""); stat.put(""); fast = true; return }
         val shut = l?.last
-        if (l != null && (v == null || late) && shut != null && shut.kind == RoomAlertKind.FECHE && now - shut.time < 12_000) { big.put("FECHE A " + (if (shut.dir > 0) "COMPRA" else "VENDA") + "\n" + shut.why); band(if ((now / 400) % 2 == 0L) Theme.ACCENT else Color.parseColor("#7C2D12")); team.put(""); story.put(""); stat.put(""); fast = true; return }          // a FECHE without data is still shown
+        if (l != null && (v == null || late) && shut != null && shut.kind == RoomAlertKind.FECHE && now - shut.time < 12_000) { big.put("SALAS: FECHE A " + (if (shut.dir > 0) "COMPRA" else "VENDA") + "\n" + shut.why); band(if ((now / 400) % 2 == 0L) Theme.ACCENT else Color.parseColor("#7C2D12")); team.put(""); story.put(""); stat.put(""); fast = true; return }          // a FECHE without data is still shown
         if (l == null || v == null || late) { fast = false; big.put("AGUARDANDO DADOS"); band(Theme.STROKE); votes.put("carregando o histórico de M1…"); stat.put(""); team.put(""); story.put(""); bar.frac = -1f; bar.invalidate(); frame.setStroke(context.dpi(1), Theme.STROKE); return }
         val op = l.op; val last = l.last
         when {
             op != null -> { val left = ((op.end - now) / 1000).coerceAtLeast(0)
                 // two short lines that always fit: side and time, then the levels; the entry price only on the expanded strip
-                big.put((if (op.dir > 0) "COMPRA" else "VENDA") + " · faltam " + left / 60 + ":" + String.format(Locale.US, "%02d", left % 60) + (if (op.strong) " · FORTE" else "") +
+                val shutNow = l.closed?.takeIf { now - it.time < 12_000 }          // a close that came together with this entry is never hidden by it
+                big.put((if (shutNow != null) "FECHE A " + (if (shutNow.dir > 0) "COMPRA" else "VENDA") + " →\n" else "") +
+                    (if (op.dir > 0) "SALAS: COMPRA · " else "SALAS: VENDA · ") + (if (compact) "" else "faltam ") + left / 60 + ":" + String.format(Locale.US, "%02d", left % 60) + (if (op.strong && !compact) " · ATR ALTO" else "") +
                     (if (op.target.isNaN()) "" else String.format(Locale("pt", "BR"), "\nALVO %,.0f · STOP %,.0f", op.target, op.stop)) +
                     // plain arithmetic with the user's own cost: a target closer than the cost loses even when it is hit
-                    (if (op.target.isNaN() || Math.abs(op.target - op.entry) > prefs.costBtc) "" else String.format(Locale("pt", "BR"), "\nALVO A US$ %.1f: NÃO PAGA O SEU CUSTO", Math.abs(op.target - op.entry))) +
+                    (if (op.target.isNaN() || Math.abs(op.target - op.entry) > prefs.costBtc) "" else if (compact) "\nALVO NÃO PAGA O CUSTO" else String.format(Locale("pt", "BR"), "\nALVO A US$ %.1f NÃO PAGA O SEU CUSTO", Math.abs(op.target - op.entry))) +
                     (if (compact) "" else String.format(Locale("pt", "BR"), "\nentrada %,.0f · ", op.entry) + RoomsDesk.label(op.minutes)))
                 band(if (left <= 10 && (now / 400) % 2 == 0L) Theme.ACCENT else if (op.dir > 0) Color.parseColor("#15803D") else Color.parseColor("#B91C1C")) }
-            last != null && last.kind == RoomAlertKind.FECHE && now - last.time < 12_000 -> { big.put("FECHE A " + (if (last.dir > 0) "COMPRA" else "VENDA") + "\n" + last.why); band(if ((now / 400) % 2 == 0L) Theme.ACCENT else Color.parseColor("#7C2D12")) }
+            last != null && last.kind == RoomAlertKind.FECHE && now - last.time < 12_000 -> { big.put("SALAS: FECHE A " + (if (last.dir > 0) "COMPRA" else "VENDA") + "\n" + last.why); band(if ((now / 400) % 2 == 0L) Theme.ACCENT else Color.parseColor("#7C2D12")) }
             v.dir != 0 && v.plan == null -> { big.put("SEM INSTRUÇÃO\ncombinação sem histórico medido"); band(Theme.STROKE) }
-            v.dir != 0 -> { big.put("SALAS SEM ENTRADA\nleitura: " + (if (v.dir > 0) "COMPRA" else "VENDA") + " (já usada)"); band(Theme.STROKE) }
+            v.dir != 0 -> { big.put("SEM ENTRADA NOVA\nsalas seguem em " + (if (v.dir > 0) "COMPRA" else "VENDA")); band(Theme.STROKE) }
             else -> { big.put("SEM LADO\nsalas divididas"); band(Theme.STROKE) }
         }
         // the frame breathes with the instruction: side colour while an operation runs, orange on FECHE
@@ -90,7 +92,7 @@ class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
         val p = op?.plan ?: v.plan
         // the measured gross with the exact stop and with the stop at the candle close, then the first against the user's own cost; the session so far comes after
         val rs = btc.engine.RoomStats
-        val be = String.format(Locale("pt", "BR"), "Teste, por op. a 1 BTC: bruto %+.2f com stop exato; %+.2f com stop no fecho do candle. Seu custo %.2f: %+.2f", rs.deskGross, rs.deskGrossStopClose, prefs.costBtc, rs.deskGross - prefs.costBtc)
+        val be = String.format(Locale("pt", "BR"), "Teste, 1 BTC, seu custo %.2f: %+.2f/op com stop exato · %+.2f com stop no fechamento do candle", prefs.costBtc, rs.deskGross - prefs.costBtc, rs.deskGrossStopClose - prefs.costBtc) + (if (rs.deskGross - prefs.costBtc > 0) " · positivo só no papel: depende de sair exatamente no stop" else "")
         stat.put(if (l.score.isEmpty()) be else be + "\n" + l.score)
     }
 }

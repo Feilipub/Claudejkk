@@ -10,7 +10,7 @@ import btc.engine.SourceStatus
 import btc.engine.SpecialistPanel
 
 /** Operation rooms of one symbol: the reading, the instruction being followed and the last alert. */
-class RoomsLive(val view: RoomsView?, val op: RoomOp?, val last: RoomAlert?, val team: btc.engine.TeamView? = null, val score: String = "")
+class RoomsLive(val view: RoomsView?, val op: RoomOp?, val last: RoomAlert?, val team: btc.engine.TeamView? = null, val score: String = "", /** The last FECHE, kept apart so an entry in the same update does not hide it. */ val closed: RoomAlert? = null)
 
 /** Latest engine output, shared in-process between the overlay service and the screens. */
 object LiveState {

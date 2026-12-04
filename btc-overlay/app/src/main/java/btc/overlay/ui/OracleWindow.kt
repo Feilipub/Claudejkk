@@ -632,7 +632,7 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
             if (p != null) {
                 sb.append(if (p.wide) "\nZona indicativa ${px(min(p.zoneLow, p.zoneHigh))} a ${px(max(p.zoneLow, p.zoneHigh))}"
                     else "\nAlvo indicativo ${px(p.target)} (zona ${px(min(p.zoneLow, p.zoneHigh))} a ${px(max(p.zoneLow, p.zoneHigh))})")
-                sb.append(" · ${p.barsLow}–${p.barsHigh} candles · chance histórica ${Math.round(p.probability * 100)}%")
+                sb.append(" · ${p.barsLow}–${p.barsHigh} candles · alvo antes do stop em ${Math.round(p.probability * 100)}% do histórico (não é lucro depois do custo)")
             } else if (v.unavailable.isNotEmpty()) sb.append('\n').append(v.unavailable)
         }
         info.oput(sb)
@@ -647,8 +647,8 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
         if (c != null) { mb.append("\nConsenso ").append(c.agree).append("% · ").append(c.voters).append(" especialistas")
             if (c.divergence.isNotEmpty()) mb.append(" · Divergem: ").append(c.divergence.joinToString(", ")) }
         val r = v.record
-        mb.append("\nSessão: ").append(r.ops).append(" operações · ").append(r.wins).append(" com ganho · ").append(r.targets).append(" no alvo · ")
-            .append(r.stops).append(" no stop · líquido ").append(osigned(r.net, btc)).append(" (resultado virtual)")
+        mb.append("\nOráculo, sessão (virtual, custo ").append(if (btc) "6,40" else "da corretora").append("): ").append(r.ops).append(" operações · ").append(r.wins).append(" com ganho · ").append(r.targets).append(" no alvo · ")
+            .append(r.stops).append(" no stop · líquido ").append(osigned(r.net, btc))
         if (cm != null) { val e = cm.eventMs; val tot = cm.totalLatency
             mb.append("\nevento "); if (e > 0L) { date.time = e; mb.append(hhmmssMs.format(date)) } else mb.append('–')
             mb.append(" · recebido ").append(delta(e, cm.receivedMs)).append(" · calculado ").append(delta(e, cm.computedMs))

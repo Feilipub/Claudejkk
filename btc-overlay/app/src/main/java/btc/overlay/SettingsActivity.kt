@@ -116,7 +116,7 @@ class SettingsActivity : Activity() {
             addView(section("Avisos", "Um aviso só toca quando o fato muda; atualizações de preço sem mudança ficam em silêncio.") {
                 for (t in AlertType.entries) sw(t.label, prefs.alertOn(t)) { prefs.setAlert(t, it) }
                 label("Filtros")
-                sw("Entradas só para sinais A+ e A", prefs.alertTopOnly) { prefs.alertTopOnly = it }
+                sw("Entradas só para notas A+ e A (no teste a nota não melhorou o acerto)", prefs.alertTopOnly) { prefs.alertTopOnly = it }
                 sw("Avisos de BTCUSDT", prefs.alertBtc) { prefs.alertBtc = it }
                 sw("Salas: som e vibração de entrada e FECHE", prefs.roomsAlerts) { prefs.roomsAlerts = it }
                 label("Seu custo")

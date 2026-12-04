@@ -508,7 +508,7 @@ class SpecialistsWindow(ctx: Context, private val prefs: Prefs, onClose: () -> U
             name.put(o.title); chip.put(if (veto) "NÃO OPERAR" else o.stance); chip.setTextColor(if (o.available) c else th.muted); chipBg.setColor(a(c, 40)); chipBg.setStroke(context.dpi(1), a(c, 150))
             avatar.tint(c); bar.set(if (o.available) o.intensity else -1, c); alpha = if (o.available) 1f else 0.55f
             val cf = if (o.available) o.confidence else null; ring.set(cf?.toFloat() ?: -1f)
-            confTv.put(if (!o.available) "sem dados" else if (cf != null) "confiança ${Math.round(cf * 100)}% · ${o.confidenceN} chamadas" else if (o.dir == 0) "sem chamada direcional" else "sem calibração")
+            confTv.put(if (!o.available) "sem dados" else if (cf != null) "acerto medido ${Math.round(cf * 100)}% · ${o.confidenceN} chamadas" else if (o.dir == 0) "sem chamada direcional" else "sem calibração")
             arg.put(if (!o.available) o.reading.ifEmpty { "sem dados" } else o.pros.firstOrNull() ?: o.reading.ifEmpty { "sem leitura clara" })
             // scalper message: shown only when the engine sent one; never synthesised here
             val hasMsg = o.available && o.message.isNotEmpty(); msgBox.visibility = if (hasMsg) VISIBLE else GONE
