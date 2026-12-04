@@ -69,6 +69,8 @@ INSTÁVEL (3 ou mais corpos de 0.7 ATR alternando lado em 6 candles, ou ATR 3.0�
 8. **Melhor que uma referência** = líquido por dia maior por mais de 2 erros-padrão da diferença pareada por dia, nos dois primeiros preenchimentos. Tony não substitui nada: é um operador a mais, e nenhuma estratégia existente muda por causa deste relatório.
 9. **Entrada dentro do candle** só é ligada com validação em pelo menos 30 dias de dados de 1 segundo, melhorando o líquido por operação por mais de 2 erros-padrão. Há 5 dias: fica desligada, e o que foi medido neles está na seção 11.
 
+**O que foi visto antes desta medição.** Durante o desenvolvimento o laboratório foi rodado uma vez, para conferir que funcionava, sobre os últimos 90 dias do arquivo, que ficam DENTRO do período de teste. Depois disso duas coisas mudaram: os valores da grade de nota mínima (eram 0,55–0,65 e 0,45–0,55; não mudavam nenhum resultado) e a regra de reserva do item 2 (escolhia um playbook sem nenhuma operação). Depois da primeira execução completa só mudou uma regra de fala (quando dizer que a entrada passou), que não entra em nenhuma decisão: os números ficaram idênticos. Nenhuma regra de decisão foi mudada depois de ver o resultado do teste completo.
+
 Alternativas de parâmetro experimentadas na escolha: **77** (por perfil: playbooks sozinhos, 27 da grade, 4 chaves, 2 guardas). Pesos e tabelas saem de fórmula fechada. Constantes de desenho fixadas sem busca: limiares do quadro, do regime e dos padrões, limites de stop, R mínimo, parcela de atraso, partes da nota (média simples).
 
 ## 4. O que NÃO foi medido
@@ -468,10 +470,10 @@ O que isto mede: o caminho intravela funcionando sobre dados reais, em 5 dias. O
 
 | Estágio | Média (µs) | p99 (µs) |
 |---|---|---|
-| Entrada, não é de Tony: Super Salas (`SuperRooms.evaluate`) | 76 | 128 |
-| Quadro: fontes + `TonyFrame.build` (módulos 1 a 6) | 9 | 54 |
-| Núcleo em candle fechado: `advance` (consenso, gestão, saídas, ranking, entrada, voz) | 2.6 | 37.2 |
-| Candle em formação: quadro + `advance` (`peek`) | 8 | 53 |
+| Entrada, não é de Tony: Super Salas (`SuperRooms.evaluate`) | 76 | 129 |
+| Quadro: fontes + `TonyFrame.build` (módulos 1 a 6) | 8 | 19 |
+| Núcleo em candle fechado: `advance` (consenso, gestão, saídas, ranking, entrada, voz) | 2.5 | 40.5 |
+| Candle em formação: quadro + `advance` (`peek`) | 6 | 15 |
 
 Cada módulo roda sob guarda (`TonyGuard`): uma exceção marca o módulo como "indisponível" naquele tick e o núcleo decide com o resto; um módulo que estoura o orçamento de 20000 µs 3 vezes seguidas é pulado por 30 ticks. No laboratório o orçamento de tempo fica desligado, para o resultado não depender da máquina.
 
@@ -495,4 +497,4 @@ Cada módulo roda sob guarda (`TonyGuard`): uma exceção marca o módulo como "
 gradle :engine:run --offline -q --args="tony <BTCUSDT_M1.csv> docs/tony-lab.md engine/src/main/kotlin/btc/engine/TonyStats.kt [segundos.csv ou -] [cache.bin]"
 ```
 
-O cache (opcional) guarda só a leitura por candle dos especialistas do Oráculo. Sementes fixas: o resultado é o mesmo a cada execução, exceto a seção 12. Tempo desta execução: 95 s.
+O cache (opcional) guarda só a leitura por candle dos especialistas do Oráculo. Sementes fixas: o resultado é o mesmo a cada execução, exceto a seção 12. Tempo desta execução: 85 s.
