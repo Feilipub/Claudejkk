@@ -16,7 +16,7 @@ import kotlin.math.sqrt
 /** Limits the user sets. 0 = that limit is off. Amounts are USD per unit of the instrument (1 BTC, 1 ounce), after cost. */
 data class TonyRiskConfig(
     /** Stop recommending entries for the day once the day's net result is at or below minus this. */ val dailyLoss: Double = 0.0,
-    val maxOpsSession: Int = 0, val maxConsecutiveLosses: Int = 3,
+    val maxOpsSession: Int = 0, /** 0 = off (the default since the Contínuo profile: the user asked for entries all the time and sets his own limit). */ val maxConsecutiveLosses: Int = 0,
     /** Largest stop distance plus cost Tony may recommend. */ val maxRiskPerOp: Double = 0.0,
     /** Largest bid-ask spread, price units. */ val maxSpread: Double = 0.0,
     /** Minutes without entries after abnormal volatility (ATR 14 above [abnormalAtrRatio] times its 100-candle mean). */ val pauseMinutes: Int = 5, val abnormalAtrRatio: Double = 2.5,
@@ -91,7 +91,7 @@ class TonyCoreView(val symbol: String, val time: Long, val price: Double, /** Th
                    val tony: TonyView?, val rooms: RoomsView?, val superView: SuperView?, val minds: MindsView?, val oracle: OracleView?, val risk: TonyRiskView,
                    /** Why Tony is not reading the market; empty = reading. */ val blocked: String, /** The dialogue, oldest first. */ val talk: List<TonyMessage>, /** Messages emitted on THIS tick only: deliver each once. */ val said: List<TonyMessage>, val stats: TonyStatsLive, val degraded: String?,
                    /** Speed and acceleration of the last three candles in ATR per candle, signed by the operation's side when one is open. */ val speed: Double, val accel: Double,
-                   /** Microseconds the whole tick took on this device. */ val micros: Long)
+                   /** Microseconds the whole tick took on this device. */ val micros: Long, /** The office of 500 scalpers on the last closed candle; null while it warms up. */ val office: OfficeView? = null)
 
 /**
  * The pipeline. One instance per instrument. [onCandles] is called by the host's market-data centre on its analysis thread with the
@@ -157,7 +157,7 @@ class TonyCore(val inst: Instrument, profile: TonyProfile, val journal: TonyJour
         val f = tv?.frame; val d = tv?.op?.dir ?: tv?.side ?: 0; val sg = if (d != 0) d else 1
         return TonyCoreView(inst.symbol, now, lc?.close ?: Double.NaN, candles.takeLast(CHART), closed, tv, rooms, sv, mv, ov, rv,
             blocked.ifEmpty { if ("Tony" in failed) "erro de análise no Tony" else tv?.health ?: "sem leitura" }, ArrayList(talk), if (fresh) tv!!.messages else emptyList(), TonyStatsLive.of(journal, cost, inst.symbol, null), degraded,
-            if (f == null) Double.NaN else f.speed * sg, if (f == null) Double.NaN else f.accel * sg, (System.nanoTime() - t0) / 1000)
+            if (f == null) Double.NaN else f.speed * sg, if (f == null) Double.NaN else f.accel * sg, (System.nanoTime() - t0) / 1000, tony.office.view)
     }
     companion object { const val TALK = 60; const val CHART = 90 }
 }

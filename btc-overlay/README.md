@@ -2,6 +2,12 @@
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
 
+## Trader Tony 1.2.0 e BTC Signal 7.3.3 — Escritório do Tony (500 capangas scalpers M1)
+
+- `TonyOffice`: 500 regras M1 diferentes (10 famílias × 50 parâmetros) votam em todo candle fechado; cada uma tem placar próprio conferido 3 candles depois, e placar negativo vai para o banco.
+- **Perfil Contínuo agora entra sempre**: sem operação aberta, pega o lado do escritório no candle fechado (antes esperava a virada da convergência e ficava parado). Limite de perdas seguidas da Central de Risco passa a vir desligado.
+- Medido em `docs/office-lab.md`: cerca de 300 entradas por dia, −3,7 a −4,8 por operação depois do custo; operar contra o escritório dá o mesmo. **Frequência, não lucro.**
+
 ## Trader Tony 1.1.0 e BTC Signal 7.3.2 — perfil Contínuo, janela flutuante própria e intro
 
 - **Perfil Contínuo** (nos dois aplicativos): entradas o tempo todo. É o "Tony básico" do laboratório: entra a cada virada da convergência, alvo fixo de 2 ATR, stop de 1 ATR. Medido no teste: 198 entradas por dia, −3,25 ± 0,29 por operação depois do custo. É o perfil que mais perde por dia no teste; existe porque o usuário pediu entradas contínuas.

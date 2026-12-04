@@ -115,7 +115,8 @@ class TonyFloat(private val ctx: Context, private val prefs: TonyPrefs) {
             o.targets.forEachIndexed { k, tg -> grid.addView(line("Alvo ${k + 1}" + (if (o.active == k) " ◄" else ""), Kit.px(tg.price, btc), if (o.active == k) Kit.GOLD else Kit.MUTED), ctx.lp(3)) }
             grid.addView(line("Resultado bruto", Kit.sg(op.pnl, d0), if (op.pnl >= 0) Kit.BUY else Kit.SELL), ctx.lp(3)); grid.addView(line("Falta p/ alvo · tempo", Kit.n(op.distanceToTarget, d0) + " · " + String.format("%d:%02d", secs / 60, secs % 60)), ctx.lp(3))
             grid.addView(line("Estado", op.state.label), ctx.lp(3)) }
-        else t?.scanner?.let { sc -> grid.addView(ctx.tv(sc.label, 11.5f, if (sc.dir > 0) Kit.BUY else Kit.SELL, Kit.BOLD), ctx.lp(3)) }
+        v?.office?.let { o -> grid.addView(line("Escritório (500)", (if (o.dir == 0) "sem lado" else Kit.side(o.dir)) + " ${o.buy}×${o.sell}", if (o.dir > 0) Kit.BUY else if (o.dir < 0) Kit.SELL else Kit.MUTED), ctx.lp(3)) }
+        if (op == null) t?.scanner?.let { sc -> grid.addView(ctx.tv(sc.label, 11.5f, if (sc.dir > 0) Kit.BUY else Kit.SELL, Kit.BOLD), ctx.lp(3)) }
         val m = v?.talk?.lastOrNull { !(v.blocked.isEmpty() && it.comm == TonyComm.DADOS) }
         val note = if (!running) "Abra o aplicativo e ligue o Tony." else v?.blocked.orEmpty().ifEmpty { TonyHub.feedNote }
         if (note.isNotEmpty()) { say.text = ""; say.visibility = View.GONE; why.text = note.replaceFirstChar { it.uppercase() }; why.setTextColor(Kit.WARN) }

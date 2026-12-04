@@ -25,6 +25,20 @@ class TonyCoreTest {
         assertTrue(v.tony!!.consensus.available); assertEquals("", v.blocked); assertEquals(TonyCore.CHART, v.candles.size)
     }
 
+    @Test fun `the office has 500 different capangas and reads only the past`() {
+        val o = TonyOffice(); assertEquals(500, o.gang.size); assertEquals(500, o.gang.map { Triple(it.family, it.a to it.b, it.mode) }.toSet().size); assertEquals(10, o.gang.map { it.family }.toSet().size)
+        val v = o.onClosed(cs.subList(0, 900))!!; assertEquals(500, v.total); assertEquals(cs[899].openTime, v.time); assertTrue(v.buy + v.sell > 0)
+        // a vote on candle i must not change when later candles exist
+        val a = GangFrame(cs.subList(500, 800)); val b = GangFrame(cs.subList(500, 900)); for (k in o.gang) if (k.family != GangFamily.MEDIAS && k.family != GangFamily.PULLBACK) assertEquals(TonyOffice.vote(k, a, 299), TonyOffice.vote(k, b, 299), k.name)
+        assertEquals(v.time, o.onClosed(cs.subList(0, 900))!!.time)
+    }
+
+    @Test fun `the continuous profile enters again and again, one operation at a time`() {
+        val clock = longArrayOf(0); val core = TonyCore(Instrument.BTCUSDT, TonyProfile.CONTINUO, clock = { clock[0] }); val vs = run(core, to = 1000, clock = clock)
+        val entries = vs.sumOf { v -> v.said.count { it.comm == TonyComm.ENTRADA } }; val flat = vs.count { it.tony?.op == null }
+        assertTrue(entries >= 15, "entries=$entries in 600 candles"); assertTrue(flat < vs.size / 3, "flat on $flat of ${vs.size} candles"); assertNotNull(vs.last().office)
+    }
+
     @Test fun `a closed candle delivered twice says nothing the second time`() {
         val clock = longArrayOf(0); val core = TonyCore(Instrument.BTCUSDT, TonyProfile.AGRESSIVO, clock = { clock[0] })
         var said = 0; var repeats = 0

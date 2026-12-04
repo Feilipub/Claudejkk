@@ -24,6 +24,7 @@ import btc.engine.TonyComm
 import btc.engine.TonyCoreView
 import btc.engine.TonyJournal
 import btc.engine.TonyMemory
+import btc.engine.TonyOffice
 import btc.engine.TonyOpportunity
 import btc.engine.TonyPhase
 import btc.engine.TonyProfile
@@ -122,7 +123,7 @@ class MainActivity : Activity() {
         out += ChartLine(op.entry, "entrada", Kit.INK); out += ChartLine(op.stop, "stop", Kit.SELL); o.targets.forEachIndexed { k, t -> out += ChartLine(t.price, "alvo ${k + 1}", Kit.GOLD, k != o.active) }; return out }
     private fun lastMessage(v: TonyCoreView?) = v?.talk?.lastOrNull { !(v.blocked.isEmpty() && it.comm == TonyComm.DADOS) }
     private fun measured(col: LinearLayout) { val rec = TonyRecord.of(prefs.asset, profile)
-        col.addView(tv(if (rec == null) "${prefs.asset} não foi medido em laboratório: aqui o Tony usa um modelo neutro e não mostra frequência de alvo." else
+        col.addView(tv(if (profile == TonyProfile.CONTINUO) (if (btc) TonyOffice.Measured.TEXT else "XAUUSD não foi medido.") else if (rec == null) "${prefs.asset} não foi medido em laboratório: aqui o Tony usa um modelo neutro e não mostra frequência de alvo." else
             "Medido em teste (${profile.label}): " + Kit.n(rec.perDay, 1) + " entradas por dia, " + Kit.sg(rec.net) + " ± " + Kit.n(rec.netSe) + " por operação depois do custo." + (if (rec.paysCost) "" else " Não paga o custo: não há evidência de lucro.") + " Detalhes em PERFORMANCE.", 11.5f, Kit.WARN, Kit.MEDIUM), lp(12)) }
 
     // ---------------------------------------------------------------- 1 HOME
@@ -131,7 +132,7 @@ class MainActivity : Activity() {
         col.addView(segmented(syms, syms.indexOf(prefs.asset).coerceAtLeast(0)) { if (op != null) { Toast.makeText(this, "Há uma operação aberta: o ativo só troca depois que ela encerrar", Toast.LENGTH_LONG).show(); main.post { render() } } else { prefs.asset = syms[it]; reload() } }, lp(14))
         col.addView(segmented(listOf("MODERADO", "AGRESSIVO", "CONTÍNUO"), prefs.profile.coerceIn(0, 2)) { prefs.profile = it; reload() }, lp(8))
         col.addView(tv(when (prefs.profile) { 0 -> "Moderado: seletivo, cerca de 1 entrada por dia no teste."; 1 -> "Agressivo: cerca de 13 entradas por dia no teste."
-            else -> "Contínuo: entra a cada virada da convergência, uma operação atrás da outra — cerca de 198 por dia no teste (uma a cada 7 minutos). Foi o que mais perdeu por dia no teste. O limite de perdas seguidas da Central de Risco (padrão 3) pode pausá-lo; ajuste em CONFIG." }, 11.5f, Kit.MUTED), lp(6))
+            else -> "Contínuo: sem operação aberta, entra no lado do Escritório (500 capangas M1) a cada candle fechado. " + TonyOffice.Measured.TEXT }, 11.5f, Kit.MUTED), lp(6))
         startStop(col)
         floatCard(col)
         col.addView(card(if (op != null) (if (op.dir > 0) Kit.BUY else Kit.SELL) else Kit.LINE).apply {
@@ -143,6 +144,7 @@ class MainActivity : Activity() {
             addView(row("Direção predominante", if (dir == null) "–" else Kit.side(dir), if (dir == null || dir == 0) Kit.INK else if (dir > 0) Kit.BUY else Kit.SELL), lp(10))
             addView(row("Momentum", t?.momentum?.label ?: "–"), lp(6)); addView(row("Regime", t?.regime?.label ?: "–"), lp(6))
             addView(row("Volatilidade (ATR)", Kit.px(t?.frame?.atr ?: Double.NaN, btc)), lp(6))
+            v?.office?.let { o -> addView(row("Escritório (500 capangas)", (if (o.dir == 0) "sem lado" else Kit.side(o.dir)) + " · ${o.buy} × ${o.sell}", if (o.dir > 0) Kit.BUY else if (o.dir < 0) Kit.SELL else Kit.INK), lp(6)) }
             addView(row("Estado operacional", when { op != null -> op.state.label; t?.phase == TonyPhase.ENTRY_CANDIDATE -> "AVALIANDO ENTRADA"; t == null -> "–"; else -> "PROCURANDO OPORTUNIDADE" }), lp(6)) }, lp(12))
         col.addView(card().apply { addView(cap(if (op != null) "OPERAÇÃO ATUAL" else "OPORTUNIDADE ATUAL"))
             if (op != null) { addView(tv(Kit.side(op.dir) + " · " + op.op.play.label, 16f, if (op.dir > 0) Kit.BUY else Kit.SELL, Kit.BOLD), lp(6))
@@ -210,6 +212,17 @@ class MainActivity : Activity() {
 
     // ---------------------------------------------------------------- 4 INTELIGÊNCIA
     private fun opp(o: TonyOpportunity): String = o.label + " · " + Kit.n(o.score * 100, 0) + "/100" + (if (o.late) " · atrasada" else "") + "\n" + o.reason
+    private fun officeCard(col: LinearLayout, v: TonyCoreView) { val o = v.office
+        col.addView(card(Kit.GOLD_DIM).apply { addView(cap("ESCRITÓRIO DO TONY · 500 CAPANGAS SCALPERS M1"))
+            if (o == null) { addView(tv("Aquecendo: os capangas precisam de 70 candles fechados para começar a votar.", 12.5f, Kit.MUTED), lp(6)); return@apply }
+            addView(tv(if (o.dir == 0) "SEM LADO" else "LADO DO ESCRITÓRIO: " + Kit.side(o.dir), 16f, if (o.dir > 0) Kit.BUY else if (o.dir < 0) Kit.SELL else Kit.INK, Kit.BOLD), lp(6))
+            addView(row("Votos neste candle", "${o.buy} compram · ${o.sell} vendem · ${o.neutral} calados"), lp(6)); addView(row("Peso (placar de cada um)", Kit.n(o.buyWeight, 1) + " compra × " + Kit.n(o.sellWeight, 1) + " venda"), lp(6))
+            addView(row("Com placar positivo / no banco", "${o.active} / ${o.benched}"), lp(6)); if (o.warming) addView(tv("Poucos capangas com placar ainda: o lado é a maioria simples.", 11.5f, Kit.WARN), lp(4))
+            addView(cap("POR FAMÍLIA (50 CAPANGAS CADA)"), lp(12))
+            for (f in o.families) { addView(row(f.family.label, "${f.buy} C · ${f.sell} V · ${f.active} ativos · placar " + Kit.sg(f.score)), lp(6)); addView(tv(f.family.rule, 10.5f, Kit.MUTED), lp(1)) }
+            if (o.top.isNotEmpty()) { addView(cap("MELHORES PLACARES ENTRE OS QUE VOTARAM AGORA"), lp(12)); for (t in o.top) addView(row(t.name + " · " + t.family.label, Kit.side(t.dir) + " · " + Kit.sg(t.score) + " · ${t.calls} chamadas"), lp(5)) }
+            addView(tv("Cada capanga é uma regra M1 diferente (10 famílias × 50 combinações de parâmetros). O placar é o resultado médio recente das chamadas dele, em ATR, conferido 3 candles depois; placar negativo = banco (peso zero). Isso é um registro do passado recente, não previsão. No perfil Contínuo o lado do escritório é o gatilho de entrada; nos outros perfis ele é só informação.", 11f, Kit.MUTED), lp(10))
+            addView(tv(TonyOffice.Measured.TEXT, 11.5f, Kit.WARN, Kit.MEDIUM), lp(8)) }, lp(14)) }
     private fun intelligence(col: LinearLayout, v: TonyCoreView?) { header(col, v); val t = v?.tony
         if (v == null || t == null) { col.addView(tv("Sem leitura: ligue o Tony e aguarde os dados.", 13f, Kit.MUTED), lp(14)); return }
         val cs = t.consensus; val d = t.op?.dir ?: t.side
@@ -220,6 +233,7 @@ class MainActivity : Activity() {
             if (cs.veto.isNotEmpty()) addView(tv("Veto: " + cs.veto, 12f, Kit.WARN, Kit.MEDIUM), lp(6))
             addView(tv("Justificativa: " + (t.op?.op?.reason ?: t.scanner?.reason ?: "nenhuma oportunidade passou nos critérios; ficar de fora é a decisão."), 12.5f, Kit.INK), lp(8))
             t.op?.op?.trace?.takeIf { it.isNotEmpty() }?.let { addView(tv("• " + it.joinToString("\n• "), 11.5f, Kit.MUTED), lp(6)) } }, lp(14))
+        officeCard(col, v)
         col.addView(card().apply { addView(cap("RANKING DE OPORTUNIDADES"))
             if (t.ranking.isEmpty()) addView(tv("Nenhum gatilho nos playbooks neste instante.", 12.5f, Kit.MUTED), lp(6))
             for (o in t.ranking.take(5)) { addView(tv(opp(o), 12.5f, if (o.eligible) Kit.INK else Kit.MUTED), lp(8))
@@ -284,6 +298,7 @@ class MainActivity : Activity() {
                 for ((k, x) in listOf("Operações" to "${r.ops} (" + Kit.n(r.perDay, 1) + " por dia)", "Com lucro depois do custo" to Kit.pct(r.hit), "Líquido por operação" to Kit.sg(r.net) + " ± " + Kit.n(r.netSe), "Antes do custo" to Kit.sg(r.gross),
                     "Com o stop pago no fechamento do candle" to Kit.sg(r.netStopAtClose), "Profit factor" to Kit.n(r.profitFactor), "Drawdown máximo" to Kit.n(r.maxDrawdown, 0), "Duração média" to Kit.n(r.meanMinutes, 1) + " min")) addView(row(k, x), lp(6))
                 addView(tv(if (r.paysCost) "Passou no critério escrito antes da medição." else "Não paga o custo.", 12f, if (r.paysCost) Kit.BUY else Kit.WARN, Kit.BOLD), lp(6)) }
+            addView(cap("TONY CONTÍNUO · ESCRITÓRIO DE 500 CAPANGAS"), lp(12)); addView(tv(TonyOffice.Measured.TEXT, 12f, Kit.INK), lp(6)); addView(tv("Não paga o custo.", 12f, Kit.WARN, Kit.BOLD), lp(6))
             addView(tv("Conclusão: o Tony NÃO mostrou lucro depois do custo. Ele perde menos por dia que as outras estratégias medidas principalmente porque opera menos. O período de teste já tinha sido usado antes, então não é uma medição virgem. Entradas dentro do candle em formação não foram validadas e estão desligadas nos dois perfis. XAUUSD não foi medido.", 12.5f, Kit.INK), lp(12)) }, lp(12))
         val j = journal(); val c = cost()
         col.addView(card().apply { addView(cap("PAPER TRADING NESTE APARELHO · " + prefs.asset))

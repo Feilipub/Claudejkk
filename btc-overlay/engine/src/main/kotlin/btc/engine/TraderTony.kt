@@ -141,7 +141,10 @@ class TraderTony(val inst: Instrument, profile: TonyProfile, val model: TonyMode
     /** The candle still FORMING (the last of [TonyInputs.candles]). Exits by stop or target touch for every profile; entries only where the profile allows them inside the candle. */
     fun peek(inp: TonyInputs): TonyView = tick(inp, false)
 
+    /** Tony's office of 500 M1 scalpers. It reads every closed candle; the Contínuo profile takes its side as the entry trigger. */
+    val office = TonyOffice()
     private fun tick(inp: TonyInputs, closed: Boolean): TonyView {
+        if (inp.health.ok) runCatching { office.onClosed(if (closed) inp.candles else inp.candles.subList(0, max(0, inp.candles.size - 1))) }
         val t0 = System.nanoTime(); val cost = if (inp.cost.isNaN() || inp.cost <= 0) inst.defaultCost else inp.cost; val cs = inp.candles
         if (!inp.health.ok || cs.size < TonyFrame.CANDLES) return advance(null, inp.now, inp.health, cost, receivedNs = inp.receivedNs, startNs = t0)
         val pre = ArrayList<TonyMessage>(1); val offline = if (restored) reconcile(cs, closed, inp.now, pre) else null
@@ -184,7 +187,10 @@ class TraderTony(val inst: Instrument, profile: TonyProfile, val model: TonyMode
         // ---- the scanner never stops: also while an operation is open ----
         var ranking: List<TonyOpportunity> = emptyList(); val cfg = config
         guard.run(TonyGuard.OPPORTUNITY) {
-            ranking = if (cfg.basic) { val tr = if (f.closed && cons.dir != 0 && cons.dir != lastConsDir) TonyBrain.convergence(f, cons) else null; if (tr == null) emptyList() else listOf(TonyBrain.assess(f, tr, cons, cfg, model, cost)) }
+            ranking = if (cfg.basic) { val ov = office.view?.takeIf { cfg.profile == TonyProfile.CONTINUO && it.time == f.time }
+                // Contínuo: flat and the office has a side on this closed candle -> that is the trigger, every candle. Without the office (not warmed up) the lab's convergence rule applies.
+                val tr = if (ov != null) (if (f.closed && ov.dir != 0) TonyTrigger(TonyPlaybook.CONVERGENCIA, ov.dir, f.price - ov.dir * f.atr, if (ov.buyWeight + ov.sellWeight > 0) (if (ov.dir > 0) ov.buyWeight else ov.sellWeight) / (ov.buyWeight + ov.sellWeight) else 0.5, ov.summary) else null)
+                    else if (f.closed && cons.dir != 0 && cons.dir != lastConsDir) TonyBrain.convergence(f, cons) else null; if (tr == null) emptyList() else listOf(TonyBrain.assess(f, tr, cons, cfg, model, cost)) }
                 else TonyBrain.discover(f, cons, cfg, model, cost) }
         if (f.closed) { lastConsDir = cons.dir; if (ranking.isNotEmpty()) journal.count(inst.symbol, profile, ranking.size, 0) }
         // ---- entry: only with no operation open, only on healthy data ----
