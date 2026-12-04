@@ -25,6 +25,8 @@ import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.Toast
 import btc.engine.OracleCouncil
+import btc.engine.RoomExit
+import btc.engine.RoomExitConfig
 import btc.engine.Alert
 import btc.engine.MindView
 import btc.engine.OracleMind
@@ -275,7 +277,7 @@ class OverlayService : Service() {
     }
 
     // ---- operation rooms ----
-    private val roomViews = HashMap<String, RoomsView?>(); private val roomsDesk = RoomsDesk(flipMs = 10_000); @Volatile private var lastRoomAlert: RoomAlert? = null
+    private val roomViews = HashMap<String, RoomsView?>(); private val roomsDesk = RoomsDesk(holdMs = 1500, flipMs = 10_000); @Volatile private var lastRoomAlert: RoomAlert? = null
     private var roomsWin: RoomsWindow? = null; private var roomMemo: RoomsView? = null; private var roomKey = 0L
 
     // ---- Super Salas: information and review beside the rooms. Written by the worker thread only (the two switches and the restore of the memory also at start, before the feed exists); the screens read the SuperLive it publishes ----
@@ -489,7 +491,7 @@ class OverlayService : Service() {
             superDesk = if (superAlerts) runCatching { superNow?.asRoomsView?.copy(time = now) }.getOrNull() else null          // opt-in only: the weighted side, key and plan in the shape the alerts take
         }
         if (superAlerts) superStep() else { superDesk = null; if (stale || !superOn) superNow = null }
-        var up = btcDesk.update(candles, closed, q?.spread ?: Double.NaN, stale, problems, f, nowMs = now, priceMs = feed?.lastReceivedAt ?: 0L); btcRecent = candles.takeLast(30)
+        var up = btcDesk.update(candles, closed, q?.spread ?: Double.NaN, stale, problems, f, nowMs = now, priceMs = feed?.lastReceivedAt ?: 0L); btcRecent = candles.takeLast(45)
         up = ScalpDesk.Update(up.signal.copy(latencyMicros = (System.nanoTime() - t0) / 1000), up.panel, up.trades, up.opened, up.change, up.features)
         val fd = feed
         publish(up, now, conn?.state != ConnStatus.State.RECONECTANDO, stale, q?.let { it.spread > Instrument.BTCUSDT.maxSpread } ?: false, closed, fd?.lastEventAt ?: 0L, fd?.lastReceivedAt ?: 0L, fd?.feedLatency ?: -1L)
@@ -560,10 +562,11 @@ class OverlayService : Service() {
         if (said.isNotEmpty()) main.post { said.forEach { deliverOracle(it, audible) } }
         val plain = roomViews[sym]; val rv = if (sym == "BTCUSDT") superDesk ?: plain else plain          // alerts and strip: the plain rooms, unless the user opted for the weighted consensus
         if (sym == "BTCUSDT") {
-            val ra = roomsDesk.update(if (stale || !connected) null else rv, g.price, now, maxOf(g.price, ex?.first ?: g.price), minOf(g.price, ex?.second ?: g.price), blind = stale)      // without data only the clock runs: the time exit is still announced
+            roomsDesk.exitCfg = if (prefs.roomsCalcExit) RoomExit.SHIPPED else RoomExitConfig.OFF; val shut = btcRecent.let { r -> if (closedCandle) r else r.dropLast(1) }
+            val ra = roomsDesk.update(if (stale || !connected) null else rv, g.price, now, maxOf(g.price, ex?.first ?: g.price), minOf(g.price, ex?.second ?: g.price), blind = stale, closed = shut)      // without data only the clock runs: the time exit is still announced
             if (ra.isNotEmpty()) { lastRoomAlert = ra.last(); lastRoomClose = ra.lastOrNull { it.kind == RoomAlertKind.FECHE } ?: lastRoomClose; ra.forEach { a -> main.post { deliverRoom(a) } }       // both texts at once; the gate replays the entry's buzz when the FECHE buzz ends
                 roomsDesk.op?.let { o -> workerH.postDelayed({ runCatching { silentClock() } }, (o.end - now + 20).coerceAtLeast(20)) } }          // the time exit is checked at the very second it is due
-            LiveState.rooms[sym] = RoomsLive(rv, roomsDesk.op, lastRoomAlert, rv?.team(), roomScore(), lastRoomClose)          // the team is the 150 rules alone, as the lab measured it
+            LiveState.rooms[sym] = RoomsLive(rv, roomsDesk.op, lastRoomAlert, rv?.team(), roomScore(), lastRoomClose, roomsDesk.exitView)          // the team is the 150 rules alone, as the lab measured it
             val sv = roomsDesk.save(); if (sv != savedRoom) { savedRoom = sv; prefs.roomOp = sv }          // written at once (commit): a FECHE is not repeated after a kill
         } else LiveState.rooms[sym] = RoomsLive(rv, null, null, rv?.team())
         if (sym == "BTCUSDT" && ((!(stale || !connected) && up.panel != null && up.features != null) || (roomsDesk.op == null && od.op == null))) { carryHigh = Double.NaN; carryLow = Double.NaN }          // gold never clears what BTC carries

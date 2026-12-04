@@ -8,8 +8,8 @@ android {
         applicationId = "btc.overlay"
         minSdk = 26
         targetSdk = 35
-        versionCode = 45
-        versionName = "7.3.3"
+        versionCode = 46
+        versionName = "7.3.4"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     buildTypes {

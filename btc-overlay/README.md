@@ -2,6 +2,12 @@
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
 
+## BTC Signal 7.3.4 — salas com saída calculada por indicadores
+
+- `RoomExit`: a operação aberta das salas é lida contra indicadores a cada atualização. Fecha no **alvo calculado** (banda de 2 desvios da média de 20, quando fica antes do alvo fixo) e **trava o lucro** quando o preço devolve 0,2 ATR depois de andar 0,4 ATR a favor. A janela mostra "SAÍDA CALC." (preço e tempo estimado), "TRAVA" e se os indicadores estão a favor ou contra.
+- Medido em `docs/room-exit-lab.md`: de −3,59 para −3,12 por operação no teste, acerto de 39% para 42%, duração de 2,1 para 1,6 min. Melhora, sem pagar o custo. As regras "momento virou" e "corte antes do stop" pioraram e ficam desligadas.
+- Entrada das salas confirmada em 1,5 s em vez de 3 s (não medido). Interruptor em Ajustes.
+
 ## Trader Tony 1.2.0 e BTC Signal 7.3.3 — Escritório do Tony (500 capangas scalpers M1)
 
 - `TonyOffice`: 500 regras M1 diferentes (10 famílias × 50 parâmetros) votam em todo candle fechado; cada uma tem placar próprio conferido 3 candles depois, e placar negativo vai para o banco.

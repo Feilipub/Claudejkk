@@ -52,6 +52,12 @@ class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
      * The levels line. The levels are Binance prices and the broker can be far from them (USD against USDT): with MetaTrader being read
      * they are shown as broker prices; otherwise as the distance from the price now, which is the same on any chart.
      */
+    /** The calculated exit: where the indicators put it, how long at the present speed, and the price that locks the profit once armed. */
+    private fun calcLine(e: btc.engine.RoomExitView?, price: Double, now: Long): String { if (e == null || price.isNaN()) return ""; val br = Locale("pt", "BR"); val off = LiveState.offset(now)
+        fun lv(x: Double) = if (!off.isNaN()) String.format(br, "%,.0f", x + off) else String.format(br, "%+,.0f", x - price)
+        val where = if (e.calcTarget.isNaN()) "" else "SAÍDA CALC. " + lv(e.calcTarget) + (if (e.etaSec > 0) " ~" + (if (e.etaSec >= 60) "${e.etaSec / 60}min" else "${e.etaSec}s") else "")
+        val lock = if (e.trail.isNaN()) "" else (if (where.isEmpty()) "" else " · ") + "TRAVA " + lv(e.trail)
+        return if (where.isEmpty() && lock.isEmpty()) "" else "\n" + where + lock + (if (compact) "" else "\n" + e.note) }
     private fun levels(target: Double, stop: Double, price: Double, now: Long): String { if (target.isNaN()) return ""; val br = Locale("pt", "BR"); val off = LiveState.offset(now)
         return if (!off.isNaN()) String.format(br, "\nALVO %,.0f · STOP %,.0f MT5", target + off, stop + off)
             else if (price.isNaN()) String.format(br, "\nALVO %,.0f · STOP %,.0f BINANCE", target, stop)          // no price now: absolute levels, named, so they are not read as broker prices
@@ -133,7 +139,7 @@ class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
                 val shutNow = l.closed?.takeIf { now - it.time < 12_000 }          // a close that came together with this entry is never hidden by it
                 bigPut((if (shutNow != null) "FECHE A " + (if (shutNow.dir > 0) "COMPRA" else "VENDA") + " →\n" else "") +
                     (if (op.dir > 0) "SALAS: COMPRA · " else "SALAS: VENDA · ") + (if (compact) "" else "faltam ") + left / 60 + ":" + String.format(Locale.US, "%02d", left % 60) + (if (op.strong && !compact) " · ATR ALTO" else "") +
-                    levels(op.target, op.stop, v.price, now) +
+                    levels(op.target, op.stop, v.price, now) + calcLine(l.exit, v.price, now) +
                     // plain arithmetic with the user's own cost: a target closer than the cost loses even when it is hit
                     (if (op.target.isNaN() || Math.abs(op.target - op.entry) > prefs.costBtc) "" else if (compact) (if (shutNow != null) "" else "\nALVO NÃO PAGA O CUSTO") else String.format(Locale("pt", "BR"), "\nALVO A US$ %.1f NÃO PAGA O SEU CUSTO", Math.abs(op.target - op.entry))) +
                     (if (compact) "" else String.format(Locale("pt", "BR"), "\nentrada %,.0f · ", op.entry) + RoomsDesk.label(op.minutes)))

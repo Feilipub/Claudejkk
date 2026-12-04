@@ -134,6 +134,7 @@ class SettingsActivity : Activity() {
                 label("Filtros")
                 sw("Entradas só para notas A+ e A (no teste a nota não melhorou o acerto)", prefs.alertTopOnly) { prefs.alertTopOnly = it }
                 sw("Avisos de BTCUSDT", prefs.alertBtc) { prefs.alertBtc = it }
+                sw("Salas: saída calculada por indicadores", prefs.roomsCalcExit, "Em vez de só esperar alvo, stop ou relógio: fecha no alvo calculado (banda de 2 desvios da média de 20) e trava o lucro quando o preço devolve 0,2 ATR depois de andar 0,4 ATR a favor. " + btc.engine.RoomExit.MEASURED) { prefs.roomsCalcExit = it }
                 sw("Salas: som e vibração de entrada e FECHE", prefs.roomsAlerts) { prefs.roomsAlerts = it }
                 label("Seu custo")
                 sl("Custo de ida e volta de uma operação a 1 BTC, em US$ (spread + comissão das duas pontas). Usado na faixa e na tela das salas e na tela de moedas; as estatísticas e o laboratório usam US$ 6,40", 5, 200, (prefs.costBtc * 10).toInt(), 1, { String.format(java.util.Locale("pt", "BR"), "US$ %.1f", it / 10f) }) { prefs.costBtc = it / 10f }

@@ -10,7 +10,7 @@ import btc.engine.SourceStatus
 import btc.engine.SpecialistPanel
 
 /** Operation rooms of one symbol: the reading, the instruction being followed and the last alert. */
-class RoomsLive(val view: RoomsView?, val op: RoomOp?, val last: RoomAlert?, val team: btc.engine.TeamView? = null, val score: String = "", /** The last FECHE, kept apart so an entry in the same update does not hide it. */ val closed: RoomAlert? = null)
+class RoomsLive(val view: RoomsView?, val op: RoomOp?, val last: RoomAlert?, val team: btc.engine.TeamView? = null, val score: String = "", /** The last FECHE, kept apart so an entry in the same update does not hide it. */ val closed: RoomAlert? = null, /** The indicators' reading of the open operation (calculated exit). */ val exit: btc.engine.RoomExitView? = null)
 
 /**
  * Super Salas of one symbol (BTCUSDT only; other instruments have no history and get none). Built whole by the analysis thread and never

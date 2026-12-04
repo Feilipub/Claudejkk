@@ -84,6 +84,8 @@ class Prefs(ctx: Context) {
     fun setFamilyWeight(g: Group, v: Int) = set("fw_" + g.name, v)
     fun scalpConfig() = ScalpProfiles.config(profile, knobs(profile)).copy(fastExit = btc.engine.PanelExit.config(profile, fastExit, fastWarn))
     /** Fast exit of the panel (closes the followed operation inside the candle) and its warning tier. Defaults are the lab's verdict for the profile; both off = the exits of before. */
+    /** Calculated exit of the rooms by indicators (band target and giveback lock). */
+    var roomsCalcExit: Boolean get() = b("roomsCalcExit", true); set(v) = set("roomsCalcExit", v)
     var fastExit: Boolean get() = b("fastExit", btc.engine.PanelExit.status(profile) == 2); set(v) = set("fastExit", v)
     var fastWarn: Boolean get() = b("fastWarn", btc.engine.PanelExitStats.warnOn[profile.name] == true); set(v) = set("fastWarn", v)
     fun engineConfig(): EngineConfig { val d = EngineConfig()
