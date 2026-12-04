@@ -176,8 +176,11 @@ object Rooms {
     /** Key of a combination of rooms relative to the overall side: base-3 digits, 2 = with, 1 = neutral, 0 = against. */
     fun key(dirs: List<Int>, dir: Int): Int = dirs.foldIndexed(0) { k, a, d -> a + (d * dir + 1) * intArrayOf(1, 3, 9)[k] }
 
-    fun evaluate(candles: List<Candle>, time: Long, plans: Map<Int, RoomPlan> = RoomStats.plans): RoomsView? {
-        val x = RoomCtx(candles); if (!x.ready || x.atr <= 0.0) return null
+    fun evaluate(candles: List<Candle>, time: Long, plans: Map<Int, RoomPlan> = RoomStats.plans): RoomsView? = evaluate(RoomCtx(candles), time, plans)
+
+    /** The same reading on a context the caller already built, so the Super Salas reviewers share its memoized indicators instead of computing them twice. */
+    fun evaluate(x: RoomCtx, time: Long, plans: Map<Int, RoomPlan> = RoomStats.plans): RoomsView? {
+        if (!x.ready || x.atr <= 0.0) return null
         val rooms = (0 until 3).map { r ->
             val votes = traders.subList(r * SIZE, (r + 1) * SIZE).map { t -> val d = t.vote(x); TraderVote(t, if (d == RoomCtx.ABSTAIN) 0 else d, d != RoomCtx.ABSTAIN) }
             val b = votes.count { it.dir > 0 }; val se = votes.count { it.dir < 0 }
