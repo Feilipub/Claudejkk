@@ -2,6 +2,12 @@
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
 
+## 7.0.2 — Pendências da 7.0.1
+
+- Os números das Super Salas na tela das salas (resultado do veto dos assistentes e datas dos períodos) passaram a ser lidos do arquivo gerado pelo laboratório.
+- Com o consenso ponderado ligado nos alertas, a tela das salas avisa que o lado é o ponderado e as contagens são votos brutos.
+- Posição inicial das janelas (só em instalação nova ou ao restaurar posições): faixa das salas e bolha dos especialistas começam abaixo da barra SELL / lote / BUY do MetaTrader; o painel principal desce para não ficar por baixo da faixa. Baseado na captura de tela do usuário; não conferido em outros tamanhos de tela.
+
 ## 7.0.1 — Auditoria das Super Salas
 
 Um auditor leu a 7.0.0 (nada foi rodado em aparelho; os tempos abaixo são estimativas dele, não medições).

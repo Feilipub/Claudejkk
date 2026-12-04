@@ -81,7 +81,7 @@ class Prefs(ctx: Context) {
     var theme: PanelTheme get() = en("theme", PanelTheme.MIAMI); set(v) = set("theme", v.name)
     var colors: SignalColors get() = en("colors", SignalColors.CLASSICO); set(v) = set("colors", v.name)
     var panelX: Int get() = i("px", dpx(8)); set(v) = set("px", v)
-    var panelY: Int get() = i("py", dpx(180)); set(v) = set("py", v)
+    var panelY: Int get() = i("py", dpx(250)); set(v) = set("py", v)
     /** Size in dp of the main window (free resize). */
     var panelWidth: Int get() = i("pw", PANEL_W); set(v) = set("pw", v)
     var panelHeight: Int get() = i("ph", PANEL_H); set(v) = set("ph", v)
@@ -111,7 +111,8 @@ class Prefs(ctx: Context) {
     // ---- specialists icon and window ----
     var iconVisible: Boolean get() = b("ivis", true); set(v) = set("ivis", v)
     var iconX: Int get() = i("ix", (dm.widthPixels - dpx(64)).coerceAtLeast(0)); set(v) = set("ix", v)
-    var iconY: Int get() = i("iy", dpx(70)); set(v) = set("iy", v)
+    // first positions start below MetaTrader's toolbar and its SELL / lot / BUY strip (about 130 dp from the top on the user's device screenshot)
+    var iconY: Int get() = i("iy", dpx(140)); set(v) = set("iy", v)
     /** Diameter in dp, 36..80. */
     var iconSize: Int get() = i("isz", 52); set(v) = set("isz", v)
     var iconAlpha: Int get() = i("ia", 92); set(v) = set("ia", v)
@@ -143,7 +144,7 @@ class Prefs(ctx: Context) {
     var superMemory: String get() = sup.getString("live", "") ?: ""; set(v) { sup.edit().putString("live", v).apply() }
     var roomsMin: Boolean get() = b("rmin", true); set(v) = set("rmin", v)
     var roomsX: Int get() = i("rx", dpx(8)); set(v) = set("rx", v)
-    var roomsY: Int get() = i("ry", dpx(70)); set(v) = set("ry", v)
+    var roomsY: Int get() = i("ry", dpx(140)); set(v) = set("ry", v)
     var oracleX: Int get() = i("ox", dpx(8)); set(v) = set("ox", v)
     var oracleY: Int get() = i("oy", dpx(438)); set(v) = set("oy", v)
     var oracleWidth: Int get() = i("ow", ORACLE_W); set(v) = set("ow", v)

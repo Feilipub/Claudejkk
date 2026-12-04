@@ -224,8 +224,8 @@ Contas feitas sobre 404352 leituras, com o rigor da variante D (1.00). São as m
 
 | O que | Média (µs) | p99 (µs) |
 |---|---|---|
-| Avaliação (lado, relatórios, vereditos) | 85 | 143 |
-| Avaliação + todos os textos (150 revisões, evidências, objeções) | 383 | 609 |
+| Avaliação (lado, relatórios, vereditos) | 87 | 157 |
+| Avaliação + todos os textos (150 revisões, evidências, objeções) | 372 | 604 |
 
 ## 10. Conclusão
 

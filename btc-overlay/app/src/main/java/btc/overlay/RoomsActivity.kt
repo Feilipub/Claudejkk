@@ -162,7 +162,7 @@ class RoomsActivity : Activity() {
         val line = if (op != null) (if (op.dir > 0) "COMPRA" else "VENDA") + " — " + RoomsDesk.label(op.minutes) + " · faltam " + ((op.end - System.currentTimeMillis()) / 1000).coerceAtLeast(0) + " s"
             else if (v.dir == 0) "AGUARDE: salas sem lado definido" else (if (v.plan == null) "SEM INSTRUÇÃO: combinação sem histórico medido" else "SEM ENTRADA NOVA: salas seguem em " + (if (v.dir > 0) "COMPRA" else "VENDA"))
         status.text = line + "\n" + v.rooms.joinToString("\n") { "Sala ${it.name}: ${it.label} · ${it.buy} compra, ${it.sell} venda, ${it.neutral} neutros, ${50 - it.buy - it.sell - it.neutral} sem dados" } +
-            (live.last?.let { "\nÚltimo alerta: ${it.text} (${it.why})" } ?: "")
+            (live.last?.let { "\nÚltimo alerta: ${it.text} (${it.why})" + (if (LiveState.superRooms[Prefs(this).symbol]?.alerts == true) " · lado pelo consenso ponderado; as contagens são votos brutos" else "") } ?: "")
         val r = v.rooms[room]; roomHead.text = "Sala ${r.name}: ${r.focus}"
         r.votes.forEachIndexed { k, t -> val tv = voteViews.getOrNull(k) ?: return@forEachIndexed
             tv.put(if (!t.available) "SEM DADOS" else if (t.dir > 0) "▲ COMPRA" else if (t.dir < 0) "▼ VENDA" else "· NEUTRO")
@@ -176,10 +176,10 @@ class RoomsActivity : Activity() {
 
     /** The measured facts of the Super Salas lab, built from the generated constants (`docs/super-rooms-lab.md` has the full tables). */
     private fun superLabText(): String { val st = SuperRoomStats
-        val filterTestNet = -4.32          // variant B (current rooms + the assistants' filter alone) on the test period: docs/super-rooms-lab.md, section 6, table "Teste", line "| B | A + filtro dos assistentes |"
+        val filterTestNet = st.filterTestNet; fun mon(d: String) = d.substring(5, 7) + "/" + d.substring(0, 4)          // "2026-02-25" -> "02/2026"
         return "Cada um dos 150 traders ganhou um assistente revisor: uma lista fixa de conferências aritméticas sobre os mesmos candles, escolhida para olhar o que a regra do trader não olha, com uma memória de contagens por contexto de mercado. " +
             "Nada aprende no aparelho: pesos e memória de referência foram gerados no laboratório e não mudam.\n\n" +
-            "BTCUSDT M1 real. Tudo que foi ajustado saiu do período de escolha (dez 2024 a fev 2026); o teste (fev–dez 2026) não entrou em nenhum ajuste. Custo de US$ ${n2(st.cost)} por operação a 1 BTC. " +
+            "BTCUSDT M1 real. Tudo que foi ajustado saiu do período de escolha (${mon(st.selFrom)} a ${mon(st.selTo)}); o teste (${mon(st.testFrom)} a ${mon(st.testTo)}) não entrou em nenhum ajuste. Custo de US$ ${n2(st.cost)} por operação a 1 BTC. " +
             "Salas atuais no teste: ${n2(st.baseTestNet)} por operação depois do custo, ${n1(st.baseTestPerDay)} operações por dia. " +
             "Super Salas, versão em uso (${st.useName}: " + (if (st.use.weights && !st.use.filter && !st.use.decor) "só os pesos por família e contexto" else "filtro ${if (st.use.filter) "ligado" else "desligado"}, descorrelação ${if (st.use.decor) "ligada" else "desligada"}, pesos ${if (st.use.weights) "ligados" else "desligados"}") +
             "): ${n2(st.useTestNet)} por operação depois do custo (${n2(st.useTestGross)} antes), ${n1(st.useTestPerDay)} operações por dia, ${Math.round(st.useTestWin * 100)}% com ganho depois do custo. " +
