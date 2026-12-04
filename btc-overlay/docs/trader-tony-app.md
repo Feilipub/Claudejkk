@@ -1,4 +1,4 @@
-# Trader Tony — aplicativo independente (1.0.0)
+# Trader Tony — aplicativo independente (1.1.0)
 
 "TRADER TONY — THE SCALPING MASTER". Aplicativo Android próprio (`tony.trader`), instalado ao lado do BTC Signal ou sozinho.
 Não precisa do BTC Signal instalado nem aberto, não usa janela flutuante dele e não conversa com ele.
@@ -71,5 +71,9 @@ anormal, pausa manual, bloqueio fixo com dados atrasados/desconectados. Valem pa
 
 ## 7. Limites do Android
 
-Sem permissão de sobreposição nem acessibilidade. O sinal chega por notificação (com som/vibração) por cima da corretora. O sistema pode
+Sem acessibilidade. A janela flutuante própria (1.1.0) exige a permissão "Sobrepor a outros apps", que só o usuário concede; sem ela o sinal chega por notificação (com som/vibração). O sistema pode
 encerrar o serviço para economizar bateria; o aplicativo não religa sozinho após reiniciar o telefone.
+
+## 8. Perfil Contínuo (1.1.0)
+
+Terceiro perfil, pedido pelo usuário para ter entradas o tempo todo. Usa a configuração BASICO do laboratório (198 entradas/dia, −3,25 ± 0,29 por operação depois do custo no teste). Não é mais preciso que os outros; é mais frequente e perde mais por dia.

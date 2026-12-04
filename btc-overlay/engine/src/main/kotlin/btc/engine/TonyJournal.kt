@@ -99,7 +99,7 @@ data class TonyRecord(val ops: Int, val perDay: Double, /** USD per operation at
                       /** The same net with every stop paid at the close of the candle that touched it. */ val netStopAtClose: Double, val paysCost: Boolean, val period: String) {
     companion object {
         const val LABEL = "simulação em candles fechados, período de teste, entrada na abertura do candle seguinte"
-        fun of(symbol: String, profile: TonyProfile): TonyRecord? = if (symbol != Instrument.BTCUSDT.symbol) null else TonyStats.record[profile.name]?.takeIf { it.size >= 11 }?.let {
+        fun of(symbol: String, profile: TonyProfile): TonyRecord? = if (symbol != Instrument.BTCUSDT.symbol) null else TonyStats.record[profile.statsKey]?.takeIf { it.size >= 11 }?.let {
             TonyRecord(it[0].toInt(), it[1], it[2], it[3], it[4], it[5], it[6], it[7], it[8], it[9], it[10], it[2] > 2 * it[3] && it[10] > 0,TonyStats.testFrom + " a " + TonyStats.testTo) }
     }
 }

@@ -55,6 +55,11 @@ class TonyService : Service() {
     private var savedState = ""; private var savedAt = 0L; private var journalAt = 0L; private var memoryAt = 0L; private var opId = 0L; private var aliveAt = 0L; private var fails = 0
     private var tone: ToneGenerator? = null; private val lastAlertAt = HashMap<TonyAlert, Long>(); private var lastOpState: TonyOpState? = null; private var lastRiskAlerts: List<String> = emptyList(); private var wasConnected = true
     @Volatile private var destroyed = false; private var dead = false
+    private var float: TonyFloat? = null
+    /** Main thread. The floating window exists while the user wants it and the system permission is granted; it is redrawn once a second. */
+    private fun syncFloat() { if (destroyed) return; val want = prefs.floatOn && TonyFloat.allowed(this)
+        if (want && float == null) float = TonyFloat(this, prefs).also { it.show() } else if (!want && float != null) { float?.hide(); float = null } }
+    private val floatTick = object : Runnable { override fun run() { if (destroyed) return; runCatching { syncFloat(); float?.update() }; main.postDelayed(this, 1000) } }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -65,7 +70,7 @@ class TonyService : Service() {
         tone = runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, prefs.volume) }.getOrNull()
         prefs.wanted = true; prefs.alive = System.currentTimeMillis(); TonyHub.service = this; TonyHub.running = true; TonyHub.status = TonyStatus.ONLINE
         db.event("START", "ativo ${prefs.asset} perfil ${prefs.profile}")
-        workerH.post { build() }; workerH.postDelayed(tick, 1000)
+        workerH.post { build() }; workerH.postDelayed(tick, 1000); main.post(floatTick)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -78,7 +83,7 @@ class TonyService : Service() {
     override fun onDestroy() {
         destroyed = true
         if (!dead) { runCatching { workerH.post { runCatching { persist(true) }; runCatching { feed?.stop() } } }; runCatching { db.event("STOP", "") } }
-        runCatching { worker.quitSafely() }; runCatching { goldThread.quitSafely() }; main.removeCallbacksAndMessages(null); runCatching { tone?.release() }; TonyHub.clear()
+        runCatching { float?.hide() }; float = null; runCatching { worker.quitSafely() }; runCatching { goldThread.quitSafely() }; main.removeCallbacksAndMessages(null); runCatching { tone?.release() }; TonyHub.clear()
         super.onDestroy()
     }
 
@@ -94,7 +99,7 @@ class TonyService : Service() {
         if (inst == Instrument.BTCUSDT) { TonyHub.source = "Binance Spot (WebSocket)"; feed = BinanceFeed("BTCUSDT", ::onCandles, { s -> conn = s }).also { it.start() } }
         else { TonyHub.source = "fonte do XAUUSD configurada por você"; gold = GoldSource(prefs.goldUrl, prefs.goldHeader, prefs.goldBid, prefs.goldAsk); loadGold(); goldH.post(goldPoll) }
     }
-    private fun profile() = if (prefs.profile == 0) TonyProfile.MODERADO else TonyProfile.AGRESSIVO
+    private fun profile() = TonyProfile.entries[prefs.profile.coerceIn(0, 2)]
     private fun applySettings(c: TonyCore) { c.setProfile(profile()); c.tony.voice.intensity = TonyIntensity.entries[prefs.intensity.coerceIn(0, 2)]; c.risk.cfg = prefs.risk
         c.cost = if (c.inst == Instrument.BTCUSDT) prefs.costBtc.toDouble() else prefs.costGold.toDouble() }
     /** Settings changed. The asset only changes with no operation open; everything else applies to the running core, and an open operation keeps its own parameters. */

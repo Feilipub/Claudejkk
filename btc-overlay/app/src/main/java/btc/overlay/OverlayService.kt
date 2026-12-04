@@ -357,7 +357,7 @@ class OverlayService : Service() {
     /** Worker thread. The Tony of [sym], built on first use with his saved state and journal; null when Tony mode is off or he operates another asset. */
     private fun tonyFor(sym: String): TraderTony? {
         if (!tonyOn || sym != prefs.tonyAsset) return null
-        val prof = if (prefs.tonyProfile == 0) TonyProfile.MODERADO else TonyProfile.AGRESSIVO; val inten = TonyIntensity.entries[prefs.tonyIntensity.coerceIn(0, 2)]
+        val prof = TonyProfile.entries[prefs.tonyProfile.coerceIn(0, 2)]; val inten = TonyIntensity.entries[prefs.tonyIntensity.coerceIn(0, 2)]
         var t = tony
         if (t == null || t.inst.symbol != sym) { tony?.let { old -> runCatching { prefs.saveTonyState(old.inst.symbol, old.save()); prefs.saveTonyJournal(old.inst.symbol, old.journal.save()) } }
             val j = TonyJournal(); runCatching { j.restore(prefs.tonyJournal(sym)) }

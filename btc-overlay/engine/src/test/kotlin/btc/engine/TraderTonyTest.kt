@@ -94,7 +94,7 @@ class TraderTonyTest {
     }
 
     @Test fun `the shipped profile configurations come from the generated statistics and parse`() {
-        for (p in TonyProfile.entries) { val c = TonyConfig.of(p); assertEquals(p, c.profile); assertEquals(c, TonyConfig.parse(c.save())); assertFalse(c.basic); assertFalse(c.intrabarEntries)
+        for (p in TonyProfile.entries) { val c = TonyConfig.of(p); assertEquals(p, c.profile); assertEquals(c, TonyConfig.parse(c.save())); assertEquals(p == TonyProfile.CONTINUO, c.basic); assertFalse(c.intrabarEntries)
             assertEquals(0.0, c.mindsWeight); assertEquals(0.0, c.evidenceWeight) }
         assertNull(TonyConfig.parse("x;y")); assertEquals(TonyConfig.BASIC, TonyConfig.parse(TonyConfig.BASIC.save()))
     }

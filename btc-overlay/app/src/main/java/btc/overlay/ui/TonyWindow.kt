@@ -182,7 +182,7 @@ class TonyWindow(ctx: Context, private val prefs: Prefs) : FrameLayout(ctx), Flo
     private fun buildSettings() { val s = settings
         s.addView(cap("CONFIGURAÇÕES DO TONY"))
         s.addView(option("Ativo", { prefs.tonyAsset + (if (opOpen) " (em operação)" else "") }) { if (!opOpen) prefs.tonyAsset = if (prefs.tonyAsset == "BTCUSDT") "XAUUSD" else "BTCUSDT" }, lp(6))
-        s.addView(option("Perfil", { if (prefs.tonyProfile == 0) "MODERADO" else "AGRESSIVO" }) { prefs.tonyProfile = 1 - prefs.tonyProfile.coerceIn(0, 1) }, lp(5))
+        s.addView(option("Perfil", { TonyProfile.entries[prefs.tonyProfile.coerceIn(0, 2)].label.uppercase() }) { prefs.tonyProfile = (prefs.tonyProfile.coerceIn(0, 2) + 1) % 3 }, lp(5))
         s.addView(option("Som", { onOff(prefs.tonySound) }) { prefs.tonySound = !prefs.tonySound }, lp(5))
         s.addView(option("Vibração", { onOff(prefs.tonyVibrate) }) { prefs.tonyVibrate = !prefs.tonyVibrate }, lp(5))
         s.addView(option("Intensidade das falas", { listOf("DISCRETO", "NORMAL", "INTENSO")[prefs.tonyIntensity.coerceIn(0, 2)] }) { prefs.tonyIntensity = (prefs.tonyIntensity + 1) % 3 }, lp(5))
@@ -207,7 +207,7 @@ class TonyWindow(ctx: Context, private val prefs: Prefs) : FrameLayout(ctx), Flo
      * prices are then shown as the broker's, and the header says which price is on the screen.
      */
     fun set(live: TonyLive?, reconnecting: Boolean, offset: Double) {
-        val sym = prefs.tonyAsset; val btc = sym == "BTCUSDT"; val prof = if (prefs.tonyProfile == 0) TonyProfile.MODERADO else TonyProfile.AGRESSIVO
+        val sym = prefs.tonyAsset; val btc = sym == "BTCUSDT"; val prof = TonyProfile.entries[prefs.tonyProfile.coerceIn(0, 2)]
         val v = live?.view; val op = v?.op; val off = if (offset.isNaN()) 0.0 else offset; val now = System.currentTimeMillis()
         val blocked = live?.blocked.orEmpty().ifEmpty { if (live == null) "aguardando os primeiros dados do mercado" else if (reconnecting) "reconectando" else "" }
         hasData = live != null && blocked.isEmpty(); opOpen = op != null
@@ -228,7 +228,7 @@ class TonyWindow(ctx: Context, private val prefs: Prefs) : FrameLayout(ctx), Flo
         val last = live?.talk?.lastOrNull { !(hasData && it.comm == TonyComm.DADOS) }
         if (last != null && last.time != lastMsgAt) { lastMsgAt = last.time; flashUntil = now + 1200; msgTv.alpha = 0.2f; msgTv.animate().alpha(1f).setDuration(350).start() }
         msgTv.tput(when { blocked.isNotEmpty() && op == null -> SpannableStringBuilder(blocked.replaceFirstChar { it.uppercase() } + ".").also { it.setSpan(ForegroundColorSpan(Color.parseColor("#FBBF24")), 0, it.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
-            last == null -> SpannableStringBuilder("Tony está lendo o mercado e ainda não viu entrada que passe nos critérios. " + (if (prof == TonyProfile.MODERADO) "No perfil Moderado isso foi cerca de 1 entrada por dia no teste; o Agressivo, cerca de 13." else "No perfil Agressivo foram cerca de 13 entradas por dia no teste.")).also { it.setSpan(ForegroundColorSpan(T_MUTED), 0, it.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+            last == null -> SpannableStringBuilder("Tony está lendo o mercado e ainda não viu entrada que passe nos critérios. " + (when (prof) { TonyProfile.MODERADO -> "No perfil Moderado isso foi cerca de 1 entrada por dia no teste."; TonyProfile.AGRESSIVO -> "No perfil Agressivo foram cerca de 13 entradas por dia no teste."; else -> "No perfil Contínuo ele entra a cada virada da convergência: cerca de 198 por dia no teste." } + " Para entradas o tempo todo, escolha o perfil Contínuo em ⚙.")).also { it.setSpan(ForegroundColorSpan(T_MUTED), 0, it.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
             else -> SpannableStringBuilder().also { b -> val c0 = b.length; b.append(last.command + "."); b.setSpan(StyleSpan(Typeface.BOLD), c0, b.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 if (last.line.isNotEmpty()) { val l0 = b.length; b.append(" " + last.line); b.setSpan(ForegroundColorSpan(T_GOLD), l0, b.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); b.setSpan(StyleSpan(Typeface.ITALIC), l0, b.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
                 if (last.reason.isNotEmpty()) { val r0 = b.length; b.append("\n" + last.reason); b.setSpan(ForegroundColorSpan(T_MUTED), r0, b.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }

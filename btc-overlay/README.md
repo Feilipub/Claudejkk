@@ -2,6 +2,11 @@
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
 
+## Trader Tony 1.1.0 e BTC Signal 7.3.2 — perfil Contínuo, janela flutuante própria e intro
+
+- **Perfil Contínuo** (nos dois aplicativos): entradas o tempo todo. É o "Tony básico" do laboratório: entra a cada virada da convergência, alvo fixo de 2 ATR, stop de 1 ATR. Medido no teste: 198 entradas por dia, −3,25 ± 0,29 por operação depois do custo. É o perfil que mais perde por dia no teste; existe porque o usuário pediu entradas contínuas.
+- **Trader Tony**: janela flutuante própria por cima da corretora (permissão "Sobrepor a outros apps", concedida só pelo usuário), intro de abertura, e a tela não fica mais por baixo das barras do sistema no Android 15.
+
 ## Trader Tony 1.0.0 — aplicativo independente (módulo `:tony`) e BTC Signal 7.3.1
 
 - **Trader Tony virou um aplicativo próprio** (`tony.trader`, APK separado). Não precisa do BTC Signal instalado. Usa a mesma biblioteca de análise (`:engine`): 150 traders e seus revisores, mentes, máquinas, Oráculo e conselho, motor do Tony. Sete seções: HOME, LIVE, GRÁFICO, INTELIGÊNCIA, HISTÓRICO, PERFORMANCE, CONFIGURAÇÕES. Central de Risco, memória com detecção de degradação, banco local de auditoria, notificações por evento. Documentação: `docs/trader-tony-app.md`.

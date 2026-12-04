@@ -60,6 +60,13 @@ class TonyPrefs(ctx: Context) {
     fun state(sym: String) = s("state_$sym", ""); fun saveState(sym: String, v: String) { p.edit().putString("state_$sym", v).commit() }
     fun journal(sym: String) = s("journal_$sym", ""); fun saveJournal(sym: String, v: String) = set("journal_$sym", v)
     var memory: String get() = s("memory", ""); set(v) = set("memory", v)
+    // ---- floating window ----
+    var floatOn: Boolean get() = b("floatOn", true); set(v) = set("floatOn", v)
+    var floatX: Int get() = i("floatX", 24); set(v) = set("floatX", v)
+    var floatY: Int get() = i("floatY", 260); set(v) = set("floatY", v)
+    /** 0 small, 1 medium, 2 large. */
+    var floatSize: Int get() = i("floatSize", 1); set(v) = set("floatSize", v)
+    var floatMin: Boolean get() = b("floatMin", false); set(v) = set("floatMin", v)
     var askedNotif: Boolean get() = b("askedNotif", false); set(v) = set("askedNotif", v)
 }
 

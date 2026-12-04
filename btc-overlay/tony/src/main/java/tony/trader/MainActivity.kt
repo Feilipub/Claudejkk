@@ -55,7 +55,7 @@ class MainActivity : Activity() {
     private val hms = SimpleDateFormat("HH:mm:ss", Kit.BR); private val stamp = SimpleDateFormat("dd/MM HH:mm:ss", Kit.BR)
     private val loop = object : Runnable { override fun run() { angle = (angle + 24f) % 360f; if (tab <= 3) render(); main.postDelayed(this, 1000) } }
     private val btc get() = prefs.asset == "BTCUSDT"
-    private val profile get() = if (prefs.profile == 0) TonyProfile.MODERADO else TonyProfile.AGRESSIVO
+    private val profile get() = TonyProfile.entries[prefs.profile.coerceIn(0, 2)]
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -67,6 +67,9 @@ class MainActivity : Activity() {
             navViews += v; nav.addView(v, LinearLayout.LayoutParams(0, dpi(40), if (l.length > 6) 1.25f else 1f).apply { marginStart = dpi(2); marginEnd = dpi(2) }) }
         setContentView(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Kit.BLACK)
             addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)); addView(View(context).apply { setBackgroundColor(Kit.LINE) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dpi(1))); addView(nav) })
+        // Android 15 draws the app under the status and navigation bars: keep the content between them (and above the keyboard)
+        (scroll.parent as View).setOnApplyWindowInsetsListener { v, ins -> if (Build.VERSION.SDK_INT >= 30) { val b = ins.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout() or android.view.WindowInsets.Type.ime()); v.setPadding(b.left, b.top, b.right, b.bottom) }
+            else @Suppress("DEPRECATION") v.setPadding(ins.systemWindowInsetLeft, ins.systemWindowInsetTop, ins.systemWindowInsetRight, ins.systemWindowInsetBottom); ins }
         select(tab)
     }
     override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putInt("tab", tab) }
@@ -107,6 +110,13 @@ class MainActivity : Activity() {
         main.postDelayed({ render() }, 400)
     }
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, res: IntArray) { super.onRequestPermissionsResult(code, perms, res); if (code == 1) start() }
+    /** The floating window over the broker's app: only the user can grant the system permission, on the system's own screen. */
+    private fun floatCard(col: LinearLayout) { val ok = TonyFloat.allowed(this); val on = prefs.floatOn
+        col.addView(card(if (on && ok) Kit.GOLD_DIM else Kit.LINE).apply { addView(cap("JANELA FLUTUANTE DO TONY"))
+            addView(tv(if (!ok) "Para o Tony aparecer por cima da corretora, o Android exige que você mesmo permita \"Sobrepor a outros apps\" para o Trader Tony. O aplicativo não consegue (nem tenta) conceder isso sozinho."
+                else if (!on) "Desligada. Os sinais chegam só por notificação." else if (!TonyHub.running) "Ligada: aparece assim que você ligar o Tony." else "Ligada. Arraste pelo topo; \"–\" reduz a uma pílula e um toque nela reabre; \"⤢\" muda o tamanho.", 12f, Kit.MUTED), lp(6))
+            if (!ok) addView(button("PERMITIR SOBREPOSIÇÃO", Kit.GOLD, true) { runCatching { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:$packageName"))) }.onFailure { runCatching { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)) } } }, lp(10, 42))
+            else addView(button(if (on) "DESLIGAR A JANELA" else "LIGAR A JANELA", Kit.GOLD, !on) { prefs.floatOn = !on; if (!on) prefs.floatMin = false; main.postDelayed({ render() }, 100) }, lp(10, 42)) }, lp(12)) }
     private fun reload() { if (TonyHub.running) startService(Intent(this, TonyService::class.java).setAction(TonyService.ACTION_RELOAD)); staticKey = ""; main.postDelayed({ render() }, 300) }
     private fun lines(v: TonyCoreView?): List<ChartLine> { val op = v?.tony?.op ?: return emptyList(); val o = op.op; val out = ArrayList<ChartLine>()
         out += ChartLine(op.entry, "entrada", Kit.INK); out += ChartLine(op.stop, "stop", Kit.SELL); o.targets.forEachIndexed { k, t -> out += ChartLine(t.price, "alvo ${k + 1}", Kit.GOLD, k != o.active) }; return out }
@@ -119,8 +129,11 @@ class MainActivity : Activity() {
     private fun home(col: LinearLayout, v: TonyCoreView?) { header(col, v); val t = v?.tony; val op = t?.op
         val syms = listOf("BTCUSDT", "XAUUSD")
         col.addView(segmented(syms, syms.indexOf(prefs.asset).coerceAtLeast(0)) { if (op != null) { Toast.makeText(this, "Há uma operação aberta: o ativo só troca depois que ela encerrar", Toast.LENGTH_LONG).show(); main.post { render() } } else { prefs.asset = syms[it]; reload() } }, lp(14))
-        col.addView(segmented(listOf("MODERADO", "AGRESSIVO"), prefs.profile.coerceIn(0, 1)) { prefs.profile = it; reload() }, lp(8))
+        col.addView(segmented(listOf("MODERADO", "AGRESSIVO", "CONTÍNUO"), prefs.profile.coerceIn(0, 2)) { prefs.profile = it; reload() }, lp(8))
+        col.addView(tv(when (prefs.profile) { 0 -> "Moderado: seletivo, cerca de 1 entrada por dia no teste."; 1 -> "Agressivo: cerca de 13 entradas por dia no teste."
+            else -> "Contínuo: entra a cada virada da convergência, uma operação atrás da outra — cerca de 198 por dia no teste (uma a cada 7 minutos). Foi o que mais perdeu por dia no teste. O limite de perdas seguidas da Central de Risco (padrão 3) pode pausá-lo; ajuste em CONFIG." }, 11.5f, Kit.MUTED), lp(6))
         startStop(col)
+        floatCard(col)
         col.addView(card(if (op != null) (if (op.dir > 0) Kit.BUY else Kit.SELL) else Kit.LINE).apply {
             addView(LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM
                 addView(tv(Kit.px(v?.price ?: Double.NaN, btc), 34f, Kit.INK, Kit.BOLD).apply { fontFeatureSettings = "tnum" }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
