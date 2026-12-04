@@ -121,6 +121,11 @@ class SettingsActivity : Activity() {
                 sw("Salas: som e vibração de entrada e FECHE", prefs.roomsAlerts) { prefs.roomsAlerts = it }
                 label("Seu custo")
                 sl("Custo de ida e volta de uma operação a 1 BTC, em US$ (spread + comissão das duas pontas). Usado na faixa e na tela das salas e na tela de moedas; as estatísticas e o laboratório usam US$ 6,40", 5, 200, (prefs.costBtc * 10).toInt(), 1, { String.format(java.util.Locale("pt", "BR"), "US$ %.1f", it / 10f) }) { prefs.costBtc = it / 10f }
+                addView(text(run {          // what MetaTrader really showed, by hour: a fact to set the cost with, not an estimate
+                    val rows = prefs.spreadHours.split(';').mapIndexedNotNull { h, e -> val p = e.split(':'); val n = p.getOrNull(1)?.toIntOrNull() ?: 0; val sum = p.getOrNull(0)?.toDoubleOrNull() ?: 0.0
+                        if (n < 20) null else String.format(java.util.Locale("pt", "BR"), "%02dh UTC: US$ %.2f (%d leituras)", h, sum / n, n) }
+                    if (rows.isEmpty()) "Spread do BTC lido do MetaTrader: ainda sem leituras. Ele só é registrado quando a leitura da tela do MetaTrader está ligada (tela do robô) e o gráfico de BTC está na frente."
+                    else "Spread do BTC lido do MetaTrader neste aparelho, média por hora (só o spread; some a comissão, se houver):\n" + rows.joinToString("\n") }, 12f, Theme.MUTED, Theme.REGULAR), lp(top = 6))
                 sw("Avisos de XAUUSD", prefs.alertGold) { prefs.alertGold = it }
                 sl("Não repetir o mesmo aviso por", 10, 600, prefs.alertRepeatSec, 10, { "$it s" }) { prefs.alertRepeatSec = it }
                 label("Som e vibração")
