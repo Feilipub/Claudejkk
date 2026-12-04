@@ -174,7 +174,7 @@ class MindsModel(val volCuts: DoubleArray, val trendEr: Double, val cost: Double
                  /** Minds in an idea one side of a room must lead by. Plays the part of [Rooms.MIN_LEAD]. */ val lead: Int,
                  /** Trader × context (150 × 6): calls of the trader's plain rule, their mean result before cost in USD per 1 BTC holding [TraderMemory.HOLD_BARS] candles, and the intuition term a. */
                  val priorN: IntArray, val priorMean: DoubleArray, val priorA: DoubleArray,
-                 /** Room × signature (3 × 216): cases, mean move over the room's horizon in ATR (positive = up), and the intuition term b for a buyer. */
+                 /** Room × signature (3 × 216): cases, mean move over the room's horizon in ATR (positive = up; the lab limits each move to ±3 ATR before averaging), and the intuition term b for a buyer. */
                  val patternN: IntArray, val patternMean: DoubleArray, val patternB: DoubleArray,
                  val plans: Map<Int, RoomPlan>,
                  /** Lab switches: the two halves of the intuition, and "one mind per family" (only the middle variant of each style thinks). The product keeps both halves on and all 150 minds. */
@@ -432,8 +432,8 @@ class TraderMinds(val model: MindsModel = MindsModel.generated) {
         val st0 = s.state[k].toInt(); val side0 = s.side[k].toInt()
         fun watch() { s.state[k] = WATCHING.toByte(); s.side[k] = 0; s.timer[k] = 0; s.conv[k] = Double.NaN; s.intu[k] = 0.0 }
         if (skip) { watch(); return }
-        // the thesis: Impulso needs the structure (or a compression) to be there before its rule fires; Reversão's rule is the thesis and stays alive for its patience; Tendência's rule is the bias
-        val ts = when (r) { 0 -> if (p.structure != 0) p.structure else if (p.compression) p.rangeSide else 0; 1 -> if (st0 != WATCHING && rv != -side0) side0 else rv; else -> rv }
+        // the thesis: Impulso needs the structure (or a compression) to be there before its rule fires; in Reversão (thesis) and Tendência (bias) it is the trader's own rule, and it stays alive for the trader's patience after the rule goes quiet
+        val ts = when (r) { 0 -> if (p.structure != 0) p.structure else if (p.compression) p.rangeSide else 0; else -> if (st0 != WATCHING && rv != -side0) side0 else rv }
         if (ts == 0) { watch(); return }
         val cur = stamp(s, k, r, p); var wasReady = false
         if (st0 == WATCHING || ts != side0) {

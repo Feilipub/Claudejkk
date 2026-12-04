@@ -59,6 +59,8 @@ fun mindsLab(args: Array<String>) {
 
     // ---- fitting, always on a stated range of bars ----
     val hGrid = intArrayOf(2, 3, 5); val oGrid = doubleArrayOf(-0.05, 0.0, 0.05, 0.10); val leads = intArrayOf(1, 2, 3, 4, 6); val minPerDay = 1.0; val hDefault = 3
+    /** A move measured in ATR is limited to this size before it enters any average: in dead minutes the ATR is a few cents and one ordinary move is worth a hundred of them. */
+    val capAtr = 3.0; fun cap(x: Double) = x.coerceIn(-capAtr, capAtr)
     class Base(val cuts: DoubleArray, val trendEr: Double, val ctx: ByteArray, val pn: IntArray, val pmean: DoubleArray, val pa: DoubleArray)
     fun baseOf(a0: Int, b: Int): Base { val a = max(a0, w)
         val ps = (a until b).mapNotNull { percs[it]?.atrPct }.sorted(); val es = (a until b).mapNotNull { percs[it]?.efficiency }.sorted()
@@ -70,13 +72,13 @@ fun mindsLab(args: Array<String>) {
         return Base(cuts, trendEr, ctx, pn, DoubleArray(nt * nc) { if (pn[it] == 0) 0.0 else ps1[it] / pn[it] }, DoubleArray(nt * nc) { MindsModel.shrunk(pn[it], ps1[it], ps2[it]) }) }
     class Pat(val n: IntArray, val mean: DoubleArray, val b: DoubleArray)
     fun patternOf(bs: Base, a0: Int, b: Int, h: Int): Pat { val pn = IntArray(sigs); val s1 = DoubleArray(sigs); val s2 = DoubleArray(sigs)
-        for (i in max(a0, w) until b - h) { val p = percs[i] ?: continue; val q = p.baseSig * nc + bs.ctx[i]; val g = (c[i + h] - c[i]) / p.atr; pn[q]++; s1[q] += g; s2[q] += g * g }
+        for (i in max(a0, w) until b - h) { val p = percs[i] ?: continue; val q = p.baseSig * nc + bs.ctx[i]; val g = cap((c[i + h] - c[i]) / p.atr); pn[q]++; s1[q] += g; s2[q] += g * g }
         return Pat(pn, DoubleArray(sigs) { if (pn[it] == 0) 0.0 else s1[it] / pn[it] }, DoubleArray(sigs) { MindsModel.shrunk(pn[it], s1[it], s2[it]) }) }
     /** Evidence weights of one room: over the calls of its plain rules, mean move in ATR over [h] candles when a piece of evidence agreed with the call minus when it disagreed, scaled so the largest is [MindsModel.W_MAX]. */
     class Wt(val w: DoubleArray, val delta: DoubleArray, val nFor: IntArray, val nAgainst: IntArray)
     fun weightsOf(a0: Int, b: Int, h: Int, room: Int): Wt { val np = IntArray(6); val nm = IntArray(6); val sp = DoubleArray(6); val sm = DoubleArray(6)
         for (k in room * Rooms.SIZE until (room + 1) * Rooms.SIZE) for (i in max(a0, w) + 1 until b - h) { val d = votes[i * nt + k].toInt(); if (d == 0 || d == RoomCtx.ABSTAIN || d == votes[(i - 1) * nt + k].toInt()) continue
-            val p = percs[i] ?: continue; val g = (c[i + h] - c[i]) * d / p.atr
+            val p = percs[i] ?: continue; val g = cap((c[i + h] - c[i]) * d / p.atr)
             for (j in 0 until 6) { val e = d * p.codes[j]; if (e > 0) { np[j]++; sp[j] += g } else if (e < 0) { nm[j]++; sm[j] += g } } }
         val delta = DoubleArray(6) { if (np[it] < MindsModel.MIN_CASES || nm[it] < MindsModel.MIN_CASES) 0.0 else sp[it] / np[it] - sm[it] / nm[it] }; val top = delta.maxOf { abs(it) }
         return Wt(DoubleArray(6) { if (top <= 0.0) 0.0 else MindsModel.W_MAX * delta[it] / top }, delta, np, nm) }
@@ -90,7 +92,7 @@ fun mindsLab(args: Array<String>) {
         val fb = if (keep) Array(nf) { ByteArray(n) } else null; val fs = if (keep) Array(nf) { ByteArray(n) } else null; val focc = Array(nf) { LongArray(catN) }
         IntStream.range(0, nf).parallel().forEach { g -> val tm = TraderMinds(m); val k0 = g * nv
             for (i in max(a, w - 1) until b) { val p = percs[i] ?: continue; val s = tm.stepRange(p, votes, i * nt, k0, k0 + nv, times[i])
-                for (k in k0 until k0 + nv) { val res = s.result[k]; if (!res.isNaN() && i >= sa && i < sb) { ideaN[k]++; ideaSum[k] += res }
+                for (k in k0 until k0 + nv) { val res = s.result[k]; if (!res.isNaN() && i >= sa && i < sb) { ideaN[k]++; ideaSum[k] += cap(res) }
                     val fl = s.flag[k].toInt(); val st = s.state[k].toInt()
                     if (keep) { val v = TraderMinds.vote(s, k); if (v > 0) fb!![g][i]++ else if (v < 0) fs!![g][i]++ }
                     if (states != null) states[i * nt + k] = (st or (fl shl 4)).toByte()
@@ -173,7 +175,14 @@ fun mindsLab(args: Array<String>) {
 
     // ---- the decision rule, written before any number is read ----
     val clear = !diff.isNaN() && !rM.seDiff.isNaN() && diff > 2 * rM.seDiff; val foldsOk = foldWins >= 3; val tradesOk = rM.st.cnt > 0 && rM.st.perDay <= rA.st.perDay
-    val drive = clear && foldsOk && tradesOk
+    val ruleMet = clear && foldsOk && tradesOk
+    /**
+     * False since the second run: two defects were corrected after the test numbers of the first run had been seen (report, section 12),
+     * so this run is not the single untouched measurement the rule asks for and cannot switch the alerts over by itself.
+     * Set it back to true only for a run on a test period nobody has looked at.
+     */
+    val pristine = false
+    val drive = ruleMet && pristine
 
     // ---- replay check: does the start-up replay of the app land on the state of the continuous run measured here ----
     val model = main.model; val samples = 300; var sameState = 0L; var seen = 0L; var sameDir = 0; var sameRooms = 0; var checked = 0
@@ -219,7 +228,7 @@ fun mindsLab(args: Array<String>) {
     out("Alternativas experimentadas, todas julgadas só no período de escolha: $tried (${hGrid.size} horizontes × 3 salas; ${oGrid.size} deslocamentos de convicção × $nf estilos; ${leads.size} vantagens mínimas de sala). Os pesos da evidência, a memória de padrões, o histórico por contexto e os cortes de contexto saem de fórmula fechada (1 alternativa cada). Cada ablação da seção 3 escolhe a própria vantagem mínima e os próprios tempos na escolha (${leads.size} alternativas cada). Constantes fixadas sem busca: limiares da percepção (`Perception`), θ base ${f(MindsModel.THETA_BASE)} + ${f(MindsModel.THETA_STEP)} por variante, paciência ${MindsModel.PATIENCE.joinToString("/")} candles × (1 + v/2), pausa H × (1 + v) com teto de ${MindsModel.COOL_MAX}, ganho da intuição ${f(MindsModel.I_GAIN)} por desvio, tetos ±${f(MindsModel.I_PART_MAX)} por parte e ±${f(MindsModel.I_MAX)} no total, peso máximo ${f(MindsModel.W_MAX)}.")
     out(); out("Contexto: cortes de volatilidade ${f(main.base.cuts[0], 5)}% e ${f(main.base.cuts[1], 5)}% (tercis), eficiência direcional a partir de ${f(main.base.trendEr, 4)} (mediana). Células trader × contexto com histórico ruim (o trader não vota nelas): ${main.model.badCells} de ${nt * nc}.")
     out(); out("### Horizonte da ideia (H) por sala"); out()
-    out("Critério: resultado médio das ideias, em ATR, antes do custo, com deslocamento 0. Mínimo de ${MindsModel.MIN_CASES} ideias."); out()
+    out("Critério: resultado médio das ideias, em ATR, antes do custo, com deslocamento 0. Mínimo de ${MindsModel.MIN_CASES} ideias. Em todas as médias em ATR deste relatório cada movimento é limitado a ±${f(capAtr, 0)} ATR antes de entrar na média (em minutos mortos o ATR vale centavos e um movimento comum vale cem deles)."); out()
     out("| Sala | " + hGrid.joinToString(" | ") { "H=$it: ideias | H=$it: média (ATR)" } + " | Escolhido |"); out("|---|" + hGrid.joinToString("") { "---|---|" } + "---|")
     for (r in 0 until 3) out("| ${Rooms.names[r]} | " + hGrid.indices.joinToString(" | ") { "${main.hIdeas[it][r]} | ${f(main.hMean[it][r], 4)}" } + " | ${main.model.horizon[r]} |")
     out(); out("### Pesos da evidência (w) por sala"); out()
@@ -279,7 +288,8 @@ fun mindsLab(args: Array<String>) {
     out("O laboratório mede as mentes como uma sequência contínua desde o início do período. O aplicativo, ao ligar, reconstrói o estado repassando os últimos ${TraderMinds.REPLAY_BARS} candles fechados (`TraderMinds.replay`, N = ${TraderMinds.REPLAY_BARS}, o mesmo valor usado aqui) e depois segue candle a candle como o laboratório. Conferência em $checked pontos espalhados pelo teste, comparando o estado reconstruído com o da sequência contínua:"); out()
     out("| Estados de trader iguais | Contagem de votos das três salas igual | Lado geral igual |"); out("|---|---|---|")
     out("| ${f(sameState * 100.0 / max(1L, seen), 2)}% | ${f(sameRooms * 100.0 / max(1, checked), 1)}% | ${f(sameDir * 100.0 / max(1, checked), 1)}% |")
-    out(); out("Onde difere, a causa é memória mais longa que N: uma sequência de perdas ou uma tese já usada de antes da janela. Depois de ligar, os primeiros candles podem portanto diferir do que foi medido aqui nessa proporção.")
+    out(); out(if (sameState == seen && sameRooms == checked) "Nos pontos conferidos a reconstrução chegou ao mesmo estado da sequência contínua. É uma amostra, não uma prova: uma tese já usada ou uma sequência de perdas de antes da janela pode, em princípio, fazer os primeiros candles depois de ligar diferirem do que foi medido aqui."
+        else "Onde difere, a causa é memória mais longa que N: uma sequência de perdas ou uma tese já usada de antes da janela. Depois de ligar, os primeiros candles podem portanto diferir do que foi medido aqui nessa proporção.")
 
     out(); out("## 9. Tempo de avaliação"); out()
     out("$runs avaliações em candles fechados consecutivos do teste, uma por vez, depois de $warmup de aquecimento. Medido nesta máquina de laboratório (JVM, ${Runtime.getRuntime().availableProcessors()} núcleos), não no celular: no aparelho o tempo não está medido."); out()
@@ -296,7 +306,9 @@ fun mindsLab(args: Array<String>) {
     out("| M melhor que A em 3 de 4 trechos | $foldWins de ${folds.size} | ${if (foldsOk) "sim" else "não"} |")
     out("| Operações por dia de M não passam das de A | ${f(rM.st.perDay, 1)} contra ${f(rA.st.perDay, 1)} | ${if (tradesOk) "sim" else "não"} |")
     out()
-    if (drive) { out("**As três condições valeram: `mindsDriveAlerts = true`.** As mentes passam a dizer o lado dos alertas.")
+    if (ruleMet && !pristine) { out("**As três condições valeram nesta rodada, mas `mindsDriveAlerts = false`: as mentes ficam só como informação na tela e os alertas continuam vindo das salas como hoje.** Motivo: esta é a segunda rodada, feita depois de corrigir dois defeitos com os números do teste da primeira já vistos (seção 12). Na primeira rodada, a única intocada, a condição 1 não valeu (+0.13 ± 0.37). Uma chave que passa de `false` para `true` numa rodada repetida não é aceita sozinha; para ligar é preciso confirmar em dados que ninguém viu (novos meses de candles), sem mudar nada.")
+        out(); out("Outros dois motivos para a cautela, medidos nesta rodada: com o stop preenchido no fechamento do candle a vantagem some (${pm(diffClose)} ± ${f(rowsClose[1].seDiff)}, seção 4), ou seja, ela depende de sair exatamente no nível do stop; e a expectativa líquida das mentes continua negativa (${f(rM.st.exp)} por operação): perdem menos que as salas, não ganham.") }
+    else if (drive) { out("**As três condições valeram: `mindsDriveAlerts = true`.** As mentes passam a dizer o lado dos alertas.")
         if (rM.st.exp <= 0) out("**Atenção: mesmo assim a expectativa líquida das mentes no teste é negativa (${f(rM.st.exp)} por operação).** A regra mede se as mentes são melhores que as salas atuais, não se pagam o custo. Elas perdem menos; não ganham.") }
     else out("**As condições não valeram juntas: `mindsDriveAlerts = false`. As mentes são só informação na tela; os alertas continuam vindo das salas como hoje.**" + (if (diff < 0) " No teste as mentes foram piores que as salas atuais por operação (${pm(diff)})." else if (!clear) " A diferença por operação a favor das mentes (${pm(diff)}) não passa de 2 erros-padrão: não dá para separar do acaso." else ""))
     out(); out("O que este relatório não mede: o candle em formação (`peek`), o aparelho, XAUUSD, e qualquer execução real (derrapagem além do cenário da seção 4). Nada aqui é promessa de acerto ou de lucro.")
@@ -313,8 +325,16 @@ fun mindsLab(args: Array<String>) {
         "Invalidação: um único nível, o mais próximo entre o pivô atrás da entrada e 1 ATR contra.",
         "Sequência de perdas esquecida depois de ${TraderMinds.FORGET_BARS} candles sem nova perda, para o estado depender de um passado limitado.",
         "Contagem ponderada: cada voto pesa a convicção do trader na entrada; o lado da sala usa a contagem simples.",
+        "Sala Tendência: a regra é o viés, mas o viés fica de pé pela paciência do trader mesmo se a regra se calar (como a tese da Reversão); sem isso os estilos cuja regra vale um candle só nunca chegariam ao gatilho.",
+        "Médias em ATR (ideias, pesos, memória de padrões) com cada movimento limitado a ±${f(capAtr, 0)} ATR. O palpite citado pelo trader é essa média limitada.",
         "Erro-padrão do walk-forward não calculado: só a contagem de trechos, como pede a regra.",
     )) out("- $s")
+    out(); out("## 12. Correções feitas depois de ver números do teste"); out()
+    out("Este laboratório foi rodado duas vezes. A primeira rodada mostrou, nas tabelas do período de ESCOLHA (seção 2), dois defeitos do código; os dois foram corrigidos e o laboratório foi rodado de novo, uma vez. Os números do teste da primeira rodada já tinham sido vistos, por isso ficam registrados aqui:"); out()
+    out("- Primeira rodada, teste: A −4.10 por operação (237.8 por dia); M −3.97 ± 0.35 (95.4 por dia); M − A = +0.13 ± 0.37; walk-forward 4 de 4; `mindsDriveAlerts = false`.")
+    out("- Defeito 1: médias em ATR sem limite. Em minutos com ATR de centavos um movimento comum valia mais de 100 ATR e dominava as médias usadas para escolher horizonte e deslocamento (apareciam \"médias\" de 11 e de 331 ATR por ideia) e as da memória de padrões. Correção: limite de ±${f(capAtr, 0)} ATR por movimento, valor fixado sem busca.")
+    out("- Defeito 2: na sala Tendência a tese sumia no candle seguinte quando a regra do trader vale um candle só. O estilo \"Continuação a favor\" teve 0 ideias em toda a escolha e \"Pullback na média\" teve 30: dez traders nunca agiam. Correção: o viés fica de pé pela paciência do trader.")
+    out(); out("As correções foram motivadas pelas tabelas da escolha, não pelo resultado do teste, e nenhuma outra escolha foi refeita. Mesmo assim esta segunda rodada não é uma medição intocada. Nesta rodada a regra da seção 1 " + (if (ruleMet) "valeu" else "não valeu") + " (M − A = ${pm(diff)} ± ${f(rM.seDiff)}; walk-forward $foldWins de ${folds.size}); na primeira não valeu. Por isso a chave gravada é `mindsDriveAlerts = $drive` e o arquivo gerado guarda à parte `ruleMetOnCorrectedRun = $ruleMet`.")
     File(args[2]).writeText(sb.toString())
 
     // ================= generated file =================
@@ -322,6 +342,7 @@ fun mindsLab(args: Array<String>) {
     for ((k, p) in vM.plans) { val t = tst[k][hs.indexOf(p.minutes)]; if (t.cnt > 0) plans[k] = RoomPlan(p.minutes, t.cnt, t.wr, t.exp) }
     val g = StringBuilder("package btc.engine\n\n/** Calibration of the trader minds. GENERATED by `Backtest minds` from real BTCUSDT M1 data (${day(w)} to ${day(n - 1)}); do not edit by hand. Everything fitted comes from the selection period (${day(w)} to ${day(split - 1)}). XAUUSD was not measured. */\nobject MindStats {\n")
     g.append("    /** The lab's decision: true only if on the test period the minds beat the plain rooms per trade by more than 2 day-clustered standard errors, won at least 3 of 4 walk-forward folds and did not trade more often. False = the minds are information only. */\n    const val mindsDriveAlerts = $drive\n")
+    g.append("    /** What the same rule gave on this run alone. This run followed two corrections made after the first run's test numbers had been seen (docs/minds-lab.md, section 12), so by itself it does not switch [mindsDriveAlerts] on; the first run gave false. */\n    const val ruleMetOnCorrectedRun = $ruleMet; const val firstRunTestDiff = 0.13; const val firstRunTestDiffSe = 0.37\n")
     g.append("    const val cost = ${f(cost)}; const val selFrom = \"${day(w)}\"; const val selTo = \"${day(split - 1)}\"; const val testFrom = \"${day(split)}\"; const val testTo = \"${day(n - 1)}\"\n")
     g.append("    /** Test period, USD per trade at 1 BTC after cost: plain rooms, minds, their paired difference and its standard error (block bootstrap by UTC day); minds before cost; trades per day of both; share of the minds' trades in profit after cost. */\n")
     g.append("    const val baseTestNet = ${f(rA.st.exp)}; const val mindsTestNet = ${f(rM.st.exp)}; const val testDiff = ${f(diff)}; const val testDiffSe = ${f(rM.seDiff)}; const val mindsTestGross = ${f(rM.st.gross)}; const val baseTestPerDay = ${f(rA.st.perDay, 1)}; const val mindsTestPerDay = ${f(rM.st.perDay, 1)}; const val mindsTestWin = ${f(rM.st.win / 100, 4)}\n")
