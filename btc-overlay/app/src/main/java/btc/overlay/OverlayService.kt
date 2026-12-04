@@ -261,7 +261,7 @@ class OverlayService : Service() {
         val problems = listOfNotNull("livro de ofertas".takeIf { src?.book == false }, "futuros".takeIf { src?.futures == false }, "contratos em aberto".takeIf { src?.openInterest == false })
         val f = if (stale || candles.size < ScalpDesk.MIN_CANDLES) null else btcDesk.features(candles)
         if (f != null) { val u = engine.updateDetailed(candles, closed, false, now, f); LiveState.out = u.display; LiveState.sources = src; LiveState.updatedAt = now }
-        val q = RobotHub.screen?.takeIf { now - RobotHub.screenAt < 3000 && it.confident && it.instrument == Instrument.BTCUSDT }?.quote
+        val q = RobotHub.screen?.takeIf { now - it.time < 3000 && it.confident && it.instrument == Instrument.BTCUSDT }?.quote
         val lc = candles.lastOrNull(); val rk = if (lc == null) 0L else lc.openTime * 31 + lc.close.toBits() * 7 + lc.volume.toBits() + candles.size
         roomViews["BTCUSDT"] = if (stale) null else if (rk == roomKey && roomMemo != null) roomMemo!!.copy(time = now)      // same candle, same votes: 150 rules are not run twice
             else runCatching { Rooms.evaluate(candles, now) }.getOrNull().also { roomMemo = it; roomKey = rk }
@@ -278,8 +278,8 @@ class OverlayService : Service() {
         if (prefs.symbol != "XAUUSD" && !prefs.alertGold) return
         val now = System.currentTimeMillis()
         val reading = RobotHub.accessibility != null || RobotHub.captureActive
-        val q = RobotHub.screen?.takeIf { now - RobotHub.screenAt < 3000 && it.confident && it.instrument == Instrument.XAUUSD }?.quote?.copy(time = now)
-        if (q != null) { goldCandles.onQuote(q); goldQuoteAt = now }
+        val q = RobotHub.screen?.takeIf { now - it.time < 3000 && it.confident && it.instrument == Instrument.XAUUSD }?.quote          // the reading's own time (one volatile read): a quote read once is never stamped as new again while the robot thread is busy
+        if (q != null && q.time > goldQuoteAt) { goldCandles.onQuote(q); goldQuoteAt = q.time }
         val run = goldCandles.contiguous(); if (run < goldRun) goldDesk.reset(); goldRun = run          // a gap in the quotes restarts the analysis
         val cs = goldCandles.candles().takeLast(run + 1)
         val stale = now - goldQuoteAt > engine.config.staleMs
@@ -300,7 +300,7 @@ class OverlayService : Service() {
         LiveState.signals[sym] = g; up.panel?.let { LiveState.panels[sym] = it } ?: LiveState.panels.remove(sym)
         for (t in up.trades) log.trade(toTrade(t))
         if (up.opened) log.event("ENTRY", g.time, "$sym ${g.pos?.dir} ${g.quality.label}")
-        val pos = RobotHub.screen?.takeIf { now - RobotHub.screenAt < 3000 && it.confident && it.instrument?.symbol == sym && it.positionVisible }?.let { it.position != null }
+        val pos = RobotHub.screen?.takeIf { now - it.time < 3000 && it.confident && it.instrument?.symbol == sym && it.positionVisible }?.let { it.position != null }
         val pn = up.panel
         // SAIA and CUIDADO are urgent and pass at once; everything else waits for the candle to close
         if (pn != null && (closedCandle || sym !in settled || pn.headlineAdvice == Advice.SAIR || pn.headlineAdvice == Advice.CUIDADO))
@@ -487,7 +487,7 @@ class OverlayService : Service() {
         panel = SignalPanel(this, prefs)
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(panel) }
         sizePanel()
-        strip = if (prefs.execEnabled) RobotStrip(this, robotListener).also {
+        strip = if (prefs.execEnabled || runner?.hasOpenPosition() == true) RobotStrip(this, robotListener).also {
             it.background = GradientDrawable().apply { cornerRadius = dp(16f); setColor(prefs.theme.surface) }; it.setPadding(dpi(10), dpi(6), dpi(10), dpi(8))
             root.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dpi(4) }) } else null
         panelParams = overlayParams(wrap(), wrap(), prefs.panelX, prefs.panelY)

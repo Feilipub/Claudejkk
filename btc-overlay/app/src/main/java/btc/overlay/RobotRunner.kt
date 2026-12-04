@@ -64,12 +64,13 @@ class RobotRunner(private val ctx: Context, private val worker: Handler, private
     /** Returns null when the robot was (re)built, otherwise why the existing one was kept. */
     private fun build(paused: Boolean): String? {
         locked()?.let { return it }
+        val was = if (::instrument.isInitialized) instrument else null
         instrument = settings.instrument
         protection = CapitalProtection(settings.limits, settings.protection)
         exec = ExecutionEngine(if (settings.venue == Venue.PAPER) paper else screenBroker, protection, settings.mode, settings.readiness)
         perf = settings.loadPerformance(); RobotHub.perf = perf
         robot = Robot(instrument, engineSettings.engineConfig(), Council(btc.engine.CouncilConfig(requireEngineSignal = true), pool = pool, performance = { a, i -> perf.forWeights(a, i) }), exec, perf)
-        robot.paused = paused; goldCandles.reset(); screenBroker.forget()
+        robot.paused = paused; if (was != instrument) goldCandles.reset(); screenBroker.forget()          // an unrelated settings change does not throw away the gold warm-up
         return null
     }
 
@@ -98,9 +99,9 @@ class RobotRunner(private val ctx: Context, private val worker: Handler, private
     }
     private class Feed(val cs: List<Candle>, val closed: Boolean, val stale: Boolean, val at: Long)
     private val inbox = java.util.concurrent.atomic.AtomicReference<Feed?>(null)
-    private fun drain() { val f = inbox.getAndSet(null) ?: return
+    private fun drain() { val f = inbox.getAndSet(null) ?: return; if (stopped) return
         candles = f.cs; closed = f.closed; feedAt = f.at; feedOk = !f.stale
-        if (active && instrument == Instrument.BTCUSDT) step() }
+        if ((active || openNow) && instrument == Instrument.BTCUSDT) step() }          // a position that is open keeps its stop even with assisted execution switched off
     @Volatile private var stopped = false
     private val loop = object : Runnable { override fun run() { if (stopped) return; tick(); if (!stopped) worker.postDelayed(this, 1000) } }          // re-posted after the tick returns: it cannot pile up
     init { worker.postDelayed(loop, 1000) }
@@ -110,7 +111,7 @@ class RobotRunner(private val ctx: Context, private val worker: Handler, private
 
     private fun tickNow(now: Long) {
         val s = readScreen(now)
-        if (!active) return
+        if (!active && !openNow) return
         if (instrument == Instrument.XAUUSD) {
             val q = s?.takeIf { it.confident && it.instrument == Instrument.XAUUSD }?.quote?.copy(time = now)
             if (q != null) { goldCandles.onQuote(q); lastQuote = q }
@@ -119,7 +120,10 @@ class RobotRunner(private val ctx: Context, private val worker: Handler, private
         } else if (candles.isNotEmpty() && now - feedAt > 1500) step()          // keeps stops and the safe state alive when the feed is silent
     }
 
-    private fun step() {
+    /** A command from the screens: on the robot thread, never after [stop], and a failure goes through [guarded] instead of killing the app. */
+    private fun cmd(block: () -> Unit) { worker.post { if (!stopped) guarded(System.currentTimeMillis(), block) } }
+
+    private fun step() { if (stopped) return
         // Binance candles and prices must never reach the robot of another instrument: gold only advances on broker quotes
         if (instrument != Instrument.BTCUSDT) { tick(); return }
         val now = System.currentTimeMillis(); guarded(now) { stepNow(now) }
@@ -131,12 +135,14 @@ class RobotRunner(private val ctx: Context, private val worker: Handler, private
         // real broker bid/ask when MetaTrader is being read; otherwise the Binance price with the typical broker spread
         val q = s?.quote?.copy(time = now) ?: cs.last().close.let { Quote(instrument.symbol, it - instrument.defaultCost / 2, it + instrument.defaultCost / 2, now) }
         lastQuote = q; paper.onQuote(q)
-        val age = now - feedAt
-        publish(robot.update(cs, closed, q, now, if (feedOk) age else maxOf(age, 60_000), connected = feedOk || age < 5000))
+        // the feed only tells us it is late while it still speaks: silence for 10 s is a lost connection too
+        val age = now - feedAt; val live = feedOk && age < 10_000
+        publish(robot.update(cs, closed, q, now, if (live) age else maxOf(age, 60_000), connected = live))
     }
 
     private fun publish(out: btc.engine.RobotOutput) {
-        RobotHub.output = out; if (out.message.isNotEmpty()) RobotHub.lastMessage = out.message
+        val mine = RobotHub.controller === this          // a runner that was replaced by a new service never writes over the new one
+        if (mine) { RobotHub.output = out; if (out.message.isNotEmpty()) RobotHub.lastMessage = out.message }
         val open = robot.position != null; val safe = protection.state.safeReason
         val byHand = exec.broker !is PaperBroker && (!screenBroker.canClose || screenBroker.mustCloseByHand)
         openNow = open; lockNow = locked()
@@ -156,7 +162,7 @@ class RobotRunner(private val ctx: Context, private val worker: Handler, private
     /** Reads MetaTrader's screen: the accessibility tree first, the OCR words when the tree does not show the trading panel. */
     private fun readScreen(now: Long): ScreenState? {
         val acc = RobotHub.accessibility; val tree = acc?.texts()
-        if (acc != null && tree == null) { RobotHub.screen = null; return null }          // another app is in front: nothing is read
+        if (acc != null && tree == null) { if (RobotHub.controller === this) RobotHub.screen = null; return null }          // another app is in front: nothing is read
         val dm = ctx.resources.displayMetrics; val zones = settings.zones(dm.widthPixels, dm.heightPixels)
         val ref = if (candles.isEmpty()) Double.NaN else candles.last().close
         fun read(items: List<btc.engine.ScreenText>): ScreenState {
@@ -167,32 +173,32 @@ class RobotRunner(private val ctx: Context, private val worker: Handler, private
         var st = read(tree?.second ?: emptyList()); var dataAt = now
         val ocrAt = RobotHub.ocrAt; val ocr = RobotHub.ocr.takeIf { now - ocrAt < 4000 }
         if (!st.confident && !st.sensitive && !ocr.isNullOrEmpty()) { st = read(ocr); dataAt = ocrAt }      // OCR words can be seconds old: the broker checks this before tapping
-        if (acc == null && !RobotHub.captureActive) { RobotHub.screen = null; return null }
-        RobotHub.screen = st; RobotHub.screenAt = now; RobotHub.screenDataAt = dataAt
+        if (acc == null && !RobotHub.captureActive) { if (RobotHub.controller === this) RobotHub.screen = null; return null }
+        if (RobotHub.controller === this) { RobotHub.screen = st; RobotHub.screenAt = now; RobotHub.screenDataAt = dataAt }
         return st
     }
 
-    fun stop() { stopped = true; settings.savePerformance(perf); pool.shutdownNow(); RobotHub.controller = null }
+    fun stop() { stopped = true; settings.savePerformance(perf); pool.shutdownNow(); if (RobotHub.controller === this) RobotHub.controller = null }
 
     // ---- RobotController: every command hops to the worker thread ----
-    override fun start() { worker.post { robot.paused = false; step() } }
-    override fun pause() { worker.post { robot.paused = true; exec.disableAuto(); exec.reject(); step() } }
-    override fun setAuto(on: Boolean, done: (String?) -> Unit) { worker.post {
+    override fun start() { cmd { robot.paused = false; step() } }
+    override fun pause() { cmd { robot.paused = true; exec.disableAuto(); exec.reject(); step() } }
+    override fun setAuto(on: Boolean, done: (String?) -> Unit) { cmd {
         val why = if (on) exec.enableAuto(System.currentTimeMillis()) else { exec.disableAuto(); null }
         step(); main.post { done(why) } } }
-    override fun approve(done: (ExecOutcome) -> Unit) { worker.post { val o = robot.approve(System.currentTimeMillis(), System.currentTimeMillis() - feedAt); step(); main.post { done(o) } } }
-    override fun reject() { worker.post { exec.reject(); step() } }
-    override fun closePosition(done: (String) -> Unit) { worker.post {
+    override fun approve(done: (ExecOutcome) -> Unit) { cmd { val o = robot.approve(System.currentTimeMillis(), System.currentTimeMillis() - feedAt); step(); main.post { done(o) } } }
+    override fun reject() { cmd { exec.reject(); step() } }
+    override fun closePosition(done: (String) -> Unit) { cmd {
         val now = System.currentTimeMillis()
         screenBroker.userAsked()                              // the user's own FECHAR gives the automatic close a fresh set of attempts
         val msg = if (exec.broker is PaperBroker || screenBroker.canClose) robot.closeByUser(now).let { if ("falhou" in it) "$it. Se você já fechou no MetaTrader, deixe a aba Negociação aberta por alguns segundos: o robô registra o fechamento quando a posição não aparece mais lá." else it } else { screenBroker.forget(); robot.markClosed(lastQuote, now) + ". Confira no MetaTrader que ela foi mesmo fechada." }
         step(); main.post { done(msg) } } }
-    override fun emergency(done: (List<String>) -> Unit) { worker.post {
+    override fun emergency(done: (List<String>) -> Unit) { cmd {
         val log = exec.emergency(System.currentTimeMillis(), instrument, settings.closeOnEmergency); robot.paused = true
         step(); main.post { done(log) } } }
-    override fun clearEmergency() { worker.post { protection.clearEmergency(System.currentTimeMillis()); step() } }
-    override fun reconcile() { worker.post { exec.reconcile(System.currentTimeMillis()); step() } }
-    override fun conferi(done: (String) -> Unit) { worker.post {
+    override fun clearEmergency() { cmd { protection.clearEmergency(System.currentTimeMillis()); step() } }
+    override fun reconcile() { cmd { exec.reconcile(System.currentTimeMillis()); step() } }
+    override fun conferi(done: (String) -> Unit) { cmd {
         val now = System.currentTimeMillis()
         exec.disableAuto(); exec.reconcile(now); protection.resetLossStreak(now)      // never re-arms anything: AUTO stays off until the user taps it
         step(); main.post { done("Conferido: estado seguro e pausa por perdas liberados. O AUTO continua desligado.") } } }
@@ -201,7 +207,7 @@ class RobotRunner(private val ctx: Context, private val worker: Handler, private
      * Settings changed: rebuild with the new instrument, mode, venue and limits. The robot comes back paused.
      * Refused while a position is open or an order is unconfirmed: the running robot is kept as it is.
      */
-    override fun reload() { worker.post { settings.savePerformance(perf); build(paused = true)?.let { RobotHub.lastMessage = it }; step() } }
+    override fun reload() { cmd { settings.savePerformance(perf); build(paused = true)?.let { RobotHub.lastMessage = it }; step() } }
 
     private companion object { const val LOCKED = "há posição aberta: feche antes de mudar a configuração (botão FECHAR no painel)" }
 }

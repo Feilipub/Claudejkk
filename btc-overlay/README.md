@@ -1,6 +1,25 @@
-# FRC Trader · BTC Signal 6.9 — central de scalping M1 com painéis flutuantes, 50 especialistas, 3 salas de operação e Oráculo de uma só voz
+# FRC Trader · BTC Signal 6.10 — central de scalping M1 com painéis flutuantes, 50 especialistas, 3 salas de operação e Oráculo de uma só voz
 
 Painel flutuante para Android que fica por cima do MetaTrader e mostra COMPRA, VENDA, SAIA DA OPERAÇÃO, POSSÍVEL REVERSÃO ou AGUARDANDO. O app nunca envia ordens.
+
+## 6.10.0 — Ciclo 10: o robô depois de mudar de linha de execução
+
+Um auditor tentou quebrar a mudança da 6.9.0 lendo o código (nada foi rodado em aparelho). Nenhuma regra de sinal mudou. **O modo Autônomo continua precisando de teste em conta demo.**
+
+**Corrigido no robô**
+- Desligar "Execução assistida" com posição aberta parava o stop do robô e tirava os botões da tela. Agora a posição aberta continua sendo acompanhada e a faixa do robô continua visível até fechar.
+- Binance muda sem avisar: o robô continuava achando que estava conectado e, sem leitura do MetaTrader (sempre o caso na simulação), o stop nunca disparava sobre o preço congelado. Agora 10 s de silêncio contam como conexão perdida.
+- FECHAR, APROVAR, STOP e os outros comandos passam pela mesma proteção de erro dos passos automáticos: uma falha vira estado seguro em vez de derrubar o aplicativo.
+- Reinício rápido da central: o robô antigo não apaga mais os controles do novo nem deixa estado fantasma; nenhum passo roda depois de parado.
+- Mudar um ajuste qualquer não joga mais fora o aquecimento do ouro (cerca de 80 min).
+- Leitura da tela usa a hora da própria leitura: uma cotação lida uma vez não é mais carimbada como nova enquanto o robô está ocupado.
+- Toque sem resposta em 3 s é tratado como "desconhecido" (o robô continua lendo a tela pelo resultado), não como "não executado".
+
+**Outros**
+- A faixa das salas para de redesenhar enquanto não está visível.
+- Telas das salas e de moedas leem os números do arquivo gerado pelo laboratório; textos do nível do Oráculo dizem que o teste citado é de candles fechados e que o teste curto dentro do candle foi pior (−6,97 a −7,91).
+
+**Não feito:** posição do robô não sobrevive a reinício do aplicativo; registrar o spread real por hora; conferir em aparelho se o texto da faixa compacta cabe em 4 linhas quando há FECHE + entrada + aviso de custo.
 
 ## 6.9.0 — Ciclo 9: saídas que não esperam o robô e uma só voz entre as janelas
 
@@ -23,7 +42,7 @@ Dois auditores leram a 6.8.0 (saídas e contradições entre telas). Nada foi ro
 - Com custo informado abaixo de 2,30 a faixa avisa: "positivo só no papel: depende de sair exatamente no stop".
 - Estatísticas: 200 operações e 32,5% (estava 201 e 32%).
 
-**Depois do APK 6.9.0 (entra na próxima versão):** os números das telas das salas e de moedas passaram a ser lidos do arquivo gerado pelo laboratório; os textos do nível do Oráculo dizem que o teste citado é de candles fechados e que o teste curto dentro do candle (5 dias) foi pior, entre −6,97 e −7,91.
+**Entrou na 6.10.0:** os números das telas das salas e de moedas passaram a ser lidos do arquivo gerado pelo laboratório; os textos do nível do Oráculo dizem que o teste citado é de candles fechados e que o teste curto dentro do candle (5 dias) foi pior, entre −6,97 e −7,91.
 
 **Não feito:** posição do robô não sobrevive a reinício; registrar o spread real por hora.
 

@@ -30,6 +30,7 @@ class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
     /** One tap on the strip: only the instruction and the countdown bar stay, so the chart is not covered. */
     var compact = false
         set(v) { field = v; val vis = if (v) GONE else VISIBLE; for (x in listOf(head, team, story, votes, stat)) x.visibility = vis; minimumWidth = context.dpi(if (v) 170 else 230); val mw = context.dpi(if (v) 250 else 300); for (x in listOf(head, big, team, story, votes, stat)) x.maxWidth = mw; big.maxLines = if (v) 4 else 6 }          // never as wide as the screen
+    override fun onWindowVisibilityChanged(v: Int) { super.onWindowVisibilityChanged(v); removeCallbacks(tick); if (v == VISIBLE) post(tick) }          // no repaint loop while the window is not shown
     private val tick = object : Runnable { override fun run() { paint(); postDelayed(this, if (fast) 100 else 250) } }
 
     init {

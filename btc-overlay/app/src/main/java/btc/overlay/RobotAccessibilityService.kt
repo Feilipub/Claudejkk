@@ -92,7 +92,9 @@ class RobotAccessibilityService : AccessibilityService() {
             override fun onCancelled(d: GestureDescription?) { latch.countDown() }
         }, null)
         if (!sent) return false
-        latch.await(3, TimeUnit.SECONDS); return ok
+        // no answer in 3 s is "unknown", not "refused": Android may still perform the tap, so the caller must go on reading the screen for the result
+        if (!latch.await(3, TimeUnit.SECONDS)) return true
+        return ok
     }
 
     companion object { val ALLOWED = setOf("net.metaquotes.metatrader5", "net.metaquotes.metatrader4") }
