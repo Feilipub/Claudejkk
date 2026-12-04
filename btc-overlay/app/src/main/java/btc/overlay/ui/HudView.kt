@@ -69,7 +69,8 @@ class PulseBar(ctx: Context) : View(ctx) {
     override fun onDetachedFromWindow() { removeCallbacks(again); super.onDetachedFromWindow() }
     var frac = -1f; var color = Theme.ACCENT
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    override fun onMeasure(ws: Int, hs: Int) { setMeasuredDimension(MeasureSpec.getSize(ws), context.dp(5f).toInt()) }
+    // asks for no width of its own: in a wrap-content strip the text decides the width and the bar is stretched to it
+    override fun onMeasure(ws: Int, hs: Int) { setMeasuredDimension(if (MeasureSpec.getMode(ws) == MeasureSpec.EXACTLY) MeasureSpec.getSize(ws) else 0, context.dp(4f).toInt()) }
     override fun onDraw(c: Canvas) {
         val w = width.toFloat(); val h = height.toFloat(); p.color = Theme.STROKE; c.drawRoundRect(0f, 0f, w, h, h / 2, h / 2, p)
         if (frac < 0f) return

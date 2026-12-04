@@ -199,7 +199,7 @@ class IntroActivity : Activity() {
             line.color = alpha(red, title * (if (progress > 0.76f && progress < 0.80f && ((progress * 400).toInt() % 2 == 0)) 0.35f else 1f)); line.strokeWidth = d * 2.5f;        // one neon flicker
              val half = w * 0.27f * title; c.drawLine(cx - half, ty + w * 0.135f, cx + half, ty + w * 0.135f, line)
             txt.typeface = serif; txt.letterSpacing = 0.30f; txt.textSize = w * 0.034f; txt.color = alpha(goldHi, tag); c.drawText("O MERCADO É SEU", cx, ty + w * 0.20f, txt)
-            txt.typeface = sans; txt.letterSpacing = 0.22f; txt.textSize = w * 0.024f; txt.color = alpha(0xFFB8A88A.toInt(), tag); c.drawText("BTC SIGNAL 7.0 · SCALP M1 · SWING", cx, ty + w * 0.25f, txt)
+            txt.typeface = sans; txt.letterSpacing = 0.22f; txt.textSize = w * 0.024f; txt.color = alpha(0xFFB8A88A.toInt(), tag); c.drawText("BTC SIGNAL 7.1 · SCALP M1 · SWING", cx, ty + w * 0.25f, txt)
             // 7. creator credit
             val cr = seg(0.78f, 0.90f)
             txt.letterSpacing = 0.2f; txt.textSize = w * 0.022f; txt.color = alpha(0xFFB8A88A.toInt(), cr); c.drawText(CREDIT_1, cx, h - m - d * 44, txt)

@@ -24,18 +24,24 @@ import java.util.Locale
  * history measured for the combination on screen. Drag it anywhere; a tap shrinks or expands it, a long press opens the rooms screen.
  */
 class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
-    private val head = tv(10f, Theme.MUTED, false); private val big = tv(17f, Color.WHITE, true); private val votes = tv(11f, Theme.TEXT, false); private val stat = tv(10f, Theme.MUTED, false); private val team = tv(12f, Theme.TEXT, true); private val story = tv(11.5f, Theme.ACCENT, false)
+    private companion object { val BUY_DARK = Color.parseColor("#15803D"); val SELL_DARK = Color.parseColor("#B91C1C"); val EXIT_DARK = Color.parseColor("#7C2D12") }
+    private val head = tv(10f, Theme.MUTED, false); private val big = tv(20f, Color.WHITE, true); private val votes = tv(11f, Theme.TEXT, false); private val stat = tv(10f, Theme.MUTED, false); private val team = tv(12f, Theme.TEXT, true); private val story = tv(11.5f, Theme.ACCENT, false)
     // Super Salas, expanded strip only: how many of the votes on the side carry a reservation from their assistant reviewer
     private val rev = tv(10f, Theme.MUTED, false); private var sup: SuperLive? = null; private var revView: SuperView? = null; private var revSide = 0; private var revCache = ""; private var revText = ""
-    private val bar = PulseBar(ctx); private val frame = GradientDrawable().apply { cornerRadius = ctx.dp(14f); setColor(Color.parseColor("#F0070506")) }
-    private val bigBg = GradientDrawable().apply { cornerRadius = ctx.dp(10f) }
-    /** Band colour and a text ink that can be read on it (dark on the gold band). */
-    private fun band(c: Int) { bigBg.setColor(c); val ink = if (0.299f * Color.red(c) + 0.587f * Color.green(c) + 0.114f * Color.blue(c) > 140f) Color.parseColor("#1F1300") else Color.WHITE; if (big.currentTextColor != ink) big.setTextColor(ink) }
+    private val bar = PulseBar(ctx); private val frame = GradientDrawable().apply { cornerRadius = ctx.dp(14f); setColor(Color.parseColor("#EB0B0809")) }
+    private val bigBg = GradientDrawable().apply { cornerRadius = ctx.dp(9f) }
+    /**
+     * The colour of the instruction. The band is tinted glass in that colour and the first line is written in it (the same language as the
+     * panel and the Oráculo); the other lines are small and neutral.
+     */
+    private fun band(c: Int) { val ink = when (c) { BUY_DARK -> Theme.BUY; SELL_DARK -> Theme.SELL; EXIT_DARK -> Theme.EXIT; Theme.STROKE -> Theme.TEXT; else -> c }
+        if (ink != bandInk) { bandInk = ink; bigBg.setColor(if (c == Theme.STROKE) 0x14FFFFFF else (ink and 0xFFFFFF) or 0x2E000000); bigBg.setStroke(context.dpi(1), if (c == Theme.STROKE) 0x22FFFFFF else (ink and 0xFFFFFF) or 0x66000000); big.setTextColor(ink) } }
+    private var bandInk = 1
     private val prefs by lazy { btc.overlay.Prefs(context) }
     private var live: RoomsLive? = null; private var fast = false; private var strokeW = -1; private var strokeC = 0
     /** One tap on the strip: only the instruction and the countdown bar stay, so the chart is not covered. */
     var compact = false
-        set(v) { field = v; val vis = if (v) GONE else VISIBLE; for (x in listOf(head, team, story, votes, stat)) x.visibility = vis; rev.visibility = if (v || revText.isEmpty()) GONE else VISIBLE; minimumWidth = context.dpi(if (v) 170 else 230); val mw = context.dpi(if (v) 250 else 300); for (x in listOf(head, big, team, story, votes, rev, stat)) x.maxWidth = mw; if (v) big.setLines(3) else { big.minLines = 1; big.maxLines = 6 }; lastBig = "\u0000" }          // never as wide as the screen
+        set(v) { field = v; val vis = if (v) GONE else VISIBLE; for (x in listOf(head, team, story, votes, stat)) x.visibility = vis; rev.visibility = if (v || revText.isEmpty()) GONE else VISIBLE; minimumWidth = context.dpi(if (v) 150 else 230); val mw = context.dpi(if (v) 250 else 300); for (x in listOf(head, big, team, story, votes, rev, stat)) x.maxWidth = mw; if (v) big.setLines(3) else { big.minLines = 1; big.maxLines = 6 }; lastBig = "\u0000" }          // never as wide as the screen
     /**
      * The levels line. The levels are Binance prices and the broker can be far from them (USD against USDT): with MetaTrader being read
      * they are shown as broker prices; otherwise as the distance from the price now, which is the same on any chart.
@@ -49,10 +55,10 @@ class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
     private val tick = object : Runnable { override fun run() { paint(); postDelayed(this, if (fast) 100 else 250) } }
 
     init {
-        orientation = VERTICAL; setPadding(ctx.dpi(10), ctx.dpi(7), ctx.dpi(10), ctx.dpi(8)); minimumWidth = ctx.dpi(230)
+        orientation = VERTICAL; setPadding(ctx.dpi(7), ctx.dpi(7), ctx.dpi(7), ctx.dpi(7)); minimumWidth = ctx.dpi(230)
         background = frame
         head.text = "SALA DE OPERAÇÃO · 150 regras em 3 salas"; head.letterSpacing = 0.08f
-        big.background = bigBg; big.gravity = Gravity.CENTER; big.setPadding(ctx.dpi(8), ctx.dpi(7), ctx.dpi(8), ctx.dpi(7)); big.maxLines = 6; big.ellipsize = TextUtils.TruncateAt.END; stat.maxLines = 5; story.maxLines = 2; votes.maxLines = 2; for (x in listOf(head, big, team, story, votes, rev, stat)) x.maxWidth = ctx.dpi(300)
+        big.background = bigBg; big.gravity = Gravity.START or Gravity.CENTER_VERTICAL; big.setPadding(ctx.dpi(10), ctx.dpi(7), ctx.dpi(12), ctx.dpi(7)); big.setLineSpacing(ctx.dp(2f), 1f); big.maxLines = 6; big.ellipsize = TextUtils.TruncateAt.END; stat.maxLines = 5; story.maxLines = 2; votes.maxLines = 2; for (x in listOf(head, big, team, story, votes, rev, stat)) x.maxWidth = ctx.dpi(300)
         rev.maxLines = 2; rev.visibility = GONE
         addView(head); addView(big, lp(5)); addView(bar, lp(4)); addView(team, lp(6)); addView(story, lp(2)); addView(votes, lp(5)); addView(rev, lp(2)); addView(stat, lp(2))
         paint()
@@ -62,12 +68,12 @@ class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
     private fun lp(top: Int) = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = context.dpi(top) }
     private fun TextView.put(s: String) { if (!TextUtils.equals(text, s)) text = s }
     private var lastBig = ""; private var hadData = false
-    /** The instruction. On the small strip a levels line with the source at its end ("… MT5", "… BINANCE") is drawn smaller, so it stays one line and the strip keeps three. */
+    /** The instruction: the first line large in the band's colour (its "SALAS: " label small), every other line small and neutral, so the side and the time are what is read first. */
     private fun bigPut(s: String) { if (s == lastBig) return; lastBig = s
-        if (compact && s.startsWith("SALAS: FECHE")) { val n = s.indexOf('\n'); if (n > 0 && n < s.length - 1) { big.text = android.text.SpannableString(s).apply { setSpan(android.text.style.RelativeSizeSpan(0.72f), n + 1, s.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }; return } }          // the reason of a close, smaller: its ending is "confira na corretora"
-        val i = if (compact) s.indexOf("\nALVO ") else -1; val e = if (i < 0) -1 else s.indexOf('\n', i + 1).let { if (it < 0) s.length else it }
-        val k = if (i < 0) 1f else if (s.regionMatches(e - 4, " MT5", 0, 4)) 0.82f else if (s.regionMatches(e - 8, " BINANCE", 0, 8)) 0.72f else 1f
-        if (k == 1f) big.text = s else big.text = android.text.SpannableString(s).apply { setSpan(android.text.style.RelativeSizeSpan(k), i + 1, e, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) } }
+        val sp = android.text.SpannableString(s); val n = s.indexOf('\n'); val f = android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        if (s.startsWith("SALAS: ")) { sp.setSpan(android.text.style.RelativeSizeSpan(0.58f), 0, 6, f); sp.setSpan(android.text.style.ForegroundColorSpan(Theme.MUTED), 0, 6, f) }
+        if (n in 0 until s.length - 1) { sp.setSpan(android.text.style.RelativeSizeSpan(0.62f), n + 1, s.length, f); sp.setSpan(android.text.style.ForegroundColorSpan(Theme.TEXT), n + 1, s.length, f); sp.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.NORMAL), n + 1, s.length, f) }
+        big.text = sp }
 
     /** [s] = the Super Salas of the same symbol, or null when they are off or not measured for it. */
     fun set(l: RoomsLive?, s: SuperLive? = null) { live = l; sup = s; paint() }
@@ -93,7 +99,7 @@ class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
                 (if (compact) "" else "\ngerencie pela corretora"))
             band(Theme.ACCENT); bar.color = Theme.ACCENT; bar.frac = (held.end - now).toFloat() / (held.minutes * 60_000f); bar.invalidate(); votes.put("sem leitura das salas"); team.put(""); story.put(""); stat.put(""); fast = true; return }
         val shut = l?.last
-        if (l != null && (v == null || late) && shut != null && shut.kind == RoomAlertKind.FECHE && now - shut.time < 12_000) { bigPut("SALAS: FECHE A " + (if (shut.dir > 0) "COMPRA" else "VENDA") + "\n" + shut.why); band(if ((now / 400) % 2 == 0L) Theme.ACCENT else Color.parseColor("#7C2D12")); votes.put("sem leitura das salas"); team.put(""); story.put(""); stat.put(""); bar.frac = -1f; bar.invalidate(); fast = true; return }          // a FECHE without data is still shown
+        if (l != null && (v == null || late) && shut != null && shut.kind == RoomAlertKind.FECHE && now - shut.time < 12_000) { bigPut("SALAS: FECHE A " + (if (shut.dir > 0) "COMPRA" else "VENDA") + "\n" + shut.why); band(if ((now / 400) % 2 == 0L) Theme.ACCENT else EXIT_DARK); votes.put("sem leitura das salas"); team.put(""); story.put(""); stat.put(""); bar.frac = -1f; bar.invalidate(); fast = true; return }          // a FECHE without data is still shown
         if (l == null || v == null || late) { fast = false; bigPut(if (hadData) "DADOS ATRASADOS\nsem leitura das salas" else "AGUARDANDO DADOS"); band(Theme.STROKE); votes.put(if (hadData) "a última leitura tem mais de 15 s" else "carregando o histórico de M1…"); stat.put(""); team.put(""); story.put(""); bar.frac = -1f; bar.invalidate(); frame.setStroke(context.dpi(1), Theme.STROKE); return }
         hadData = true; val op = l.op; val last = l.last
         when {
@@ -106,8 +112,8 @@ class RoomsWindow(ctx: Context) : LinearLayout(ctx) {
                     // plain arithmetic with the user's own cost: a target closer than the cost loses even when it is hit
                     (if (op.target.isNaN() || Math.abs(op.target - op.entry) > prefs.costBtc) "" else if (compact) (if (shutNow != null) "" else "\nALVO NÃO PAGA O CUSTO") else String.format(Locale("pt", "BR"), "\nALVO A US$ %.1f NÃO PAGA O SEU CUSTO", Math.abs(op.target - op.entry))) +
                     (if (compact) "" else String.format(Locale("pt", "BR"), "\nentrada %,.0f · ", op.entry) + RoomsDesk.label(op.minutes)))
-                band(if (left <= 10 && (now / 400) % 2 == 0L) Theme.ACCENT else if (op.dir > 0) Color.parseColor("#15803D") else Color.parseColor("#B91C1C")) }
-            last != null && last.kind == RoomAlertKind.FECHE && now - last.time < 12_000 -> { bigPut("SALAS: FECHE A " + (if (last.dir > 0) "COMPRA" else "VENDA") + "\n" + last.why); band(if ((now / 400) % 2 == 0L) Theme.ACCENT else Color.parseColor("#7C2D12")) }
+                band(if (left <= 10 && (now / 400) % 2 == 0L) Theme.ACCENT else if (op.dir > 0) BUY_DARK else SELL_DARK) }
+            last != null && last.kind == RoomAlertKind.FECHE && now - last.time < 12_000 -> { bigPut("SALAS: FECHE A " + (if (last.dir > 0) "COMPRA" else "VENDA") + "\n" + last.why); band(if ((now / 400) % 2 == 0L) Theme.ACCENT else EXIT_DARK) }
             v.dir != 0 && v.plan == null -> { bigPut("SEM INSTRUÇÃO\ncombinação sem histórico medido"); band(Theme.STROKE) }
             v.dir != 0 -> { bigPut("SEM ENTRADA NOVA\nsalas seguem em " + (if (v.dir > 0) "COMPRA" else "VENDA")); band(Theme.STROKE) }
             else -> { bigPut("SEM LADO\nsalas divididas"); band(Theme.STROKE) }
