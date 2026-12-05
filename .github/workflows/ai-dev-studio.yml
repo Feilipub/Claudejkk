@@ -1,0 +1,19 @@
+name: ai-dev-studio
+on:
+  push:
+    paths: ['ai-dev-studio/**', '.github/workflows/ai-dev-studio.yml']
+  pull_request:
+    paths: ['ai-dev-studio/**']
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ai-dev-studio
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
