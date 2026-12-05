@@ -76,7 +76,32 @@ continuam sendo decididas pelos mesmos playbooks habilitados pelo laboratório.
 Ver `docs/supreme-lab.md` (gerado por `SupremeLab.kt`; os números do app vêm de
 `SupremeStats.kt`, escrito pelo mesmo programa).
 
-Execução de 180 dias em andamento no momento deste commit; o resumo entra aqui quando ela terminar. Até lá: **não medido**.
+BTCUSDT M1, 180 dias (2026-06-06 a 2026-12-02); primeira metade para a única escolha
+(ligar ou não o Exit Master), segunda metade como teste fora da amostra; custo US$ 6,40.
+
+| Perfil | Versão | Ops (teste) | Líquido por op | Acerto | Fator de lucro | Drawdown |
+|---|---|---|---|---|---|---|
+| Moderado | antes (2.x) | 111 | +1,25 ± 4,78 | 36,9% | 1,07 | 341 |
+| Moderado | depois (3.0) | 111 | +0,91 ± 4,60 | 40,5% | 1,05 | 408 |
+| Agressivo | antes (2.x) | 1162 | −5,83 ± 2,03 | 33,6% | 0,79 | 7535 |
+| Agressivo | depois (3.0) | 1163 | −5,71 ± 1,98 | 36,0% | 0,79 | 7373 |
+
+- **A 3.0 não melhorou o resultado de forma mensurável.** As diferenças acima estão dentro
+  do erro. O Moderado não se distingue de zero; o Agressivo perde depois do custo.
+- O Exit Master ficou **ligado** porque a regra combinada antes de olhar o teste (não piorar
+  a soma no período de escolha em nenhum perfil) foi cumprida. No teste o acerto subiu nos
+  dois perfis, mas o resultado por operação não melhorou no Moderado.
+- **Nenhum dos 11 detectores pagou o custo** como entrada isolada na escolha e no teste ao
+  mesmo tempo. A classe STRONG foi pior (−9,54 por operação) que a CONFIRMED (−4,84):
+  mais checagens a favor não significaram entrada melhor. Por isso os detectores
+  continuam só informando, sem virar entrada.
+- Walk-forward dos detectores (6 dobras): 1789 entradas fora da amostra, −5,97 ± 1,61.
+- Debate por histórico no regime: 49,3% a favor em 3 candles, +0,55 ± 0,24 em preço antes
+  do custo; contagem de cabeças: +0,19 ± 0,21. O debate é melhor que a maioria simples,
+  mas muito menor que o custo de 6,40; o peso dele continua 0.
+- Latência do pipeline completo na JVM do laboratório: média 2,6 ms, p95 6,2 ms,
+  p99 10,4 ms. Não é a latência do celular.
+- Suíte do motor na execução final: 357 testes, nenhum falhando.
 
 ## 5. Não verificado
 

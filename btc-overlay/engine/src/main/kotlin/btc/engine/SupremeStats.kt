@@ -1,21 +1,21 @@
 package btc.engine
 
 /**
- * What `Backtest supreme` decided and measured for the SUPREME 3.0 layer. This file is the DEFAULT written by hand before the
- * lab ran: nothing measured, Exit Master only advises. The lab replaces it.
+ * What `SupremeLabKt` decided and measured for the SUPREME 3.0 layer. GENERATED from real BTCUSDT M1 data (2026-06-06 to 2026-12-02); do not edit by hand.
+ * The only choice (Exit Master on or off) was made on the selection period (2026-06-06 to 2026-09-04); the numbers are the test period. Report: docs/supreme-lab.md.
  */
 object SupremeStats {
-    const val generated = false
+    const val generated = true
     /** Exit Master may close the followed operation (profit protection). True only if the selection period showed it does not worsen the result. */
-    const val exitMaster = false
-    const val period = ""
+    const val exitMaster = true
+    const val period = "2026-09-04 a 2026-12-02"
     /** One line per finding of the lab, for the Performance Lab panel. */
-    val summary: List<String> = emptyList()
+    val summary: List<String> = listOf("Latência da decisão completa na JVM do laboratório: média 2.62 ms, p95 6.24 ms, p99 10.38 ms (não medido em celular).", "Debate (teste): 98759 candles, 49.3% a favor em 3 candles, média de +0.55 ± 0.24 em preço (antes de custo).", "Contagem de cabeças (teste): 126578 candles, 48.9% a favor em 3 candles, média de +0.19 ± 0.21 em preço (antes de custo).", "Walk-forward dos detectores: 1789 entradas fora da amostra, -5.97 ± 1.61 por operação.")
     /** "PROFILE" -> [ops, per day, net per op, standard error, hit, profit factor, max drawdown] on the test period, version 2 (before) and 3 (SUPREME). */
-    val before: Map<String, DoubleArray> = emptyMap()
-    val after: Map<String, DoubleArray> = emptyMap()
+    val before: Map<String, DoubleArray> = mapOf("AGRESSIVO" to doubleArrayOf(1162.0000, 12.9111, -5.8338, 2.0310, 0.3365, 0.7926, 7534.9277), "MODERADO" to doubleArrayOf(111.0000, 1.2333, 1.2547, 4.7778, 0.3694, 1.0672, 341.3232))
+    val after: Map<String, DoubleArray> = mapOf("AGRESSIVO" to doubleArrayOf(1163.0000, 12.9222, -5.7108, 1.9835, 0.3603, 0.7934, 7373.1390), "MODERADO" to doubleArrayOf(111.0000, 1.2333, 0.9084, 4.5985, 0.4054, 1.0496, 407.9461))
     /** "KIND/CLASS" -> [cases, mean move in ATR after 5 candles, share in favour, net per unit after cost as a standalone entry] on the test period. */
-    val setups: Map<String, DoubleArray> = emptyMap()
+    val setups: Map<String, DoubleArray> = mapOf("ACCELERATION/CONFIRMED" to doubleArrayOf(14398.0000, 0.0290, 0.4936, -3.7840), "ACCELERATION/EARLY" to doubleArrayOf(2983.0000, 0.0080, 0.4925, -5.2125), "ACCELERATION/INVALID" to doubleArrayOf(11290.0000, 0.0278, 0.4749, -5.4772), "ACCELERATION/STRONG" to doubleArrayOf(1712.0000, 0.1080, 0.4936, -9.1093), "BREAKOUT/CONFIRMED" to doubleArrayOf(3438.0000, -0.0419, 0.4523, -5.8753), "BREAKOUT/INVALID" to doubleArrayOf(1662.0000, -0.8012, 0.4597, -5.2007), "BREAKOUT/STRONG" to doubleArrayOf(1917.0000, -0.1250, 0.4429, -10.2018), "EARLY_ENTRY/CONFIRMED" to doubleArrayOf(188.0000, 1.7674, 0.5532, 3.3662), "EARLY_ENTRY/EARLY" to doubleArrayOf(95.0000, -0.0414, 0.5579, 4.8923), "EXHAUSTION/CONFIRMED" to doubleArrayOf(916.0000, -0.0762, 0.5142, -2.2785), "EXHAUSTION/EARLY" to doubleArrayOf(532.0000, 0.1432, 0.5545, -6.8647), "EXHAUSTION/INVALID" to doubleArrayOf(321.0000, 0.1640, 0.5202, -5.1168), "FAILED_BREAKOUT/CONFIRMED" to doubleArrayOf(1775.0000, -0.0170, 0.5132, -7.1982), "FAILED_BREAKOUT/EARLY" to doubleArrayOf(397.0000, 0.0074, 0.5365, -0.1711), "FAILED_BREAKOUT/INVALID" to doubleArrayOf(1506.0000, 0.1199, 0.5425, -3.7094), "FAILED_BREAKOUT/STRONG" to doubleArrayOf(264.0000, -0.1040, 0.5303, -7.1118), "LIQUIDITY_SWEEP/CONFIRMED" to doubleArrayOf(333.0000, 0.2386, 0.5285, -3.0559), "LIQUIDITY_SWEEP/INVALID" to doubleArrayOf(111.0000, -0.5514, 0.5405, -1.2544), "LIQUIDITY_SWEEP/STRONG" to doubleArrayOf(191.0000, 0.0178, 0.5445, -5.2998), "MICRO_TREND/CONFIRMED" to doubleArrayOf(7522.0000, -0.0477, 0.4719, -6.0120), "MICRO_TREND/EARLY" to doubleArrayOf(1610.0000, 0.0261, 0.4957, -5.6073), "MICRO_TREND/INVALID" to doubleArrayOf(4410.0000, -0.0314, 0.4662, -7.2238), "MICRO_TREND/STRONG" to doubleArrayOf(1025.0000, -0.1529, 0.4595, -9.6208), "PULLBACK/CONFIRMED" to doubleArrayOf(8234.0000, -0.0410, 0.4634, -5.1023), "PULLBACK/EARLY" to doubleArrayOf(2025.0000, -0.0620, 0.4617, -5.7217), "PULLBACK/INVALID" to doubleArrayOf(6194.0000, -0.1347, 0.4622, -5.3196), "PULLBACK/STRONG" to doubleArrayOf(1424.0000, -0.0260, 0.4740, -12.4128), "REVERSAL/CONFIRMED" to doubleArrayOf(17428.0000, 0.1094, 0.5014, -4.4799), "REVERSAL/EARLY" to doubleArrayOf(3818.0000, -0.0596, 0.4919, -5.5905), "REVERSAL/INVALID" to doubleArrayOf(10966.0000, -0.0210, 0.4738, -6.8272), "REVERSAL/STRONG" to doubleArrayOf(1373.0000, 0.1289, 0.4938, -7.6046), "VOLUME_ANOMALY/CONFIRMED" to doubleArrayOf(1706.0000, -0.2625, 0.4373, -6.9564), "VOLUME_ANOMALY/EARLY" to doubleArrayOf(90.0000, 0.5117, 0.5333, 0.6720), "VOLUME_ANOMALY/INVALID" to doubleArrayOf(1235.0000, -1.3649, 0.4502, -5.0721), "VOLUME_ANOMALY/STRONG" to doubleArrayOf(608.0000, -0.3027, 0.4260, -13.3394), "VOL_EXPANSION/CONFIRMED" to doubleArrayOf(2780.0000, -0.3458, 0.4903, -6.1049), "VOL_EXPANSION/EARLY" to doubleArrayOf(513.0000, 0.0108, 0.4756, -8.0170), "VOL_EXPANSION/INVALID" to doubleArrayOf(278.0000, -0.5671, 0.4496, -6.6547), "VOL_EXPANSION/STRONG" to doubleArrayOf(762.0000, -0.0322, 0.4567, -5.9901))
     /** Verdict in words: did the update improve the measured result or only change what is shown. */
-    const val verdict = "não medido"
+    const val verdict = "Nenhum perfil pagou o custo no período de teste. O Exit Master foi ligado pelo período de escolha, mas no teste a melhora não se repetiu nos dois perfis. Nenhum dos onze detectores pagou o custo como entrada isolada na escolha e no teste ao mesmo tempo."
 }
