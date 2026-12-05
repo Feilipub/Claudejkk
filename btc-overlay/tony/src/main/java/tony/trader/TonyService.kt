@@ -52,6 +52,7 @@ class TonyService : Service() {
     private var core: TonyCore? = null; private var sym = ""
     private val pending = AtomicReference<Pair<List<Candle>, Boolean>?>(null); private val pendingClosed = AtomicReference<List<Candle>?>(null)
     @Volatile private var lastCandles: List<Candle> = emptyList()
+    private var supremeAt = 0L; private var marketSeen = 0L
     private var savedState = ""; private var savedAt = 0L; private var journalAt = 0L; private var memoryAt = 0L; private var opId = 0L; private var aliveAt = 0L; private var fails = 0
     private var tone: ToneGenerator? = null; private val lastAlertAt = HashMap<TonyAlert, Long>(); private var lastOpState: TonyOpState? = null; private var lastRiskAlerts: List<String> = emptyList(); private var wasConnected = true
     @Volatile private var destroyed = false; private var dead = false
@@ -94,6 +95,7 @@ class TonyService : Service() {
         val c = TonyCore(inst, profile(), j, TonyIntensity.entries[prefs.intensity.coerceIn(0, 2)])
         savedState = prefs.state(sym); if (savedState.isNotEmpty()) runCatching { c.restore(savedState) }          // an operation open when the app closed comes back and is reconciled against the candles since
         runCatching { c.restoreTalk(db.messages(sym, TonyCore.TALK)) }; runCatching { if (inst == Instrument.BTCUSDT) c.memory?.restore(prefs.memory) }
+        runCatching { c.supreme.restore(prefs.supreme(sym)) }; runCatching { c.specialists.restore(prefs.specialists(sym)) }; marketSeen = 0L
         applySettings(c); core = c; opId = c.tony.op?.id ?: 0L; fails = 0; lastCandles = emptyList(); pending.set(null); pendingClosed.set(null)
         runCatching { feed?.stop() }; feed = null; gold = null; goldCandles.reset(); goldQuote = null; goldBars = 0; goldH.removeCallbacksAndMessages(null)
         if (inst == Instrument.BTCUSDT) { TonyHub.source = "Binance Spot (WebSocket)"; feed = BinanceFeed("BTCUSDT", ::onCandles, { s -> conn = s }).also { it.start() } }
@@ -101,7 +103,7 @@ class TonyService : Service() {
     }
     private fun profile() = TonyProfile.entries[prefs.profile.coerceIn(0, 2)]
     private fun applySettings(c: TonyCore) { c.setProfile(profile()); c.tony.voice.intensity = TonyIntensity.entries[prefs.intensity.coerceIn(0, 2)]; c.risk.cfg = prefs.risk
-        c.cost = if (c.inst == Instrument.BTCUSDT) prefs.costBtc.toDouble() else prefs.costGold.toDouble() }
+        c.cost = if (c.inst == Instrument.BTCUSDT) prefs.costBtc.toDouble() else prefs.costGold.toDouble(); c.supreme.deadlineMicros = prefs.deadlineMs.coerceIn(20, 5000) * 1000L }
     /** Settings changed. The asset only changes with no operation open; everything else applies to the running core, and an open operation keeps its own parameters. */
     private fun reload() { val c = core
         if (c != null && prefs.asset != sym && c.tony.op != null) { prefs.asset = sym; db.event("ASSET_KEPT", "operação aberta em $sym") }
@@ -151,8 +153,9 @@ class TonyService : Service() {
             val v = c.onCandles(candles, closed, health, dayStart(), spread, hi, lo, receivedNs, blocked); lastCandles = candles
             TonyHub.view = v; TonyHub.down = c.down; TonyHub.status = status(v, health)
             for (m in v.said) { db.message(m); main.post { deliver(m, v) } }
-            v.tony?.closed?.let { t -> db.trade(t); db.event("TRADE", "${t.symbol} ${t.profile.name} ${t.dir} ${t.play.name} ${t.kind.name} entrada=${t.entry} saida=${t.exit} liquido=${t.net} ${t.resultLabel}") }
-            sideAlerts(v, health); persist(v.tony?.closed != null); fails = 0
+            v.closedTrade?.let { t -> db.trade(t); db.event("TRADE", "${t.symbol} ${t.profile.name} ${t.dir} ${t.play.name} ${t.kind.name} entrada=${t.entry} saida=${t.exit} liquido=${t.net} ${t.resultLabel}") }
+            v.market?.events?.filter { it.time > marketSeen }?.let { es -> if (es.isNotEmpty()) { if (marketSeen != 0L) for (e in es) db.event("MARKET", e.type + ": " + e.text); marketSeen = es.maxOf { it.time } } }
+            sideAlerts(v, health); persist(v.closedTrade != null); fails = 0
         }.onFailure { fails++; db.event("ERROR", it.toString())
             if (fails >= 3) { TonyHub.status = TonyStatus.INSTAVEL; TonyHub.feedNote = "Tony parou por erro de análise: reinicie. Se estiver em uma operação, gerencie pela corretora."; main.post { alert(TonyAlert.DADOS, 2, "Tony parou por erro de análise", "Reinicie o Tony. Se estiver em uma operação, gerencie pela corretora.", true) } } }
     }
@@ -171,6 +174,7 @@ class TonyService : Service() {
     private fun persist(force: Boolean) { val c = core ?: return; val now = System.currentTimeMillis(); val id = c.tony.op?.id ?: 0L; val sv = c.save()
         if (sv != savedState && (force || id != opId || now - savedAt > 5000)) { savedState = sv; savedAt = now; opId = id; prefs.saveState(sym, sv) }
         if (force || now - journalAt > 60_000) { journalAt = now; prefs.saveJournal(sym, c.journal.save()) }
+        if (force || now - supremeAt > 60_000) { supremeAt = now; runCatching { prefs.saveSupreme(sym, c.supreme.save()); prefs.saveSpecialists(sym, c.specialists.save()) } }
         if (sym == "BTCUSDT" && (force || now - memoryAt > 60_000)) { memoryAt = now; c.memory?.let { prefs.memory = it.save() } } }
 
     /** Once a second: proof of life, and with a silent feed the brain is still told so (no update arrives from a dead connection). */
@@ -192,6 +196,8 @@ class TonyService : Service() {
         when (m.comm) { TonyComm.ENTRADA -> alert(if (m.dir < 0) TonyAlert.VENDA else TonyAlert.COMPRA, if (m.dir < 0) 4 else 3, m.command, m.line.ifEmpty { m.reason }, false)
             TonyComm.SAIDA -> alert(TonyAlert.SAIDA, 5, m.command, m.reason, true); TonyComm.ALVO_ALCANCADO -> alert(TonyAlert.ALVO_ALCANCADO, 6, m.command, m.reason, true)
             TonyComm.ALVO_PROXIMO -> alert(TonyAlert.ALVO_PROXIMO, 0, m.command, m.reason, false); TonyComm.RISCO -> alert(TonyAlert.REVERSAO, 1, m.command, m.reason, true)
+            TonyComm.FORMACAO -> alert(TonyAlert.OPORTUNIDADE, 0, m.command, m.line.ifEmpty { m.reason }, false); TonyComm.PROTEGER -> alert(TonyAlert.REVERSAO, 1, m.command, m.reason, true)
+            TonyComm.MOMENTUM -> alert(TonyAlert.MOMENTUM, 1, m.command, m.reason, true); TonyComm.ALVO_ATINGIDO -> alert(TonyAlert.ALVO_ALCANCADO, 6, m.command, m.reason, true)
             TonyComm.OPORTUNIDADE, TonyComm.PROXIMA -> alert(TonyAlert.OPORTUNIDADE, 0, m.command, m.line.ifEmpty { m.reason }, false); TonyComm.DADOS -> alert(TonyAlert.DADOS, 2, m.command, m.reason, inOp); else -> {} } }
     private val shapes = arrayOf(longArrayOf(0, 40), longArrayOf(0, 350, 100, 80), longArrayOf(0, 400), longArrayOf(0, 90, 70, 90), longArrayOf(0, 90, 70, 90, 70, 90), longArrayOf(0, 300, 120, 300, 120, 300), longArrayOf(0, 300, 120, 300))
     /** [shape]: 0 info, 1 warning, 2 feed, 3 buy, 4 sell, 5 exit, 6 target. [urgent] passes the quiet hours (an exit or a problem with an operation open). */

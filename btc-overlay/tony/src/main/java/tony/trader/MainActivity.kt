@@ -19,7 +19,13 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import btc.engine.AssistantVerdict
 import btc.engine.CouncilStance
+import btc.engine.SetupClass
+import btc.engine.SetupKind
+import btc.engine.SupremeAction
+import btc.engine.SupremeStats
+import btc.engine.SupremeView
 import btc.engine.TonyComm
 import btc.engine.TonyCoreView
 import btc.engine.TonyJournal
@@ -163,6 +169,8 @@ class MainActivity : Activity() {
 
     // ---------------------------------------------------------------- 2 TONY LIVE
     private fun live(col: LinearLayout, v: TonyCoreView?) { header(col, v); val t = v?.tony; val op = t?.op
+        col.addView(tv("TONY LIVE · " + prefs.asset + " · " + profile.label.uppercase(Kit.BR) + " · " + Kit.px(v?.price ?: Double.NaN, btc), 12f, Kit.GOLD, Kit.BOLD).apply { letterSpacing = 0.06f; fontFeatureSettings = "tnum" }, lp(12))
+        v?.supreme?.let { s -> decisionCard(col, s); targetCard(col, s); exitCard(col, s) }
         col.addView(card(if (op != null) (if (op.dir > 0) Kit.BUY else Kit.SELL) else Kit.LINE).apply { addView(cap("PAINEL DE OPERAÇÃO"))
             if (op == null) addView(tv(if (t == null) "Sem leitura do mercado." else "Nenhuma operação aberta. Uma por vez: a próxima só sai depois que a atual encerrar.", 13f, Kit.MUTED), lp(6))
             else { val o = op.op; val secs = ((System.currentTimeMillis() - o.time) / 1000).coerceAtLeast(0); val d0 = if (btc) 0 else 2
@@ -181,6 +189,7 @@ class MainActivity : Activity() {
                 if (canExit) addView(button("SAÍ DE VERDADE", Kit.RED, false) { askPrice("A que preço você saiu?", v.price) { p -> TonyHub.service?.markReal(false, p) { ok -> toast(if (ok) "Saída real marcada" else "Nada para marcar agora") } } }, lp(8, 42)) } }, lp(12))
         col.addView(tv("FORÇA DO MOVIMENTO · " + (if (v == null || v.speed.isNaN()) "sem leitura" else Kit.sg(v.speed) + " ATR por candle · aceleração " + Kit.sg(v.accel)), 10.5f, Kit.MUTED, Kit.MEDIUM), lp(12))
         col.addView(TonyBar(this).apply { value = (v?.speed ?: Double.NaN).toFloat() }, lp(4, 6))
+        v?.supreme?.let { s -> coresCard(col, s, false) }
         col.addView(cap("DIÁLOGO · HORÁRIOS REAIS"), lp(16))
         val talk = v?.talk.orEmpty()
         if (talk.isEmpty()) col.addView(tv(if (TonyHub.running) "Tony ainda não falou nesta sessão." else "Tony está parado.", 13f, Kit.MUTED), lp(6))
@@ -188,6 +197,110 @@ class MainActivity : Activity() {
             addView(tv(hms.format(Date(m.time)) + " — TRADER TONY · " + m.comm.label, 10.5f, Kit.GOLD, Kit.BOLD)); addView(tv(m.command, 13.5f, Kit.INK, Kit.BOLD), lp(4))
             if (m.line.isNotEmpty()) addView(tv("“" + m.line + "”", 13.5f, Kit.GOLD).apply { setTypeface(typeface, Typeface.ITALIC) }, lp(3)); if (m.reason.isNotEmpty()) addView(tv(m.reason, 12f, Kit.MUTED), lp(3)) }, lp(8))
     }
+    // ---------------------------------------------------------------- SUPREME 3.0 cards
+    private fun actionColor(a: SupremeAction) = when (a) { SupremeAction.STRONG_BUY, SupremeAction.BUY -> Kit.BUY; SupremeAction.STRONG_SELL, SupremeAction.SELL -> Kit.SELL; SupremeAction.EXIT, SupremeAction.INVALIDATED -> Kit.WARN; else -> Kit.GOLD }
+    private fun ms(us: Long) = if (us < 0) "–" else Kit.n(us / 1000.0, 1) + " ms"
+    /** The decision of the Supreme engine: class, command, price, time, reason, stop, invalidation and who contributed. */
+    private fun decisionCard(col: LinearLayout, s: SupremeView) { val d = s.decision; val color = actionColor(d.action)
+        col.addView(card(color).apply {
+            addView(LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                addView(cap("DECISÃO SUPREME"), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(tv(d.action.label, 11f, Kit.BLACK, Kit.BOLD).apply { setPadding(dpi(9), dpi(4), dpi(9), dpi(4)); letterSpacing = 0.08f; background = GradientDrawable().apply { cornerRadius = dp(20f); setColor(color) } }) })
+            addView(tv(d.command, 21f, color, Kit.deco(context)), lp(8))
+            addView(tv(Kit.px(d.price, btc) + " · " + hms.format(Date(d.time)), 12f, Kit.MUTED, Kit.MEDIUM).apply { fontFeatureSettings = "tnum" }, lp(4))
+            addView(tv(d.justification, 12.5f, Kit.INK), lp(8))
+            if (!d.stop.isNaN()) addView(row("Stop", Kit.px(d.stop, btc), Kit.SELL), lp(8))
+            if (d.invalidation.isNotEmpty()) addView(tv("Invalida se: " + d.invalidation.joinToString("; ") + ".", 11.5f, Kit.MUTED), lp(6))
+            addView(tv("Contribuíram ${d.contributors.size} de 12 núcleos" + (if (d.missing.isEmpty()) "" else " · indisponíveis: " + d.missing.joinToString(", ")) + " · decisão em " + ms(d.tookMicros) + " (prazo ${d.deadlineMicros / 1000} ms)" + (if (d.onTime) "" else " · FORA DO PRAZO") +
+                " · dados " + Kit.pct(d.dataQuality), 10.5f, if (d.onTime) Kit.GOLD_DIM else Kit.WARN), lp(8)) }, lp(12)) }
+    /** Target Master 2.0: the three targets with points, percent, reward to risk, basis, condition and a probability only where a table was measured. */
+    private fun targetCard(col: LinearLayout, s: SupremeView) { val tr = s.targets; if (tr.targets.isEmpty()) return; val d0 = if (btc) 0 else 2
+        col.addView(card(if (tr.stale) Kit.WARN else Kit.LINE).apply { addView(cap("TARGET MASTER 2.0 · " + tr.source.uppercase(Kit.BR)))
+            if (tr.note.isNotEmpty()) addView(tv(tr.note + " · recalculado às " + hms.format(Date(tr.updatedAt + 60_000)), 11f, if (tr.stale) Kit.WARN else Kit.MUTED), lp(4))
+            for (t in tr.targets) { val c = if (t.hit) Kit.BUY else if (t.active) Kit.GOLD else Kit.INK
+                addView(row(t.name + (if (t.hit) " · ATINGIDO" else if (t.active) " · em vigor" else ""), Kit.px(t.price, btc), c), lp(10))
+                addView(tv(Kit.n(t.points, d0) + " pontos · " + Kit.n(t.percent, 3) + "% · " + Kit.n(t.rr, 2) + " R" + (if (t.hit) "" else " · faltam " + Kit.n(t.left, d0) + (if (t.rrLeft.isNaN()) "" else " (" + Kit.n(t.rrLeft, 2) + " R do stop atual)")), 11.5f, Kit.INK).apply { fontFeatureSettings = "tnum" }, lp(2))
+                addView(tv("Base: " + t.basis + ". Condição: " + t.condition + ".", 11f, Kit.MUTED), lp(2)); addView(tv(t.probabilityText, 11f, if (t.freq == null) Kit.GOLD_DIM else Kit.INK), lp(2)) } }, lp(12)) }
+    /** Exit Master: what is being watched on the open operation and every alert with its reason. */
+    private fun exitCard(col: LinearLayout, s: SupremeView) { val e = s.exit ?: return; val bad = e.momentumLoss || e.microReversal || e.nearInvalidation
+        col.addView(card(if (e.recommend.isNotEmpty()) Kit.RED else if (bad) Kit.WARN else Kit.a(Kit.BUY, 130)).apply { addView(cap("EXIT MASTER"))
+            addView(tv(e.status, 16f, if (e.recommend.isNotEmpty()) Kit.RED else if (bad) Kit.WARN else Kit.BUY, Kit.BOLD), lp(6))
+            addView(row("Momentum", if (e.momentumLoss) "perdendo força" else "sustentado", if (e.momentumLoss) Kit.WARN else Kit.INK), lp(8)); addView(row("Microestrutura", if (e.microReversal) "virou contra" else "sem reversão", if (e.microReversal) Kit.WARN else Kit.INK), lp(6))
+            addView(row("Perto da invalidação", if (e.nearInvalidation) "sim" else "não", if (e.nearInvalidation) Kit.WARN else Kit.INK), lp(6)); addView(row("Retorno/risco restante", Kit.n(e.rrLeft, 2)), lp(6))
+            addView(row("Lucro devolvido", Kit.pct(e.giveback)), lp(6)); addView(row("Volatilidade × entrada", Kit.n(e.volChange, 2) + "×"), lp(6))
+            if (!e.protectLevel.isNaN()) addView(row("Nível que protege entrada + custo", Kit.px(e.protectLevel, btc), Kit.GOLD), lp(6))
+            for (a in e.alerts.asReversed().take(4)) addView(tv(hms.format(Date(a.time)) + " · " + a.title + " — " + a.reason, 11.5f, Kit.MUTED), lp(6))
+            addView(tv(if (TonyHub.service == null) "" else "Toda saída tem motivo registrado; nenhuma é por tempo aleatório. O Tony nunca envia ordem: quem fecha na corretora é você.", 10.5f, Kit.GOLD_DIM), lp(8)) }, lp(12)) }
+    /** The twelve cores: state, side, strength and how long each took on this tick. [full] adds the facts. */
+    private fun coresCard(col: LinearLayout, s: SupremeView, full: Boolean) {
+        col.addView(card().apply { addView(cap(if (full) "OS 12 NÚCLEOS DO TONY BRAIN" else "NÚCLEOS EM ATIVIDADE · TEMPO REAL DE CADA UM"))
+            for (c in s.cores) { val color = if (!c.available) Kit.MUTED else if (c.dir > 0) Kit.BUY else if (c.dir < 0) Kit.SELL else Kit.INK
+                addView(LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    addView(View(context).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(if (c.available) Kit.a(color, 90 + (165 * c.strength).toInt()) else Kit.LINE) } }, LinearLayout.LayoutParams(dpi(9), dpi(9)).apply { rightMargin = dpi(8) })
+                    addView(tv(c.core.label, 12f, Kit.INK, Kit.MEDIUM).apply { maxLines = 1 }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    addView(tv(c.micros.toString() + " µs", 10f, Kit.GOLD_DIM).apply { fontFeatureSettings = "tnum" }) }, lp(if (full) 12 else 8))
+                addView(tv(c.state + (if (c.dir != 0) " · " + Kit.side(c.dir) else ""), 11.5f, color, Kit.BOLD), lp(2))
+                if (full) { addView(tv(c.core.role, 10.5f, Kit.GOLD_DIM), lp(2)); for (f in c.facts.take(5)) addView(tv("• $f", 11.5f, Kit.MUTED), lp(2)) } }
+            addView(tv("Cada núcleo é um cálculo sobre os candles deste instante; a intensidade do ponto é a força medida por ele (0 a 1), não probabilidade.", 10.5f, Kit.GOLD_DIM), lp(10)) }, lp(12)) }
+    private fun setupsCard(col: LinearLayout, s: SupremeView) {
+        col.addView(card().apply { addView(cap("SUPREME SCALPING ENGINE · 11 DETECTORES")); s.mood?.let { addView(tv("Psicologia do mercado: ${it.state} — ${it.note}", 12f, Kit.INK), lp(6)) }
+            if (s.setups.isEmpty()) addView(tv("Nenhum dos onze detectores viu oportunidade neste candle.", 12.5f, Kit.MUTED), lp(6))
+            for (x in s.setups.take(6)) { val c = when (x.cls) { SetupClass.STRONG -> Kit.GOLD; SetupClass.CONFIRMED -> if (x.dir > 0) Kit.BUY else Kit.SELL; SetupClass.EARLY -> Kit.INK; else -> Kit.MUTED }
+                addView(tv(x.label, 12.5f, c, Kit.BOLD), lp(10)); addView(tv(x.note + " · ${x.confirmations} de ${x.checks} checagens · invalida em " + Kit.px(x.level, btc), 11.5f, Kit.MUTED), lp(2))
+                if (x.against.isNotEmpty()) addView(tv("Contra: " + x.against.joinToString("; "), 11f, Kit.WARN), lp(2)) }
+            addView(tv("Detector não é entrada: a entrada continua sendo só dos playbooks que o laboratório habilitou. A classe é contagem de checagens, não probabilidade.", 10.5f, Kit.GOLD_DIM), lp(10)) }, lp(12)) }
+    private var allSpecs = false
+    /** The 50 specialists, their assistants and the debate. */
+    private fun debateCard(col: LinearLayout, s: SupremeView) { val d = s.debate
+        col.addView(card(if (s.disagreesDebate) Kit.WARN else Kit.LINE).apply { addView(cap("DEBATE DOS 50 ESPECIALISTAS"))
+            if (d == null) { addView(tv("O debate começa no primeiro candle fechado depois de ligar.", 12.5f, Kit.MUTED), lp(6)); return@apply }
+            addView(tv(d.conclusionText.replaceFirstChar { it.uppercase() } + ".", 13f, if (d.conclusion > 0) Kit.BUY else if (d.conclusion < 0) Kit.SELL else Kit.INK, Kit.BOLD), lp(6))
+            addView(tv("Motivo da divergência: " + d.reason + ".", 11.5f, Kit.MUTED), lp(6))
+            for (sd in listOf(d.buy, d.sell)) { addView(tv(Kit.side(sd.dir) + " · ${sd.members} especialistas · ${sd.proven} com histórico positivo neste regime · assistentes: ${sd.endorsed} endossam, ${sd.contested} contestam", 12f, if (sd.dir > 0) Kit.BUY else Kit.SELL, Kit.MEDIUM), lp(10))
+                for (a in sd.arguments) addView(tv("• $a", 11.5f, Kit.INK), lp(2)); if (sd.best.isNotEmpty()) addView(tv("Quem mais acerta aqui: " + sd.best.joinToString(", "), 11f, Kit.GOLD_DIM), lp(2)) }
+            addView(row("Tony × debate", if (s.disagreesDebate) "Tony discorda" else "sem divergência", if (s.disagreesDebate) Kit.WARN else Kit.INK), lp(10))
+            val ps = if (allSpecs) d.profiles else d.profiles.filter { it.dir != 0 }.sortedByDescending { it.regimeScore }.take(8)
+            addView(cap(if (allSpecs) "OS 50 ESPECIALISTAS E SEUS ASSISTENTES" else "ESPECIALISTAS COM LADO AGORA"), lp(12))
+            for (p in ps) { addView(tv("${p.id}. ${p.title} · ${p.style.label} · " + (if (!p.available) "sem dados" else Kit.side(p.dir)) + (if (p.dir != 0) " · força ${p.intensity}" else ""), 12f, if (p.dir > 0) Kit.BUY else if (p.dir < 0) Kit.SELL else Kit.MUTED, Kit.MEDIUM), lp(8))
+                addView(tv("Histórico próprio: " + (if (p.calls == 0) "nenhuma chamada liquidada ainda" else "${p.calls} chamadas, " + Kit.pct(p.hit) + " a favor, " + Kit.sg(p.score) + " ATR" + (if (p.regimeCalls > 0) " · neste regime: ${p.regimeCalls} chamadas, " + Kit.sg(p.regimeScore) + " ATR" else "") + " · ${p.errors} erro(s) registrado(s)"), 11f, Kit.MUTED), lp(2))
+                if (p.dir != 0) addView(tv(p.assistantName + " " + p.verdict.label + ": " + p.assistantNote + (if (p.assistantCalls > 0) " (assistente certo em " + Kit.pct(p.assistantHit) + " de ${p.assistantCalls})" else ""), 11f, if (p.verdict == AssistantVerdict.CONTESTA) Kit.WARN else Kit.GOLD_DIM), lp(2))
+                if (allSpecs && p.reading.isNotEmpty()) addView(tv("Leitura: " + p.reading, 11f, Kit.MUTED), lp(2))
+                if (allSpecs && p.invalidation.isNotEmpty()) addView(tv("Invalida: " + p.invalidation.take(2).joinToString("; "), 11f, Kit.MUTED), lp(2))
+                if (allSpecs && p.lastError.isNotEmpty()) addView(tv("Último erro: " + p.lastError, 11f, Kit.MUTED), lp(2)) }
+            addView(button(if (allSpecs) "MOSTRAR SÓ QUEM TEM LADO" else "VER OS 50 ESPECIALISTAS", Kit.GOLD, false) { allSpecs = !allSpecs; render() }, lp(12, 40))
+            addView(tv("O debate nunca conta cabeças: vence o lado de quem tem histórico positivo neste regime neste aparelho; sem histórico, é inconclusivo. Placar é registro dos últimos candles, não previsão. Peso no consenso do Tony: 0 (não medido).", 10.5f, Kit.GOLD_DIM), lp(8)) }, lp(12)) }
+    private fun marketCard(col: LinearLayout, v: TonyCoreView) { val m = v.market ?: return
+        col.addView(card(if (m.ok) Kit.LINE else Kit.WARN).apply { addView(cap("MARKET INTELLIGENCE CENTER · " + m.symbol))
+            addView(row("Fonte", TonyHub.source), lp(6)); addView(row("Conexão", if (m.connected) "conectada (dados chegando)" else "sem conexão", if (m.connected) Kit.BUY else Kit.RED), lp(6))
+            addView(row("Dados", if (m.stale) "atrasados há ${m.ageMs / 1000} s" else "em dia", if (m.stale) Kit.WARN else Kit.INK), lp(6)); addView(row("Qualidade dos dados", Kit.pct(m.quality), if (m.quality >= 0.99) Kit.BUY else Kit.WARN), lp(6))
+            addView(row("Histórico M1 em memória", "${m.candles} candles · ${m.gaps} minuto(s) faltando", if (m.gaps == 0) Kit.INK else Kit.WARN), lp(6)); addView(row("Último candle aberto há", if (m.candleAgeSec < 0) "–" else "${m.candleAgeSec} s"), lp(6))
+            addView(row("Spread", if (m.spread.isNaN()) "não informado pela fonte" else Kit.n(m.spread, 2) + " · média " + Kit.n(m.spreadMean, 2) + " · máx. " + Kit.n(m.spreadMax, 2) + " · limite " + Kit.n(m.spreadLimit, 2)), lp(6))
+            addView(row("Latência da fonte", if (TonyHub.latencyMs < 0) "não medida" else "${TonyHub.latencyMs} ms"), lp(6)); addView(row("Reconexões", TonyHub.reconnects.toString()), lp(6))
+            for (a in m.anomalies) addView(tv("⚠ $a", 12f, Kit.WARN, Kit.BOLD), lp(4)); addView(tv(m.contract.replaceFirstChar { it.uppercase() } + ".", 11f, Kit.MUTED), lp(8))
+            addView(cap("REGISTRO DE EVENTOS"), lp(10)); for (e in m.events.asReversed().take(8)) addView(tv(hms.format(Date(e.time)) + " · " + e.type + " — " + e.text, 11f, Kit.MUTED), lp(3)) }, lp(12)) }
+    /** Performance Lab: before and after the update, the detectors and the verdict, exactly as the lab wrote them. */
+    private fun labCard(col: LinearLayout, v: TonyCoreView?) {
+        col.addView(card(Color.parseColor("#78350F")).apply { addView(cap("PERFORMANCE LAB · SUPREME 3.0 × VERSÃO ANTERIOR", Kit.WARN))
+            if (!SupremeStats.generated) { addView(tv("Ainda não medido: o laboratório da 3.0 não gerou resultados nesta versão.", 12.5f, Kit.MUTED), lp(6)); return@apply }
+            addView(tv("BTCUSDT M1, período de teste ${SupremeStats.period} (fora da amostra), replay do pipeline real em candles fechados, custo de US$ 6,40. Backtest não é desempenho real.", 11.5f, Kit.MUTED), lp(6))
+            for (p in listOf(TonyProfile.MODERADO, TonyProfile.AGRESSIVO)) { val b = SupremeStats.before[p.name]; val a = SupremeStats.after[p.name]; if (b == null || a == null) continue
+                addView(cap("TONY " + p.label.uppercase(Kit.BR)), lp(12))
+                for ((nm, x) in listOf("Antes (2.x)" to b, "Depois (3.0)" to a)) addView(row(nm, "${x[0].toInt()} ops · " + Kit.sg(x[2]) + " ± " + Kit.n(x[3]) + " por op · acerto " + Kit.pct(x[4]) + " · PF " + Kit.n(x[5]) + " · DD " + Kit.n(x[6], 0)), lp(6)) }
+            addView(row("Exit Master", if (SupremeStats.exitMaster) "LIGADO pelo laboratório" else "só avisa (não melhorou o período de escolha)"), lp(12))
+            addView(tv("Veredito: " + SupremeStats.verdict, 12.5f, Kit.INK, Kit.MEDIUM), lp(8)); for (l in SupremeStats.summary) addView(tv("• $l", 11.5f, Kit.MUTED), lp(4))
+            val top = SupremeStats.setups.entries.sortedByDescending { it.value[3] }
+            if (top.isNotEmpty()) { addView(cap("DETECTORES COMO ENTRADA ISOLADA (TESTE, DEPOIS DO CUSTO)"), lp(12))
+                for ((k, x) in top) { val (kd, cl) = k.split('/'); addView(row(SetupKind.valueOf(kd).label + " · " + cl, "${x[0].toInt()} casos · " + Kit.sg(x[3]) + " por op · " + Kit.pct(x[2]) + " a favor", if (x[3] > 0) Kit.INK else Kit.MUTED), lp(5)) } } }, lp(12))
+        val s = v?.supreme ?: return
+        col.addView(card().apply { addView(cap("LATÊNCIA NESTE APARELHO")); val l = s.latency
+            addView(row("Decisão completa (média · p50 · p95 · p99)", if (l[0] < 0) "sem amostra" else ms(l[0]) + " · " + ms(l[1]) + " · " + ms(l[2]) + " · " + ms(l[3])), lp(6)); addView(row("Mais lenta", ms(l[4])), lp(6))
+            addView(row("Fora do prazo de ${s.decision.deadlineMicros / 1000} ms", "${s.lateDecisions} de ${s.decisions}", if (s.lateDecisions == 0L) Kit.INK else Kit.WARN), lp(6))
+            if (v.cached.isNotEmpty()) addView(tv("Modo rápido ativo: ${v.cached.joinToString(" e ")} respondem do último candle fechado até o próximo fechar.", 11.5f, Kit.WARN), lp(6))
+            addView(tv("Medido neste aparelho, nas últimas decisões desta sessão. O prazo é configurável em CONFIG.", 10.5f, Kit.GOLD_DIM), lp(8)) }, lp(12))
+        s.review?.let { rv -> col.addView(card().apply { addView(cap("REVISÃO AUTOMÁTICA DA MEMÓRIA · ${rv.sample} SETUPS LIQUIDADOS"))
+            for (f in rv.findings) addView(tv("• $f", 12f, Kit.INK), lp(6)); if (rv.proposals.isNotEmpty()) { addView(cap("PROPOSTAS (NÃO APLICADAS)", Kit.WARN), lp(10)); for (p in rv.proposals) addView(tv("• $p", 12f, Kit.MUTED), lp(5)) } }, lp(12)) }
+    }
+
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
     private fun askPrice(title: String, suggestion: Double, done: (Double) -> Unit) { val e = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL; setText(if (suggestion.isNaN()) "" else String.format(java.util.Locale.US, if (btc) "%.2f" else "%.2f", suggestion)) }
         AlertDialog.Builder(this).setTitle(title).setMessage("Use o preço que aparece na sua corretora. Ele entra no diário como posição real informada por você.").setView(e)
@@ -233,6 +346,8 @@ class MainActivity : Activity() {
             if (cs.veto.isNotEmpty()) addView(tv("Veto: " + cs.veto, 12f, Kit.WARN, Kit.MEDIUM), lp(6))
             addView(tv("Justificativa: " + (t.op?.op?.reason ?: t.scanner?.reason ?: "nenhuma oportunidade passou nos critérios; ficar de fora é a decisão."), 12.5f, Kit.INK), lp(8))
             t.op?.op?.trace?.takeIf { it.isNotEmpty() }?.let { addView(tv("• " + it.joinToString("\n• "), 11.5f, Kit.MUTED), lp(6)) } }, lp(14))
+        v.supreme?.let { s -> coresCard(col, s, true); setupsCard(col, s); debateCard(col, s) }
+        marketCard(col, v)
         officeCard(col, v)
         col.addView(card().apply { addView(cap("RANKING DE OPORTUNIDADES"))
             if (t.ranking.isEmpty()) addView(tv("Nenhum gatilho nos playbooks neste instante.", 12.5f, Kit.MUTED), lp(6))
@@ -292,6 +407,7 @@ class MainActivity : Activity() {
             "Acertos (lucro depois do custo)" to Kit.pct(st.hitRate), "Profit factor" to Kit.n(st.profitFactor), "Expectativa por operação" to Kit.sg(st.expectancy), "Resultado líquido" to Kit.sg(st.net), "Drawdown máximo" to Kit.n(st.maxDrawdown),
             "Duração média" to (if (st.meanMinutes.isNaN()) "–" else Kit.n(st.meanMinutes, 1) + " min"))) into.addView(row(k, x), lp(6)) }
     private fun performance(col: LinearLayout, v: TonyCoreView?) { col.addView(tv("Performance", 24f, Kit.GOLD, Kit.deco(this)))
+        labCard(col, v)
         col.addView(card(Color.parseColor("#78350F")).apply { addView(cap("O QUE O LABORATÓRIO MEDIU · BACKTEST", Kit.WARN))
             addView(tv("BTCUSDT M1, teste de ${TonyStats.testFrom} a ${TonyStats.testTo}, candles fechados, entrada na abertura do candle seguinte, custo de US$ 6,40 por operação de 1 BTC. Backtest não é desempenho real.", 11.5f, Kit.MUTED), lp(6))
             for (p in TonyProfile.entries) { val r = TonyRecord.of("BTCUSDT", p) ?: continue; addView(cap("TONY " + p.label.uppercase(Kit.BR)), lp(12))
@@ -330,7 +446,9 @@ class MainActivity : Activity() {
         col.addView(card().apply { addView(cap("TONY"))
             addView(tv("Ativo e perfil ficam na HOME.", 11.5f, Kit.MUTED), lp(6)); addView(tv("Intensidade das falas (não muda nenhuma regra)", 12.5f, Kit.MUTED), lp(10)); addView(segmented(listOf("DISCRETO", "NORMAL", "INTENSO"), prefs.intensity.coerceIn(0, 2)) { prefs.intensity = it; reloadQuiet() }, lp(4))
             field(this, "Seu custo por operação em BTCUSDT (spread + taxas, US$ por 1 BTC)", prefs.costBtc.toString()) { prefs.costBtc = num(it, 6.4).toFloat() }
-            field(this, "Seu custo por operação em XAUUSD (US$ por onça)", prefs.costGold.toString()) { prefs.costGold = num(it, 0.3).toFloat() } }, lp(12))
+            field(this, "Seu custo por operação em XAUUSD (US$ por onça)", prefs.costGold.toString()) { prefs.costGold = num(it, 0.3).toFloat() }
+            field(this, "Prazo máximo de cada decisão (milissegundos, 20 a 5000)", prefs.deadlineMs.toString()) { prefs.deadlineMs = num(it, 250.0).toInt().coerceIn(20, 5000) }
+            addView(tv("Decisão que passa do prazo é entregue marcada como FORA DO PRAZO e, até o candle fechar, os dois leitores mais pesados respondem do último candle fechado.", 11f, Kit.MUTED), lp(4)) }, lp(12))
         col.addView(card().apply { addView(cap("CENTRAL DE RISCO")); val r = prefs.risk
             addView(tv("Valores em US$ por unidade do ativo (1 BTC, 1 onça); 0 desliga o limite. Os limites só suspendem NOVAS entradas: uma operação aberta é acompanhada até o fim. O perfil Agressivo não passa por cima de nenhum deles. O Tony não conhece o tamanho da sua posição: multiplique pelo seu lote (0,01 lote de BTC = 1/100).", 11.5f, Kit.MUTED), lp(6))
             toggle(this, "Pausar o Tony (sem novas entradas)", r.paused) { prefs.risk = prefs.risk.copy(paused = it) }

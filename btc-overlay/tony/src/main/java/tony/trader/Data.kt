@@ -60,6 +60,10 @@ class TonyPrefs(ctx: Context) {
     fun state(sym: String) = s("state_$sym", ""); fun saveState(sym: String, v: String) { p.edit().putString("state_$sym", v).commit() }
     fun journal(sym: String) = s("journal_$sym", ""); fun saveJournal(sym: String, v: String) = set("journal_$sym", v)
     var memory: String get() = s("memory", ""); set(v) = set("memory", v)
+    // ---- SUPREME 3.0: the review memory and the specialists' memory, per asset; the decision deadline in milliseconds ----
+    fun supreme(sym: String) = s("supreme_$sym", ""); fun saveSupreme(sym: String, v: String) = set("supreme_$sym", v)
+    fun specialists(sym: String) = s("specialists_$sym", ""); fun saveSpecialists(sym: String, v: String) = set("specialists_$sym", v)
+    var deadlineMs: Int get() = i("deadlineMs", 250); set(v) = set("deadlineMs", v)
     // ---- floating window ----
     var floatOn: Boolean get() = b("floatOn", true); set(v) = set("floatOn", v)
     var floatX: Int get() = i("floatX", 24); set(v) = set("floatX", v)

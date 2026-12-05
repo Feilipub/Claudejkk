@@ -349,7 +349,8 @@ class MarketCenter(val inst: Instrument) {
         if (health.connected != wasConn) { ev(now, if (health.connected) "RECONECTADO" else "CONEXÃO PERDIDA", if (health.connected) "a fonte voltou a entregar dados" else "a fonte parou de responder; reconexão automática em andamento"); wasConn = health.connected }
         if (health.stale != wasStale) { ev(now, if (health.stale) "DADOS ATRASADOS" else "DADOS EM DIA", if (health.stale) "última atualização há ${health.ageMs / 1000} s" else "atualizações voltaram ao normal"); wasStale = health.stale }
         if (gaps != lastGaps) { if (gaps > lastGaps) ev(now, "LACUNA", "$gaps minuto(s) faltando no histórico M1 em memória"); lastGaps = gaps }
-        val an = anomalies.joinToString("; "); if (an != lastAnom) { if (an.isNotEmpty()) ev(now, "ANOMALIA", an); lastAnom = an }
+        val an = anomalies.joinToString("; "); val anKey = an.replace(Regex("[0-9.,]+"), "#") // the same anomaly with a different number is still the same event
+        if (anKey != lastAnom) { if (an.isNotEmpty()) ev(now, "ANOMALIA", an); lastAnom = anKey }
         if (wide != wasWide) { ev(now, if (wide) "SPREAD ELEVADO" else "SPREAD NORMAL", "spread de ${TonyFmt.n(spread, 2)} (limite ${TonyFmt.n(inst.maxSpread, 2)})"); wasWide = wide }
         var ok = 0; var of = 0
         fun q(b: Boolean) { of++; if (b) ok++ }
