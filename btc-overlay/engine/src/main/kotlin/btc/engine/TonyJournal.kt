@@ -6,7 +6,7 @@ import kotlin.math.max
 enum class TonyExit(val label: String, val text: String) {
     TARGET("TARGET EXIT", "alvo alcançado"), PROTECTIVE("PROTECTIVE EXIT", "stop atingido"), MOMENTUM("MOMENTUM EXIT", "momentum acabou antes do alvo"),
     INVALIDATION("INVALIDATION EXIT", "tese invalidada"), TIME("TIME EXIT", "tempo da ideia encerrado"), COST("COST EXIT", "operação parada: o que resta não paga o custo de esperar"),
-    USER("SAÍDA INFORMADA", "saída informada pelo usuário"), OFFLINE("ENCERRADA OFFLINE", "encerrada enquanto o app estava fechado"), NO_DATA("SEM DADOS", "acompanhamento encerrado sem dados"),
+    MASTER("EXIT MASTER", "saída recomendada para proteger o lucro"), USER("SAÍDA INFORMADA", "saída informada pelo usuário"), OFFLINE("ENCERRADA OFFLINE", "encerrada enquanto o app estava fechado"), NO_DATA("SEM DADOS", "acompanhamento encerrado sem dados"),
 }
 
 /**

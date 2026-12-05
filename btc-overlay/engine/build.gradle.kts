@@ -7,5 +7,5 @@ dependencies {
     testImplementation(kotlin("test"))
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
 }
-tasks.test { useJUnitPlatform() }
+tasks.test { useJUnitPlatform(); maxHeapSize = "2g" }
 application { mainClass.set("btc.engine.BacktestKt"); applicationDefaultJvmArgs = listOf("-Xmx6g") }

@@ -122,6 +122,13 @@ class TraderTony(val inst: Instrument, profile: TonyProfile, val model: TonyMode
         val t = journal.trades.lastOrNull() ?: return false; if (t.simulated || !t.realExit.isNaN()) return false
         journal.replaceLast(t.copy(realExit = price, trace = t.trace + "saída real informada pelo usuário a ${TonyFmt.px(price)}")); return true }
 
+    /**
+     * SUPREME 3.0 — Exit Master recommends leaving the open operation on the closed candle [f], for the recorded reason [why]. The close
+     * goes through the same path as every other exit (journal, trace, streaks). Returns the trade and the messages, or null with nothing open.
+     */
+    fun masterExit(f: TonyFrame, why: String, now: Long): Pair<TonyTrade, List<TonyMessage>>? { val o = op ?: return null; if (!f.closed || f.time <= o.bar) return null
+        val out = ArrayList<TonyMessage>(1); val t = close(o, f.price, TonyExit.MASTER, why, now, f, false, true, out); phase = TonyPhase.TRADE_CLOSED; return t to out }
+
     // ---------------------------------------------------------------- persistence
     /** The whole state as two lines of text: enough to resume an open operation after the app is closed. The journal is saved apart ([TonyJournal.save]). */
     fun save(): String = listOf("TONY1", inst.symbol, profile.name, config.save().replace(';', '^'), lastKey, lastOpBar, lastStepBar, lossDir, lossBar, lossStreak, winStreak, lastConsDir, started, lastEligible).joinToString("|") + "\n" + (op?.save() ?: "")
@@ -375,7 +382,7 @@ class TraderTony(val inst: Instrument, profile: TonyProfile, val model: TonyMode
         op = null; candidate = null; progressState = null
         val ctx = when (kind) { TonyExit.PROTECTIVE -> 0; TonyExit.INVALIDATION -> 1; TonyExit.MOMENTUM -> 2; TonyExit.TIME, TonyExit.COST -> 3; else -> 4 }
         out += if (kind == TonyExit.TARGET) voice.say(now, inst.symbol, TonyComm.ALVO_ALCANCADO, "ALVO ALCANÇADO — OPERAÇÃO ENCERRADA", "$why. $result", o.dir, o.id)
-            else voice.say(now, inst.symbol, TonyComm.SAIDA, if (kind == TonyExit.NO_DATA || kind == TonyExit.OFFLINE || kind == TonyExit.USER) "OPERAÇÃO ENCERRADA" else "SAIA DA OPERAÇÃO", "${kind.text}: $why. $result", o.dir, o.id, ctx)
+            else voice.say(now, inst.symbol, TonyComm.SAIDA, if (kind == TonyExit.NO_DATA || kind == TonyExit.OFFLINE || kind == TonyExit.USER) "OPERAÇÃO ENCERRADA" else if (kind == TonyExit.MASTER) "SAÍDA RECOMENDADA — SAIA DA OPERAÇÃO" else "SAIA DA OPERAÇÃO", "${kind.text}: $why. $result", o.dir, o.id, ctx)
         return done
     }
 

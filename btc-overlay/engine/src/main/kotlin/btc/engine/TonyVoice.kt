@@ -5,6 +5,8 @@ enum class TonyComm(val label: String) {
     ANALISANDO("ANALISANDO"), OPORTUNIDADE("OPORTUNIDADE IDENTIFICADA"), ENTRADA("ENTRADA"), ANDAMENTO("OPERAÇÃO EM ANDAMENTO"), ALVO_PROXIMO("ALVO PRÓXIMO"),
     RISCO("RISCO DE REVERSÃO"), SAIDA("SAÍDA"), PROXIMA("PRÓXIMA OPERAÇÃO"), SEM_OPORTUNIDADE("SEM OPORTUNIDADE"),
     ALVO_ATUALIZADO("PROJEÇÃO ATUALIZADA"), ALVO_ALCANCADO("ALVO ALCANÇADO"), PASSOU("ENTRADA PERDIDA"), DADOS("DADOS ATRASADOS"), DISCORDA("TONY DISCORDA"),
+    /** SUPREME 3.0: said by the layer above the core (priority opportunities and Exit Master). */
+    FORMACAO("OPORTUNIDADE EM FORMAÇÃO"), PROTEGER("PROTEJA O LUCRO"), MOMENTUM("MOMENTUM ENFRAQUECENDO"), ALVO_ATINGIDO("ALVO ATINGIDO"),
 }
 
 /** How much personality goes with a command. It never changes the command, the reason or any rule. */
@@ -58,7 +60,7 @@ class TonyVoice(var intensity: TonyIntensity = TonyIntensity.NORMAL) {
                 listOf("Agora temos algo interessante. Estou avaliando a entrada.", "Tem coisa se armando aqui. Quero ver confirmar.", "Não vou entrar por impulso. Quero o preço trabalhando a nosso favor.", "Isso merece atenção. Ainda falta uma peça.")),
             TonyComm.ENTRADA to listOf(
                 // 0: entry at a confirmed or precision point
-                listOf("Vamos nessa. {S} identificada.", "É agora. {S} com fundamento, não com pressa.", "O ponto que eu esperava apareceu. {S}.", "Entrada limpa. {S} com alvo e stop definidos."),
+                listOf("Agora temos uma oportunidade. {S}.", "Vamos nessa. {S} identificada.", "É agora. {S} com fundamento, não com pressa.", "O ponto que eu esperava apareceu. {S}.", "Entrada limpa. {S} com alvo e stop definidos."),
                 // 1: the Oráculo points the other way
                 listOf("O Oráculo aponta o outro lado. Eu li diferente e assumo a minha leitura: {S}.", "Discordo do Oráculo aqui. A minha conta fecha em {s}."),
                 // 2: early entry
@@ -98,7 +100,7 @@ class TonyVoice(var intensity: TonyIntensity = TonyIntensity.NORMAL) {
                 listOf("Sem dados eu não invento preço. Acompanhamento encerrado.", "Fiquei sem ver o mercado. Não vou fingir que sei o resultado.")),
             TonyComm.PROXIMA to listOf(
                 // 0: nothing in sight yet
-                listOf("Encerramos uma. Agora vamos procurar a próxima oportunidade.", "Página virada. O scanner não parou um segundo.", "Próxima. O mercado sempre oferece outra; eu só aceito a boa."),
+                listOf("Operação encerrada. Vamos procurar a próxima.", "Encerramos uma. Agora vamos procurar a próxima oportunidade.", "Página virada. O scanner não parou um segundo.", "Próxima. O mercado sempre oferece outra; eu só aceito a boa."),
                 // 1: something already being watched
                 listOf("Encerramos uma e já tem outra na mira.", "Mal fechei e já tem candidato. Vou conferir sem pressa."),
                 // 2: after three wins in a row
@@ -109,6 +111,17 @@ class TonyVoice(var intensity: TonyIntensity = TonyIntensity.NORMAL) {
                 listOf("Essa entrada já passou. Não vou perseguir o mercado. Procurando o próximo ponto.", "O ponto ficou para trás. Entrada perdida não vira entrada atrasada.", "Passou. Correr atrás de preço é pagar mais caro pelo mesmo risco.")),
             TonyComm.DADOS to listOf(
                 listOf("Dados atrasados. Mantenho os níveis e não invento preço.", "Fiquei sem sinal do mercado. Nada de decisão no escuro.")),
+            TonyComm.FORMACAO to listOf(
+                // 0: confirmed setup in formation
+                listOf("Fica atento. O mercado está mostrando alguma coisa.", "Não entra por ansiedade. Espera o preço confirmar.", "Tem jogo se armando. Mão fora do botão até eu mandar.", "Vi o movimento nascer. Agora quero a prova."),
+                // 1: strong setup in formation
+                listOf("Isso aqui é forte. Olho na tela: se confirmar, eu aviso na hora.", "Movimento com cara de coisa séria. Ainda não é entrada. Fica pronto.", "Quase lá. Falta a confirmação e eu não abro mão dela.")),
+            TonyComm.PROTEGER to listOf(
+                listOf("Protege o lucro. Não entrega o que conquistou.", "Já ganhamos terreno. Não devolve de graça.", "Lucro aberto não é lucro. Protege.")),
+            TonyComm.MOMENTUM to listOf(
+                listOf("O fôlego diminuiu. Atenção redobrada.", "A força está saindo do movimento. Eu estou vendo.", "Perdeu ritmo. Ainda dentro, mas de olho na porta.")),
+            TonyComm.ALVO_ATINGIDO to listOf(
+                listOf("Alvo riscado. Seguimos o plano.", "Bateu onde eu marquei. Próximo nível na mira.", "Mais um alvo no bolso. Sem euforia.")),
             TonyComm.DISCORDA to listOf(
                 listOf("O Oráculo virou contra a minha operação. Eu sigo a minha tese enquanto ela valer.", "Oráculo de um lado, eu do outro. Quem decide aqui são os meus níveis.")),
         )

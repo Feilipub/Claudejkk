@@ -91,7 +91,10 @@ class TonyCoreView(val symbol: String, val time: Long, val price: Double, /** Th
                    val tony: TonyView?, val rooms: RoomsView?, val superView: SuperView?, val minds: MindsView?, val oracle: OracleView?, val risk: TonyRiskView,
                    /** Why Tony is not reading the market; empty = reading. */ val blocked: String, /** The dialogue, oldest first. */ val talk: List<TonyMessage>, /** Messages emitted on THIS tick only: deliver each once. */ val said: List<TonyMessage>, val stats: TonyStatsLive, val degraded: String?,
                    /** Speed and acceleration of the last three candles in ATR per candle, signed by the operation's side when one is open. */ val speed: Double, val accel: Double,
-                   /** Microseconds the whole tick took on this device. */ val micros: Long, /** The office of 500 scalpers on the last closed candle; null while it warms up. */ val office: OfficeView? = null)
+                   /** Microseconds the whole tick took on this device. */ val micros: Long, /** The office of 500 scalpers on the last closed candle; null while it warms up. */ val office: OfficeView? = null,
+                   /** SUPREME 3.0: the twelve cores, the decision, Target Master, Exit Master and the debate; null while Tony has no reading. */ val supreme: SupremeView? = null, /** The Market Intelligence Center's report on the data itself. */ val market: MarketReport? = null,
+                   /** The operation closed on this tick by Tony's own rules or by Exit Master. */ val closedTrade: TonyTrade? = null,
+                   /** Modules answered from the last closed candle because the previous decision overran its deadline; empty = everything was computed on this tick. */ val cached: List<String> = emptyList())
 
 /**
  * The pipeline. One instance per instrument. [onCandles] is called by the host's market-data centre on its analysis thread with the
@@ -111,6 +114,12 @@ class TonyCore(val inst: Instrument, profile: TonyProfile, val journal: TonyJour
     private val minds: TraderMinds? by lazy { runCatching { if (btc) TraderMinds() else TraderMinds(MindsModel.neutral(inst.defaultCost)) }.getOrNull() }
     val memory: TraderMemory? by lazy { if (!btc) null else runCatching { TraderMemory(SuperModel.generated.prior) }.getOrNull() }
     private var superSeen = Long.MIN_VALUE; private var stepBar = Long.MIN_VALUE; private var mindsTried = Long.MIN_VALUE
+    /** SUPREME 3.0. */
+    val supreme = TonySupreme(inst, tony); val specialists = SpecialistDesk(); val center = MarketCenter(inst)
+    private var lastSup: SupremeView? = null; private var lastOut: TonyCoreView? = null; private var lastFinger = ""; private var lastAt = 0L; private var overran = false
+    private var keepSv: SuperView? = null; private var keepMv: MindsView? = null; private var debateBar = Long.MIN_VALUE
+    /** Forming-candle updates answered from the previous decision because nothing in the market changed. */
+    var cacheHits = 0L; private set
     private val talk = ArrayList<TonyMessage>(); private var last: TonyView? = null
     val sessionStart = clock()
     /** Providers that failed on the last tick. */
@@ -128,22 +137,37 @@ class TonyCore(val inst: Instrument, profile: TonyProfile, val journal: TonyJour
     fun onCandles(candles: List<Candle>, closed: Boolean, health: TonyHealth, dayStart: Long, spread: Double = Double.NaN, high: Double = Double.NaN, low: Double = Double.NaN, receivedNs: Long = 0, blocked: String = ""): TonyCoreView {
         val t0 = System.nanoTime(); val now = clock(); val lc = candles.lastOrNull(); val failed = ArrayList<String>(); val c = if (cost.isNaN()) inst.defaultCost else cost
         val ok = health.ok && lc != null
+        // ---- smart cache: a forming-candle update with the same prices, health and limits within a second changes no decision ----
+        val finger = if (closed || lc == null) "" else "${lc.openTime}/${lc.close}/${lc.high}/${lc.low}/${candles.size}/${health.ok}/$high/$low/$spread/$blocked/${tony.profile}/${risk.cfg.hashCode()}"
+        val prev = lastOut
+        if (finger.isNotEmpty() && finger == lastFinger && prev != null && now - lastAt < CACHE_MS && now >= lastAt) { cacheHits++
+            return TonyCoreView(prev.symbol, now, prev.price, prev.candles, false, prev.tony, prev.rooms, prev.superView, prev.minds, prev.oracle, prev.risk, prev.blocked, prev.talk, emptyList(), prev.stats, prev.degraded, prev.speed, prev.accel, (System.nanoTime() - t0) / 1000, prev.office, prev.supreme, prev.market, null, prev.cached) }
+        lastFinger = finger; lastAt = now
+        // ---- smart timeout: after a decision that overran its deadline, the two heaviest readers answer from the last closed candle until the next one closes ----
+        val reuse = !closed && overran; val cached = if (reuse) listOf("revisores das salas", "mentes") else emptyList()
         // ---- specialist network: providers of intelligence, none of them commands ----
         val rooms = if (!ok) null else runCatching { if (btc) Rooms.evaluate(candles, now) else Rooms.evaluate(candles, now, emptyMap()) }.onFailure { failed += "salas" }.getOrNull()
-        val sv = if (!ok || !btc) null else memory?.let { mem -> runCatching { SuperRooms.evaluate(candles, lc!!.openTime, memory = mem, closed = closed)?.also { v ->
+        val sv = if (!ok || !btc) null else if (reuse) keepSv else memory?.let { mem -> runCatching { SuperRooms.evaluate(candles, lc!!.openTime, memory = mem, closed = closed)?.also { v ->
             if (closed && lc.openTime > superSeen) { superSeen = lc.openTime; mem.observe(v, lc.close) } } }.onFailure { failed += "revisores" }.getOrNull() }
-        val mv = if (!ok) null else minds?.let { m -> runCatching { m.cost = c
+        val mv = if (!ok) null else if (reuse) keepMv else minds?.let { m -> runCatching { m.cost = c
             val done = if (closed) candles else candles.subList(0, max(0, candles.size - 1)); val dl = done.lastOrNull()
             if (dl != null && dl.openTime > (m.last?.time ?: Long.MIN_VALUE) && dl.openTime != mindsTried) { mindsTried = dl.openTime; val p = m.last
                 if (done.size < RoomCtx.MIN_BARS) m.reset() else if (p != null && dl.openTime == p.time + TraderMinds.BAR_MS) m.step(done) else m.replay(done) }
             if (closed) m.last?.takeIf { it.time == lc!!.openTime } else if (candles.size < RoomCtx.MIN_BARS) null else m.peek(candles) }.onFailure { failed += "mentes" }.getOrNull() }
+        if (closed) { keepSv = sv; keepMv = mv }
+        var panel: SpecialistPanel? = null
         val ov = if (!ok) null else runCatching { oracle.cost = c
-            val up = desk.update(candles, closed, spread, !health.ok, emptyList(), nowMs = now)
+            val up = desk.update(candles, closed, spread, !health.ok, emptyList(), nowMs = now); panel = up.panel
             oracle.update(up.signal, up.panel, up.features, OracleInput(closed, now, rooms = rooms, high = high, low = low)).first.also { oracle.drainTrades() } }.onFailure { failed += "Oráculo" }.getOrNull()
         // ---- evidence in Tony's shape ----
         val ev = ArrayList<TonyEvidence>()
         mv?.machines?.all?.forEach { m -> if (m.available) ev += TonyEvidence("Máquina " + m.name, if (m.directional) m.dir else 0, 0.5) }
         ov?.council?.let { cv -> cv.interpreters.forEach { n -> ev += TonyEvidence(n.who.label, if (n.stance == CouncilStance.FAVOR) cv.side else if (n.stance == CouncilStance.CONTRA) -cv.side else 0, 0.5, false, n.text) } }
+        // ---- the 50 specialists: memory, assistants and debate on every closed candle; the conclusion is evidence, never a command ----
+        val pn = panel
+        if (ok && closed && pn != null && lc!!.openTime > debateBar) { debateBar = lc.openTime; runCatching { TonyFrame.build(candles, true, TonySources.NONE, rooms, Double.NaN)?.let { specialists.onClosed(pn, it) } }.onFailure { failed += "debate dos especialistas" } }
+        val debate = specialists.view
+        if (debate != null && lc != null && lc.openTime - debate.time <= 120_000L) ev += TonyEvidence("Debate dos 50 especialistas", debate.conclusion, debate.quality, false, debate.conclusionText)
         // ---- risk command centre: its blocks reach Tony as a veto on NEW entries ----
         val degraded = runCatching { TonyMemory.degraded(journal, inst.symbol, tony.profile, cost) }.getOrNull()
         val rv = runCatching { risk.check(journal, inst.symbol, cost, now, dayStart, sessionStart, spread, last?.frame?.atrRatio ?: Double.NaN, last?.scanner?.plan?.stopDist ?: Double.NaN, degraded) }.getOrDefault(TonyRiskView.NONE)
@@ -153,11 +177,18 @@ class TonyCore(val inst: Instrument, profile: TonyProfile, val journal: TonyJour
         val tv = runCatching { if (closed) { if (lc != null && lc.openTime <= stepBar) last else { if (lc != null) stepBar = lc.openTime; tony.step(inp) } } else tony.peek(inp) }.onFailure { failed += "Tony" }.getOrNull()
         val fresh = tv != null && tv !== last
         if (fresh) { talk.addAll(tv!!.messages); while (talk.size > TALK) talk.removeAt(0) }
-        last = tv ?: last; down = failed
-        val f = tv?.frame; val d = tv?.op?.dir ?: tv?.side ?: 0; val sg = if (d != 0) d else 1
+        last = tv ?: last
+        // ---- SUPREME 3.0: cores, Target Master, Exit Master and the decision, on the tick Tony just decided ----
+        val market = runCatching { center.update(candles, health, spread, now) }.getOrNull()
+        val sup = if (!fresh) lastSup else runCatching { supreme.read(SupremeInput(candles, now, tv!!, rv, spread, cost, t0, receivedNs, debate)) }.onFailure { failed += "SUPREME" }.getOrNull()
+        if (fresh && sup != null) { talk.addAll(sup.messages); while (talk.size > TALK) talk.removeAt(0) }
+        lastSup = sup ?: lastSup; down = failed
+        val said = if (!fresh) emptyList() else tv!!.messages + (sup?.messages ?: emptyList())
+        val f = tv?.frame; val d = tony.op?.dir ?: tv?.side ?: 0; val sg = if (d != 0) d else 1; val micros = (System.nanoTime() - t0) / 1000
+        if (!closed) overran = micros > supreme.deadlineMicros else overran = false
         return TonyCoreView(inst.symbol, now, lc?.close ?: Double.NaN, candles.takeLast(CHART), closed, tv, rooms, sv, mv, ov, rv,
-            blocked.ifEmpty { if ("Tony" in failed) "erro de análise no Tony" else tv?.health ?: "sem leitura" }, ArrayList(talk), if (fresh) tv!!.messages else emptyList(), TonyStatsLive.of(journal, cost, inst.symbol, null), degraded,
-            if (f == null) Double.NaN else f.speed * sg, if (f == null) Double.NaN else f.accel * sg, (System.nanoTime() - t0) / 1000, tony.office.view)
+            blocked.ifEmpty { if ("Tony" in failed) "erro de análise no Tony" else tv?.health ?: "sem leitura" }, ArrayList(talk), said, TonyStatsLive.of(journal, cost, inst.symbol, null), degraded,
+            if (f == null) Double.NaN else f.speed * sg, if (f == null) Double.NaN else f.accel * sg, micros, tony.office.view, sup, market, if (fresh) (sup?.closed ?: tv?.closed) else null, cached).also { lastOut = it }
     }
-    companion object { const val TALK = 60; const val CHART = 90 }
+    companion object { const val TALK = 60; const val CHART = 90; const val CACHE_MS = 1000L }
 }
