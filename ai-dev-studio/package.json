@@ -1,0 +1,16 @@
+{
+  "name": "ai-dev-studio",
+  "version": "1.0.0",
+  "description": "AI Dev Studio — multi-agent software factory: a CTO orchestrator and ten offices that plan, code, review, test and build real projects in isolated git worktrees.",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=20" },
+  "bin": { "ai-dev-studio": "server/index.js" },
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0"
+  }
+}
