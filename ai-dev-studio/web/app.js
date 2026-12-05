@@ -100,15 +100,16 @@ function connect() {
 function gate() {
   $nav.hidden = true; current = null;
   const pass = h('input', { type: 'password', placeholder: state.configured ? 'Senha do dono' : 'Crie a senha do dono (mín. 8 caracteres)', autocomplete: state.configured ? 'current-password' : 'new-password' });
+  const token = state.setupToken ? h('input', { type: 'password', placeholder: 'Código de instalação', autocomplete: 'off', style: 'margin-bottom:8px' }) : null;
   const go = act(async () => {
-    await api('POST', state.configured ? 'login' : 'setup', { passphrase: pass.value });
+    await api('POST', state.configured ? 'login' : 'setup', { passphrase: pass.value, token: token?.value });
     state.authed = true; state.configured = true; connect(); route();
   });
   pass.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(e); });
   $app.replaceChildren(h('div.gate', h('div.card', h('div.brand', 'AI DEV STUDIO'), h('div.hero', 'Sua empresa de desenvolvimento com IA'),
     h('p.tag', 'One owner · Multiple AI teams'),
     h('p.mute', { style: 'margin-top:14px' }, state.configured ? 'Entre para abrir o cofre de credenciais e o estúdio.' : 'Primeiro acesso. Esta senha protege o estúdio e criptografa as chaves de API. Não há como recuperá-la.'),
-    pass, h('div', { style: 'height:10px' }), h('button.primary', { style: 'width:100%', onclick: go }, state.configured ? 'Entrar' : 'Criar e entrar'))));
+    token, pass, h('div', { style: 'height:10px' }), h('button.primary', { style: 'width:100%', onclick: go }, state.configured ? 'Entrar' : 'Criar e entrar'))));
   pass.focus();
 }
 

@@ -18,7 +18,7 @@ RUN npm ci --omit=dev --no-audit --no-fund
 COPY server ./server
 COPY web ./web
 
-ENV STUDIO_HOME=/data STUDIO_HOST=0.0.0.0 STUDIO_PORT=4780 STUDIO_IN_CONTAINER=1
+ENV STUDIO_HOME=/data STUDIO_HOST=0.0.0.0 STUDIO_IN_CONTAINER=1
 RUN mkdir -p /data && chown studio:studio /data
 USER studio
 VOLUME /data

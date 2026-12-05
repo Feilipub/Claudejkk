@@ -17,7 +17,9 @@ import { describeOffices } from './offices.js';
 import { runCommand, classify, jail, isolationReport } from './sandbox.js';
 
 const WEB = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'web');
-const PORT = Number(process.env.STUDIO_PORT || 4780);
+const PORT = Number(process.env.STUDIO_PORT || process.env.PORT || 4780);
+// On a public host, the first visitor must not be able to claim the studio: creating the owner then needs this token.
+const SETUP_TOKEN = process.env.STUDIO_SETUP_TOKEN || '';
 const HOST = process.env.STUDIO_HOST || '127.0.0.1';
 const SESSION_MS = 12 * 3600 * 1000;
 
@@ -39,10 +41,10 @@ function authed(req) {
   if (!exp || exp < Date.now()) { if (t) sessions.delete(t); return false; }
   return true;
 }
-function openSession(res) {
+function openSession(res, req) {
   const t = crypto.randomBytes(32).toString('hex');
   sessions.set(t, Date.now() + SESSION_MS);
-  res.setHeader('Set-Cookie', `studio=${t}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MS / 1000}`);
+  res.setHeader('Set-Cookie', `studio=${t}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MS / 1000}${req?.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''}`);
 }
 
 async function body(req, limit = 4_000_000) {
@@ -103,11 +105,17 @@ async function api(req, res, url) {
   const seg = url.pathname.split('/').filter(Boolean).slice(1); // after "api"
   const q = url.searchParams;
 
-  if (seg[0] === 'state' && m === 'GET') return send(res, 200, { configured: vault.exists(), authed: authed(req), unlocked: vault.unlocked() });
+  if (seg[0] === 'state' && m === 'GET') return send(res, 200, { configured: vault.exists(), authed: authed(req), unlocked: vault.unlocked(), setupToken: !!SETUP_TOKEN && !vault.exists() });
   if (seg[0] === 'setup' && m === 'POST') {
     if (vault.exists()) throw new HttpError(409, 'O dono já foi configurado.');
-    vault.setup((await body(req)).passphrase);
-    openSession(res);
+    const b = await body(req);
+    if (SETUP_TOKEN) {
+      if (Date.now() < lockedUntil) throw new HttpError(429, 'Muitas tentativas. Aguarde 30 segundos.');
+      const given = Buffer.from(String(b.token || '')); const want = Buffer.from(SETUP_TOKEN);
+      if (given.length !== want.length || !crypto.timingSafeEqual(given, want)) { if (++failures >= 5) { failures = 0; lockedUntil = Date.now() + 30_000; } throw new HttpError(403, 'Código de instalação incorreto.'); }
+    }
+    vault.setup(b.passphrase);
+    openSession(res, req);
     return send(res, 200, { ok: true });
   }
   if (seg[0] === 'login' && m === 'POST') {
@@ -117,7 +125,7 @@ async function api(req, res, url) {
       throw new HttpError(401, 'Senha incorreta.');
     }
     failures = 0;
-    openSession(res);
+    openSession(res, req);
     return send(res, 200, { ok: true });
   }
   if (!authed(req)) throw new HttpError(401, 'Entre com a senha do dono.');
