@@ -510,3 +510,22 @@ Regra escolhida: Reversão 2 min. No período de teste, entrando 2 s depois do s
 
 Limites: um único período; preço da fonte, não da IQ Option; sem atraso da plataforma além do atraso simulado; ativos OTC da IQ Option não têm dado público e não podem ser medidos.
 
+
+## A fonte ao vivo do app: EURUSDT da Binance
+
+O app "Sinal 30s" foi pedido sem cadastro em provedor de cotações. A única cotação de EUR/USD em tempo real e sem chave que pôde ser
+testada daqui é o par EURUSDT da Binance. O que foi verificado sobre ela:
+
+- **Histórico de 60 dias em barras de 1 segundo (último negócio):** o preço muda em 7% dos segundos e 54% das janelas de 30 segundos
+  terminam empatadas. A regra de reversão "acerta" de 57% a 67% ali, mas isso é o último negócio alternando entre compra e venda num par
+  de passo de 1 pip (bid-ask bounce), não previsão: nos ticks reais de EUR/USD a mesma regra fica em 51%. Por isso esses números **não**
+  são usados nem mostrados no app.
+- **O app lê o meio entre a melhor compra e a melhor venda** (`bookTicker`), que não tem esse efeito. A Binance não guarda histórico do
+  livro, então não existe medição dos sinais nessa série; o app aplica a regra medida no EUR/USD real e diz isso na tela.
+- **Teste ao vivo de 6 minutos (domingo, 22:27 UTC, logo após a abertura do câmbio):** conexão e relógio funcionaram, 357 segundos
+  seguidos sem falha, e o meio mudou **1 vez**. Em horário parado a fonte fica imóvel; nesses candles o app usa a janela maior da mesma
+  regra (leitura marcada como fraca) ou diz que não há nada para ler.
+- Conclusão: é uma aproximação grosseira. Para sinais de 30 segundos em pares de moedas de verdade é preciso uma fonte de ticks de
+  câmbio (conta gratuita em provedor), e mesmo com ela o acerto medido acima é de cerca de 51%, abaixo do empate.
+
+Reproduzir o teste ao vivo: `java -cp <classes>:<okhttp>:<okio>:<kotlin-stdlib> btc.engine.SecondFeedProbeKt EURUSDT 360 mid`.

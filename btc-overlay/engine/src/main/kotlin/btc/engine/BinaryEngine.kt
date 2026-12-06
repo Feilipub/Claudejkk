@@ -89,11 +89,17 @@ object BinaryEngine {
             return r.label + ": " + (if (r.family.flow) "${TonyFmt.n((raw + 0.5) * 100, 0)}% das mudanças de preço foram para cima" else "preço andou ${String.format(java.util.Locale("pt", "BR"), "%+.2f", raw)}") + " → " + (if (sign(x) > 0) "ACIMA" else if (sign(x) < 0) "ABAIXO" else "sem lado") }
         reasons += say(primary, pv); reasons += say(secondary, qv) + (if (dir != 0) (if (agree) " (confirma)" else " (não confirma)") else "")
         var note = ""
-        if (dir == 0) { dir = sign(qv); note = if (dir != 0) "regra principal sem leitura; lado da segunda regra" else "preço e fluxo parados: nada para ler" }
+        if (dir == 0) { dir = sign(qv); if (dir != 0) note = "regra principal sem leitura; lado da segunda regra" }
+        // a price that stood still in the rule's window still moved before it: the same family on longer windows gives a side, marked as the weakest reading
+        if (dir == 0 && !primary.family.flow) for (k in KS) if (k > primary.k) { val x = value(c, cv, cb, e, BinRule(primary.family, k)); if (x != 0.0) { dir = sign(x); val r = BinRule(primary.family, k); reasons += say(r, x) + " (janela maior: leitura fraca)"; note = "preço parado na janela da regra; lado pela janela de ${r.label.substringAfter(' ')}"; break } }
+        if (dir == 0) note = "preço parado há 5 minutos: nada para ler"
         return BinarySignal(minuteEnd, dir, c[e], if (dir == 0) -1 else cell(st, agree, cut1, cut2), st, agree, reasons, note)
     }
     /** Result of an operation in direction [dir] entered at [entry] and closed at [exit]. An equal price is a tie, reported apart. */
     fun outcome(dir: Int, entry: Double, exit: Double): BinOutcome = if (entry.isNaN() || exit.isNaN() || dir == 0) BinOutcome.UNKNOWN else if (exit == entry) BinOutcome.TIE else if ((exit - entry) * dir > 0) BinOutcome.WIN else BinOutcome.LOSS
+    /** Whether the currency market is open at [t] (ms, UTC): it closes on Friday at 22:00 UTC and reopens on Sunday at 22:00 UTC. Outside it brokers quote only their own OTC prices. */
+    fun fxOpen(t: Long): Boolean { val day = ((t / 86_400_000L) + 4) % 7; val hour = (t % 86_400_000L) / 3_600_000L   // 0 = Sunday
+        return when (day.toInt()) { 6 -> false; 5 -> hour < 22; 0 -> hour >= 22; else -> true } }
     /** Hit rate needed to break even at [payout] (0.85 = 85%), ties refunded. */
     fun breakEven(payout: Double) = 1.0 / (1.0 + payout)
     /** Expected result per 1 unit staked at hit rate [hit] and [payout]. */

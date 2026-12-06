@@ -34,8 +34,8 @@ class SignalService : Service() {
     override fun onCreate() { super.onCreate(); prefs = BinPrefs(this); channels(); foreground("Ligando…")
         tone = runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90) }.getOrNull()
         val t = HandlerThread("sinal30-desk").also { it.start() }; thread = t; val w = Handler(t.looper); worker = w
-        val d = BinaryDesk(BinaryStats.pairs[BinHub.SYMBOL], prefs.delaySec); runCatching { d.restore(prefs.history) }; desk = d
-        val f = SecondFeed(BinHub.SYMBOL, { s -> w.post { d.onSecond(s) } }, { p, _ -> w.post { d.onPrice(p) } }); feed = f; f.start()
+        val d = BinaryDesk(BinaryStats.pairs[BinHub.STATS], prefs.delaySec, fxHours = true); runCatching { d.restore(prefs.history) }; desk = d
+        val f = SecondFeed(BinHub.SYMBOL, { s -> w.post { d.onSecond(s) } }, { p, _ -> w.post { d.onPrice(p) } }, mid = true); feed = f; f.start()
         BinHub.running = true; BinHub.service = this; w.post(loop); applyFloat() }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int { if (intent?.action == ACTION_STOP) { stopSelf(); return START_NOT_STICKY }; return START_STICKY }
     override fun onDestroy() { destroyed = true; worker?.removeCallbacksAndMessages(null); runCatching { feed?.stop() }; thread?.quitSafely(); desk?.let { runCatching { prefs.history = it.save() } }
@@ -44,10 +44,10 @@ class SignalService : Service() {
     private var lastNote = ""
     private val loop = object : Runnable { override fun run() { if (destroyed) return
         runCatching { val f = feed ?: return@runCatching; val d = desk ?: return@runCatching; d.delaySec = prefs.delaySec
-            val v = d.tick(f.now()); BinHub.view = v; BinHub.connected = f.connected; BinHub.synced = f.synced; BinHub.note = f.note; BinHub.latencyMs = f.latencyMs; BinHub.reconnects = f.reconnects
+            val v = d.tick(f.now()); BinHub.view = v; BinHub.connected = f.connected; BinHub.synced = f.synced; BinHub.note = f.note; BinHub.latencyMs = f.latencyMs; BinHub.reconnects = f.reconnects; BinHub.spread = f.spread
             d.fresh?.let { s -> if (s.dir != 0 && f.connected) alert(s.dir) }
             if (d.settled != null) prefs.history = d.save()
-            val line = if (!f.connected) "Sem conexão: " + f.note else (v.signal?.let { Ui.arrow(it.dir) + " · " + BinHub.ASSET } ?: "Aguardando o fechamento do candle")
+            val line = if (!f.connected) "Sem conexão: " + f.note else if (v.marketClosed) "Mercado de câmbio fechado" else (v.signal?.let { Ui.arrow(it.dir) + " · " + BinHub.ASSET } ?: "Aguardando o fechamento do candle")
             if (line != lastNote) { lastNote = line; foreground(line) }
             main.post { float?.update() } }
         worker?.postDelayed(this, 250) } }

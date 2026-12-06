@@ -35,7 +35,7 @@ import java.util.Date
 class MainActivity : Activity() {
     private lateinit var prefs: BinPrefs; private lateinit var col: LinearLayout; private lateinit var scroll: ScrollView
     private val main = Handler(Looper.getMainLooper()); private val hm = SimpleDateFormat("HH:mm", Ui.BR)
-    private val stats: BinPairStats? get() = BinaryStats.pairs[BinHub.SYMBOL]
+    private val stats: BinPairStats? get() = BinaryStats.pairs[BinHub.STATS]
     private val names = listOf("fraca", "média", "forte")
     private var showAll = false
     private val tick = object : Runnable { override fun run() { render(); main.postDelayed(this, 500) } }
@@ -62,12 +62,13 @@ class MainActivity : Activity() {
 
     private fun signalCard(v: BinaryView?, st: BinPairStats?, pay: Double, be: Double) {
         if (!BinHub.running || v == null) { col.addView(card().apply { addView(cap("SINAL")); addView(tv(if (BinHub.running) "Conectando…" else "Desligado", 26f, Ui.MUTED, Ui.BOLD), lp(8))
-            addView(tv(if (BinHub.running) BinHub.note else "Toque em LIGAR. O app lê o preço do EUR/USD segundo a segundo e, no fechamento de cada candle de 1 minuto, diz ACIMA ou ABAIXO para os próximos 30 segundos.", 13f, Ui.MUTED), lp(6)) }, lp(14)); return }
+            addView(tv(if (BinHub.running) BinHub.note else "Toque em LIGAR. O app lê o preço segundo a segundo e, no fechamento de cada candle de 1 minuto, diz ACIMA ou ABAIXO para os próximos 30 segundos.", 13f, Ui.MUTED), lp(6)) }, lp(14)); return }
         val s = v.signal; val a = v.active; val dir = a?.dir ?: s?.dir ?: 0; val color = if (!BinHub.connected) Ui.WARN else Ui.dirColor(dir); val left = ((v.nextAt - v.now) / 1000).coerceAtLeast(0)
         col.addView(card(color).apply {
             addView(LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; addView(cap(if (a != null) "SINAL DAS " + hm.format(Date(a.time)) else "ÚLTIMO SINAL"), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)); addView(tv("preço " + Ui.px(v.price), 12f, Ui.MUTED, Ui.MEDIUM).apply { fontFeatureSettings = "tnum" }) })
             if (!BinHub.connected) { addView(tv("SEM CONEXÃO", 30f, Ui.WARN, Ui.BOLD), lp(10)); addView(tv(BinHub.note + ". Sem preço ao vivo não há sinal.", 13f, Ui.MUTED), lp(6)); return@apply }
-            if (!v.ready) { addView(tv("AGUARDE", 30f, Ui.MUTED, Ui.BOLD), lp(10)); addView(tv(if (v.note.isNotEmpty()) v.note else "Juntando os últimos 5 minutos de preço (faltam ${v.missing} segundos).", 13f, Ui.MUTED), lp(6)); return@apply }
+            if (v.marketClosed) { addView(tv("MERCADO FECHADO", 28f, Ui.MUTED, Ui.BOLD), lp(10)); addView(tv("O câmbio fecha na sexta às 19h e reabre no domingo às 19h (horário de Brasília). Nesse intervalo a IQ Option só oferece pares OTC, com cotação própria dela, que nenhuma fonte pública mostra: o app não dá sinal para eles.", 13f, Ui.MUTED), lp(6)); return@apply }
+            if (!v.ready) { addView(tv("AQUECENDO", 30f, Ui.MUTED, Ui.BOLD), lp(10)); addView(tv(if (v.note.isNotEmpty()) v.note else "A fonte não guarda histórico do livro de ofertas: o app precisa observar 5 minutos de preço antes do primeiro sinal (faltam ${v.missing} segundos).", 13f, Ui.MUTED), lp(6)); return@apply }
             addView(tv(if (s == null) "AGUARDE" else Ui.arrow(dir), 40f, if (s == null) Ui.MUTED else color, Ui.BOLD), lp(8))
             if (a != null) { val op = ((a.expiryAt - v.now) / 1000).coerceAtLeast(0); val toEntry = ((a.entryAt - v.now) / 1000)
                 addView(tv(if (toEntry > 0) "Entre agora · 30 segundos" else "Operação de 30 s · expira em ${op}s", 15f, Ui.INK, Ui.MEDIUM), lp(4))
@@ -80,6 +81,7 @@ class MainActivity : Activity() {
                 addView(row("Força da leitura", names[s.cell / 2] + (if (s.agree) " · confirmada" else " · sem confirmação")), lp(8))
                 addView(row("Acerto medido de sinais assim", Ui.pct(c[3]) + " em " + c[2].toInt() + " sinais", if (good) Ui.UP else Ui.WARN), lp(8))
                 addView(tv(if (good) "Acima do empate de ${Ui.pct(be)} no teste, mas confira a margem de erro no quadro abaixo." else "ABAIXO do empate de ${Ui.pct(be)} com payout de ${prefs.payout}%: entrar em sinais assim perde dinheiro no longo prazo.", 12f, if (good) Ui.MUTED else Ui.WARN), lp(4))
+                if (s.note.isNotEmpty()) addView(tv(s.note.replaceFirstChar { it.uppercase() } + ".", 12f, Ui.WARN), lp(6))
                 for (r in s.reasons) addView(tv("• $r", 12f, Ui.MUTED), lp(4)) }
         }, lp(14)) }
 
@@ -99,7 +101,8 @@ class MainActivity : Activity() {
             for (k in 0 until 6) { val c = st.cells[k]; val s2 = if (c[2] > 0) Math.sqrt(c[3] * (1 - c[3]) / c[2]) else Double.NaN
                 addView(row(names[k / 2].replaceFirstChar { it.uppercase() } + (if (k % 2 == 0) " · confirmada" else " · sem confirmação"), Ui.pct(c[3]) + " ± " + Ui.pct(s2) + " · " + c[2].toInt(), if (c[3] - 2 * s2 >= be) Ui.UP else if (c[3] >= be) Ui.WARN else Ui.MUTED), lp(5)) }
             addView(row("Regra", st.primary.label + ", segunda: " + st.secondary.label), lp(10))
-            addView(tv("Teste em ${st.period}, fora do período em que a regra foi escolhida (${st.selection}), no preço do EURUSDT da Binance, entrando ${BinaryStats.delaySec} s depois do sinal. A IQ Option usa a cotação dela: em 30 segundos uma diferença mínima troca o resultado, e nada aqui foi medido na IQ Option. Ativos OTC não podem ser medidos.", 11.5f, Ui.MUTED), lp(8))
+            addView(tv("Medido em ticks reais de EUR/USD (Dukascopy), teste em ${st.period}, fora do período em que a regra foi escolhida (${st.selection}), entrando ${BinaryStats.delaySec} s depois do sinal.", 11.5f, Ui.MUTED), lp(8))
+            addView(tv("Atenção: ao vivo o app lê o EURUSDT da Binance, a única cotação sem cadastro. Ela anda em passos de 1 pip e fica parada na maior parte dos segundos, então é uma aproximação grosseira do EUR/USD e os números acima NÃO foram medidos nela. A IQ Option usa a cotação dela: em 30 segundos uma diferença mínima troca o resultado, e nada aqui foi medido na IQ Option.", 11.5f, Ui.WARN), lp(6))
         }, lp(12)) }
 
     private fun tallyRow(l: LinearLayout, name: String, t: BinTally, be: Double) { l.addView(row(name, if (t.n == 0) "nenhum ainda" else "${t.wins} certos · ${t.losses} errados · ${t.ties} empates", Ui.INK), lp(8))
@@ -130,7 +133,7 @@ class MainActivity : Activity() {
             if (on && !Settings.canDrawOverlays(this@MainActivity)) { AlertDialog.Builder(this@MainActivity).setTitle("Permissão sua").setMessage("Para a janela ficar por cima da IQ Option, o Android exige que você mesmo libere \"Sobrepor a outros apps\" para o Sinal 30s. Abro a tela do sistema; depois volte e ligue de novo.")
                 .setPositiveButton("Abrir") { _, _ -> runCatching { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) } }.setNegativeButton("Cancelar", null).show() }
             else { prefs.floating = on; BinHub.service?.applyFloat() } }
-        addView(row("Fonte do preço", "Binance EURUSDT, barras de 1 segundo"), lp(12)); addView(row("Conexão", if (!BinHub.running) "desligado" else if (BinHub.connected) "ao vivo" else BinHub.note, if (BinHub.connected) Ui.UP else Ui.MUTED), lp(6))
-        addView(row("Atraso da fonte", if (BinHub.latencyMs < 0) "não medido" else "${BinHub.latencyMs} ms"), lp(6)); addView(row("Relógio da corretora de dados", if (BinHub.synced) "sincronizado" else "não sincronizado"), lp(6)); addView(row("Reconexões", BinHub.reconnects.toString()), lp(6)) }, lp(12)) }
+        addView(row("Fonte do preço", "Binance EURUSDT, meio entre compra e venda"), lp(12)); addView(row("Spread da fonte", if (BinHub.spread.isNaN()) "–" else Ui.px(BinHub.spread)), lp(6)); addView(row("Conexão", if (!BinHub.running) "desligado" else if (BinHub.connected) "ao vivo" else BinHub.note, if (BinHub.connected) Ui.UP else Ui.MUTED), lp(6))
+        addView(row("Relógio da corretora de dados", if (BinHub.synced) "sincronizado" else "não sincronizado"), lp(6)); addView(row("Reconexões", BinHub.reconnects.toString()), lp(6)) }, lp(12)) }
     private fun aboutCard() { col.addView(tv("Este app não envia ordens, não acessa sua conta e não guarda senha. Ele mostra um lado a cada minuto porque você pediu um sinal por candle; o quadro \"O que foi medido\" diz quanto esses sinais acertaram de verdade. Opção binária de 30 segundos tem valor esperado negativo quando o acerto fica abaixo do empate. Versão 1.0.0.", 11.5f, Ui.DIM), lp(14)) }
 }

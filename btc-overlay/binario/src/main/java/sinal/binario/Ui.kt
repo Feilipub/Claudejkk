@@ -54,7 +54,9 @@ class BinPrefs(ctx: Context) {
 
 /** In-process state shared by the service (writer) and the screens (readers). Each published view is immutable. */
 object BinHub {
-    const val SYMBOL = "EURUSDT"; const val ASSET = "EUR/USD"
+    /** [SYMBOL] = where the live price comes from (Binance, best bid and ask); [STATS] = the measured asset whose rule is applied (real EUR/USD ticks). */
+    const val SYMBOL = "EURUSDT"; const val ASSET = "EUR/USD"; const val STATS = "EURUSD"
+    @Volatile var spread = Double.NaN
     @Volatile var running = false
     @Volatile var view: BinaryView? = null
     @Volatile var connected = false; @Volatile var synced = false; @Volatile var note = ""; @Volatile var latencyMs = -1L; @Volatile var reconnects = 0

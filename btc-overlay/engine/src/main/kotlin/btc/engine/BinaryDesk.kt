@@ -20,13 +20,13 @@ class BinTally(val wins: Int, val losses: Int, val ties: Int) {
 }
 
 /** What the screens show. Immutable snapshot. */
-class BinaryView(val now: Long, val price: Double, val signal: BinarySignal?, val active: BinRecord?, val nextAt: Long, val records: List<BinRecord>, val live: BinTally, val liveUser: BinTally, val byCell: List<BinTally>, val seconds: Int, val missing: Int, val ready: Boolean, val note: String)
+class BinaryView(val now: Long, val price: Double, val signal: BinarySignal?, val active: BinRecord?, val nextAt: Long, val records: List<BinRecord>, val live: BinTally, val liveUser: BinTally, val byCell: List<BinTally>, val seconds: Int, val missing: Int, val ready: Boolean, val note: String, val marketClosed: Boolean = false)
 
 /**
  * The desk of the 30-second signals: keeps the last seconds, issues ONE signal at the close of every 1-minute candle and settles it when its
  * 30 seconds are over. It never sends an order and never changes the rule: the rule comes from [stats]. Not thread-safe: one caller thread.
  */
-class BinaryDesk(val stats: BinPairStats?, var delaySec: Int = BinaryStats.delaySec) {
+class BinaryDesk(val stats: BinPairStats?, var delaySec: Int = BinaryStats.delaySec, /** A currency pair: no signal while the currency market is closed. */ val fxHours: Boolean = false) {
     private val secs = java.util.TreeMap<Long, Sec>()
     private val records = ArrayDeque<BinRecord>()
     private var lastMinute = 0L; private var signal: BinarySignal? = null; private var price = Double.NaN
@@ -45,7 +45,9 @@ class BinaryDesk(val stats: BinPairStats?, var delaySec: Int = BinaryStats.delay
     fun tick(now: Long): BinaryView {
         fresh = null; settled = null; val minute = now / 60_000 * 60_000
         // the last second of the minute arrives a moment after the boundary: wait for it, but never more than GRACE_MS
-        if (minute > lastMinute && stats != null && (have(minute) || now - minute >= GRACE_MS)) {
+        val closed = fxHours && !BinaryEngine.fxOpen(now)
+        if (closed) { lastMinute = minute; signal = null }
+        else if (minute > lastMinute && stats != null && (have(minute) || now - minute >= GRACE_MS)) {
             if (lastMinute == 0L && now - minute > LATE_MS) lastMinute = minute // started in the middle of a minute: the first signal is the next close
             else { lastMinute = minute; val s = BinaryEngine.signal(secs.values.toList(), minute, stats); signal = s; fresh = s
                 if (s.dir != 0) { records.addLast(BinRecord(minute, s.dir, s.cell, s.price, delaySec)); while (records.size > MAX_RECORDS) records.removeFirst() } }
@@ -66,7 +68,7 @@ class BinaryDesk(val stats: BinPairStats?, var delaySec: Int = BinaryStats.delay
     fun view(now: Long): BinaryView { val list = records.toList(); val first = now - (BinaryEngine.NEED + 1) * 1000L; val got = secs.tailMap(first, true).size
         val active = list.lastOrNull()?.takeIf { it.outcome == null && now < it.expiryAt + 2_000 }
         return BinaryView(now, price, signal, active, now / 60_000 * 60_000 + 60_000, list.asReversed(), tally(list, false), tally(list.filter { it.userAt != 0L }, true), (0 until 6).map { c -> tally(list.filter { it.cell == c }, false) },
-            secs.size, (BinaryEngine.NEED + 1 - got).coerceAtLeast(0), stats != null && got >= BinaryEngine.NEED + 1 - BinaryEngine.MAX_MISSING, if (stats == null) "este ativo não foi medido pelo laboratório: sem regra, sem sinal" else "") }
+            secs.size, (BinaryEngine.NEED + 1 - got).coerceAtLeast(0), stats != null && got >= BinaryEngine.NEED + 1 - BinaryEngine.MAX_MISSING, if (stats == null) "este ativo não foi medido pelo laboratório: sem regra, sem sinal" else "", fxHours && !BinaryEngine.fxOpen(now)) }
 
     /** One line per record; the seconds are not saved (the feed refills them). */
     fun save(): String = records.joinToString("\n") { r -> listOf(r.time, r.dir, r.cell, r.price, r.delaySec, r.entry, r.exit, r.outcome?.name ?: "", r.userAt, r.userEntry, r.userExit, r.userOutcome?.name ?: "").joinToString(";") }

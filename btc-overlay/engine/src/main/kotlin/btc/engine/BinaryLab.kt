@@ -53,8 +53,10 @@ private fun binaryLabPair(name: String, csv: String, delay: Int): Pair<String, S
     fun tally(rule: BinRule, d: Int, from: Int, to: Int): Tally { val r = Tally(); for (i in from until to) { val e = ends[i]; val s = BinaryEngine.sign(BinaryEngine.value(c, cv, cb, e, rule)); if (s != 0) r.add(s, e, d) }; return r }
     fun pc(x: Double) = if (x.isNaN()) "–" else String.format(us, "%.2f%%", x * 100)
     val sel = BinaryEngine.RULES.associateWith { tally(it, delay, 0, half) }
-    val primary = sel.entries.filter { it.value.n >= half / 2 }.maxBy { it.value.hit }.key
-    val secondary = sel.entries.filter { it.key.family.flow != primary.family.flow && it.value.n >= half / 2 }.maxBy { it.value.hit }.key
+    // a rule must speak in at least half of the candles to be chosen; on a market too still for that, the bar drops to a tenth
+    val floor = if (sel.values.any { it.n >= half / 2 }) half / 2 else half / 10
+    val primary = sel.entries.filter { it.value.n >= floor }.maxBy { it.value.hit }.key
+    val secondary = sel.entries.filter { it.key.family.flow != primary.family.flow && it.value.n >= floor / 2 }.maxBy { it.value.hit }.key
     // strength cuts = thirds of the selection period
     val strengths = ArrayList<Double>(); for (i in 0 until half) { val e = ends[i]; val x = BinaryEngine.value(c, cv, cb, e, primary); if (x != 0.0) strengths += BinaryEngine.strength(c, e, primary, x) }
     strengths.sort(); val cut1 = strengths[strengths.size / 3]; val cut2 = strengths[strengths.size * 2 / 3]

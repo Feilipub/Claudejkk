@@ -38,6 +38,7 @@ class BinFloat(private val ctx: Context, private val prefs: BinPrefs) {
     fun hide() { if (!shown) return; runCatching { wm.removeView(root) }; shown = false }
     fun update() { val v = BinHub.view; val s = v?.signal
         if (v == null || !BinHub.connected) { side.text = "SEM CONEXÃO"; side.setTextColor(Ui.WARN); sub.text = ""; bg.setStroke(ctx.dpi(2), Ui.WARN); return }
+        if (v.marketClosed) { side.text = "FECHADO"; side.setTextColor(Ui.MUTED); sub.text = "câmbio abre dom. 19h"; bg.setStroke(ctx.dpi(2), Ui.LINE); return }
         val a = v.active; val left = ((v.nextAt - v.now) / 1000).coerceAtLeast(0)
         if (a != null) { val op = ((a.expiryAt - v.now) / 1000).coerceAtLeast(0); side.text = Ui.arrow(a.dir); side.setTextColor(Ui.dirColor(a.dir)); bg.setStroke(ctx.dpi(2), Ui.dirColor(a.dir)); sub.text = "expira em ${op}s · próximo ${left}s" }
         else { side.text = if (s == null || s.dir == 0) "AGUARDE" else Ui.arrow(s.dir); side.setTextColor(if (s == null || s.dir == 0) Ui.MUTED else Ui.dirColor(s.dir)); bg.setStroke(ctx.dpi(2), Ui.LINE); sub.text = "próximo sinal em ${left}s" } }

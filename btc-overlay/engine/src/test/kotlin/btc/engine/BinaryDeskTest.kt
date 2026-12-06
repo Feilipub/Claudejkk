@@ -41,6 +41,11 @@ class BinaryDeskTest {
         val d = BinaryDesk(st, 2); feed(d, 0, 360); d.tick(t0 + 360_100); val v = d.tick(t0 + 360_000 + 60_000)
         assertEquals(BinOutcome.UNKNOWN, v.records[0].outcome); assertEquals(0, v.live.n)
     }
+    @Test fun noSignalWhileTheCurrencyMarketIsClosed() {
+        val sat = 1_780_704_000_000L + 12 * 3_600_000L; val d = BinaryDesk(st, 2, fxHours = true)
+        for (i in 0 until 360) d.onSecond(Sec(sat + i * 1000L, 1.1 + i * 0.0001, 1.0, 1.0)); val v = d.tick(sat + 360_100)
+        assertNull(d.fresh); assertTrue(v.marketClosed); assertEquals(0, v.records.size)
+    }
     @Test fun historySurvivesSaveAndRestore() {
         val d = BinaryDesk(st, 2); feed(d, 0, 400, 359); d.tick(t0 + 360_100); d.userEntered(t0 + 362_000); d.tick(t0 + 400_000)
         val e = BinaryDesk(st, 2); e.restore(d.save()); val v = e.view(t0 + 400_000)

@@ -12,6 +12,11 @@ import java.util.concurrent.TimeUnit
  * Binance 1-second feed for one symbol: the last [BACKFILL] seconds by REST, then the `kline_1s` WebSocket. The exchange clock is read once per
  * connection so that "now" means the exchange's now. Reconnects with exponential backoff across mirror hosts and refills the hole by REST.
  * [onSecond] receives every closed second (possibly more than once: the consumer keeps one per open time); [onPrice] the last traded price.
+ *
+ * With [mid] = true the feed reads the best bid and ask instead (`bookTicker`) and builds the seconds itself from their middle: a thinly traded
+ * pair's last trade jumps between bid and ask, which looks like a reversal that no other quote of the same asset has. The exchange keeps no
+ * history of the book, so in this mode there is no backfill: the consumer has what was seen since the connection. A second's "volume" is 1 when
+ * the middle changed from the second before and its "buy" part 1 when it rose, the same definition the binary lab uses for currency pairs.
  */
 class SecondFeed(
     private val symbol: String,
@@ -20,6 +25,7 @@ class SecondFeed(
     private val restHosts: List<String> = listOf("https://data-api.binance.vision", "https://api.binance.com", "https://api1.binance.com"),
     private val wsHosts: List<String> = listOf("wss://data-stream.binance.vision", "wss://stream.binance.com:9443"),
     private val clock: () -> Long = System::currentTimeMillis,
+    private val mid: Boolean = false,
 ) {
     private val client = OkHttpClient.Builder().connectTimeout(5, TimeUnit.SECONDS).readTimeout(0, TimeUnit.SECONDS).pingInterval(15, TimeUnit.SECONDS).build()
     private val rest = client.newBuilder().readTimeout(5, TimeUnit.SECONDS).callTimeout(8, TimeUnit.SECONDS).build()
@@ -40,13 +46,25 @@ class SecondFeed(
     /** The exchange's current time as far as this device knows. */
     fun now() = clock() + clockOffset
 
+    @Volatile private var lastMid = Double.NaN; private var prevMid = Double.NaN; private var lastEmitted = 0L
+    /** Spread of the book in price units (NaN in trade mode or before the first quote). */
+    @Volatile var spread = Double.NaN; private set
+    private val bidRe = Regex("\"b\":\"([0-9.]+)\""); private val askRe = Regex("\"a\":\"([0-9.]+)\"")
+
     fun start() { if (running) return; running = true; exec.execute { connect() }
-        exec.scheduleWithFixedDelay({ runCatching { if (running && connected && clock() - lastMessageAt > STALE_MS) { note = "sem dados há ${(clock() - lastMessageAt) / 1000} s: reconectando"; drop() } } }, 2, 2, TimeUnit.SECONDS) }
+        // a quiet book is normal, so in mid mode silence is not staleness: a dead connection is found by the WebSocket ping
+        if (!mid) exec.scheduleWithFixedDelay({ runCatching { if (running && connected && clock() - lastMessageAt > STALE_MS) { note = "sem dados há ${(clock() - lastMessageAt) / 1000} s: reconectando"; drop() } } }, 2, 2, TimeUnit.SECONDS)
+        else exec.scheduleAtFixedRate({ runCatching { emitSeconds() } }, 200, 200, TimeUnit.MILLISECONDS) }
+    /** Mid mode: closes every second that ended since the last call with the middle price in force at its end. Nothing is emitted while disconnected. */
+    private fun emitSeconds() { val m = lastMid; if (!running || !connected || m.isNaN()) { lastEmitted = 0L; return }
+        val open = now() / 1000 * 1000 - 1000; if (lastEmitted == 0L) { lastEmitted = open - 1000; prevMid = m }
+        while (lastEmitted < open) { lastEmitted += 1000; onSecond(Sec(lastEmitted, m, if (m != prevMid) 1.0 else 0.0, if (m > prevMid) 1.0 else 0.0)); prevMid = m } }
     fun stop() { running = false; generation++; runCatching { ws?.cancel() }; exec.shutdownNow(); client.dispatcher.executorService.shutdown(); client.connectionPool.evictAll() }
 
     private fun get(path: String): String? { for (h in restHosts) { val r = runCatching { rest.newCall(Request.Builder().url(h + path).build()).execute().use { if (it.isSuccessful) it.body?.string() else null } }.getOrNull(); if (r != null) return r }; return null }
     private fun backfill(): Boolean {
-        get("/api/v3/time")?.let { Regex("\"serverTime\":(\\d+)").find(it)?.groupValues?.get(1)?.toLongOrNull() }?.let { clockOffset = it - clock(); synced = true }
+        val time = get("/api/v3/time")?.let { Regex("\"serverTime\":(\\d+)").find(it)?.groupValues?.get(1)?.toLongOrNull() }?.also { clockOffset = it - clock(); synced = true }
+        if (mid) return time != null || synced
         val body = get("/api/v3/klines?symbol=$symbol&interval=1s&limit=$BACKFILL") ?: return false; val t = now()
         for ((c, close) in BinanceParse.klines(body)) if (close < t) onSecond(Sec(c.openTime, c.close, c.volume, if (c.takerBuy.isNaN()) 0.0 else c.takerBuy))
         return true
@@ -57,9 +75,11 @@ class SecondFeed(
         if (!running) return; val gen = ++generation
         if (!backfill()) { note = "sem resposta da Binance (REST)"; retry(); return }
         val host = wsHosts[wsIndex++ % wsHosts.size]; note = "abrindo o fluxo ao vivo"
-        ws = client.newWebSocket(Request.Builder().url("$host/ws/${symbol.lowercase()}@kline_1s").build(), object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket, response: Response) { if (gen != generation) return; connected = true; lastMessageAt = clock(); note = "ao vivo" }
+        ws = client.newWebSocket(Request.Builder().url("$host/ws/${symbol.lowercase()}@" + (if (mid) "bookTicker" else "kline_1s")).build(), object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) { if (gen != generation) return; lastMid = Double.NaN; connected = true; lastMessageAt = clock(); note = "ao vivo" }
             override fun onMessage(webSocket: WebSocket, text: String) { if (gen != generation) return
+                if (mid) { val b = bidRe.find(text)?.groupValues?.get(1)?.toDoubleOrNull() ?: return; val a = askRe.find(text)?.groupValues?.get(1)?.toDoubleOrNull() ?: return
+                    if (!(b > 0) || a < b) return; lastMessageAt = clock(); backoff.reset(); lastMid = (a + b) / 2; spread = a - b; onPrice(lastMid, now()); return }
                 val k = BinanceParse.kline(text) ?: return; lastMessageAt = clock(); backoff.reset()
                 if (k.eventTime > 0) latencyMs = (now() - k.eventTime).coerceAtLeast(0)
                 val c = k.candle; onPrice(c.close, if (k.eventTime > 0) k.eventTime else now())

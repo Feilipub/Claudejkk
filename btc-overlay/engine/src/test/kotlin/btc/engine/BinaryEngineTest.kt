@@ -37,6 +37,16 @@ class BinaryEngineTest {
     @Test fun strengthThirdsAndAgreementMakeSixCells() {
         assertEquals(0, BinaryEngine.cell(0.1, true, 0.5, 1.0)); assertEquals(1, BinaryEngine.cell(0.1, false, 0.5, 1.0)); assertEquals(2, BinaryEngine.cell(0.7, true, 0.5, 1.0)); assertEquals(5, BinaryEngine.cell(3.0, false, 0.5, 1.0))
     }
+    @Test fun aPriceStillInTheWindowTakesTheSideOfALongerWindow() {
+        // rose until 100 seconds before the close, then stood still: the 30-second window has nothing, the 2-minute one has a rise to go against
+        val s = BinaryEngine.signal(secs { 1.1 + minOf(it, 300) * 0.00001 }, end, rev, anti, 0.5, 1.0)
+        assertEquals(-1, s.dir); assertTrue(s.note.contains("janela")); assertEquals(1, s.cell)
+    }
+    @Test fun theCurrencyMarketIsClosedFromFridayNightToSundayNight() {
+        val sat = 1_780_704_000_000L                                   // 2026-06-06 00:00 UTC, a Saturday
+        assertTrue(!BinaryEngine.fxOpen(sat + 12 * 3_600_000L)); assertTrue(BinaryEngine.fxOpen(sat - 3 * 3_600_000L)); assertTrue(!BinaryEngine.fxOpen(sat - 1 * 3_600_000L))
+        assertTrue(!BinaryEngine.fxOpen(sat + 45 * 3_600_000L)); assertTrue(BinaryEngine.fxOpen(sat + 46 * 3_600_000L)); assertTrue(BinaryEngine.fxOpen(sat + 72 * 3_600_000L))
+    }
     @Test fun ruleCodesRoundTrip() { for (r in BinaryEngine.RULES) assertEquals(r, BinRule.of(r.code)) }
     @Test fun theLabNeverClaimsAnAssetPaysWithoutMargin() {
         // the generated verdicts must stay honest: an asset whose test hit is below break-even at 85% says so
