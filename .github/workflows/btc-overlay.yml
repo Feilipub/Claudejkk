@@ -21,7 +21,7 @@ jobs:
       - name: Unit tests (indicator engine)
         run: ./gradlew :engine:test --no-daemon
       - name: Build APKs
-        run: ./gradlew :app:assembleRelease :tony:assembleRelease --no-daemon
+        run: ./gradlew :app:assembleRelease :tony:assembleRelease :binario:assembleRelease --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: btc-sinal-apk
@@ -30,3 +30,7 @@ jobs:
         with:
           name: trader-tony-apk
           path: btc-overlay/tony/build/outputs/apk/release/*.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sinal-30s-apk
+          path: btc-overlay/binario/build/outputs/apk/release/*.apk
