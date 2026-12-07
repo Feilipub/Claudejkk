@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#101828">
+<title>Criaturas do Brasil</title>
+<style>
+:root{--azul:#2c4c9c;--azulC:#5a80e0;--borda:#101828;--papel:#f8f8f0;--ouro:#f8c838;--verm:#e04838;--verde:#48b848}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#101828;color:#202030;font-family:"Trebuchet MS","Verdana",system-ui,sans-serif;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+#app{display:flex;flex-direction:column;height:100%;max-width:560px;margin:0 auto;background:#182038}
+#topo{display:flex;align-items:center;gap:8px;padding:6px 10px;background:linear-gradient(#2c4c9c,#203878);color:#fff;border-bottom:3px solid var(--borda);font-weight:bold;font-size:13px;letter-spacing:.5px;min-height:34px}
+#topo .logo{color:var(--ouro);text-shadow:2px 2px 0 #101828;white-space:nowrap}
+#topo .info{margin-left:auto;display:flex;gap:10px;font-size:12px;white-space:nowrap}
+#telaWrap{position:relative;flex:1;overflow:hidden;background:#000;min-height:200px}
+#tela{position:absolute;left:0;top:0;image-rendering:pixelated;image-rendering:crisp-edges}
+/* faixa de região estilo GBA */
+#placaRegiao{position:absolute;left:8px;top:-60px;background:var(--papel);border:3px solid var(--borda);border-radius:6px;padding:4px 12px;font-weight:bold;font-size:14px;box-shadow:inset 0 0 0 2px var(--azulC);transition:top .35s;z-index:5}
+#placaRegiao small{display:block;font-size:10px;color:#506080;font-weight:normal}
+#placaRegiao.on{top:8px}
+#aviso{position:absolute;left:50%;top:10px;transform:translateX(-50%);background:rgba(16,24,40,.88);color:#fff;padding:5px 12px;border-radius:14px;font-size:12px;font-weight:bold;opacity:0;transition:opacity .25s;pointer-events:none;z-index:6;white-space:nowrap;border:2px solid var(--ouro)}
+#aviso.on{opacity:1}
+/* caixa de diálogo */
+#dialogo{position:absolute;left:6px;right:6px;bottom:6px;background:var(--papel);border:4px solid var(--borda);border-radius:8px;box-shadow:inset 0 0 0 3px var(--azulC),0 4px 0 rgba(0,0,0,.35);padding:10px 14px 18px;font-size:15px;line-height:1.35;min-height:72px;display:none;z-index:8}
+#dialogo b.nome{display:block;color:var(--azul);font-size:12px;margin-bottom:2px}
+#dialogo .seta{position:absolute;right:12px;bottom:6px;color:var(--verm);animation:pisca .6s infinite alternate;font-size:12px}
+@keyframes pisca{from{opacity:1;transform:translateY(0)}to{opacity:.3;transform:translateY(2px)}}
+/* faixa fina de batalha no rodapé (não tampa o mapa) */
+#hudBatalha{position:absolute;left:0;right:0;bottom:0;display:none;align-items:center;gap:6px;padding:5px 6px;background:rgba(16,24,40,.82);border-top:2px solid var(--ouro);z-index:7}
+#hudBatalha .me{flex:1;color:#fff;font-size:11px;font-weight:bold;min-width:0}
+#hudBatalha .me .bar{height:6px;background:#384058;border:1px solid #000;border-radius:3px;margin-top:2px;overflow:hidden}
+#hudBatalha .me .bar i{display:block;height:100%;background:var(--verde);transition:width .2s}
+#hudBatalha button{font:inherit;font-size:11px;font-weight:bold;color:#fff;border:2px solid #000;border-radius:6px;padding:6px 7px;background:#4060c0;box-shadow:inset 0 -3px 0 rgba(0,0,0,.3)}
+#hudBatalha button.esp{background:#c04888}
+#hudBatalha button.rede{background:#c89020}
+#hudBatalha button.poc{background:#30a060}
+#hudBatalha button.fug{background:#606878}
+#hudBatalha button:disabled{opacity:.45}
+/* controles estilo console */
+#controles{position:relative;height:178px;background:linear-gradient(#c8ccd8,#a8acbc);border-top:3px solid var(--borda);display:flex;align-items:center;justify-content:space-between;padding:0 18px 8px}
+.dpad{position:relative;width:132px;height:132px}
+.dpad .caixa{position:absolute;left:0;top:0;width:132px;height:132px;border-radius:16px;background:#8c90a0;box-shadow:inset 0 3px 0 rgba(255,255,255,.35),inset 0 -3px 0 rgba(0,0,0,.25)}
+.dpad button{position:absolute;width:44px;height:44px;background:#2a2c38;border:none;color:#9aa0b8;font-size:16px;padding:0}
+.dpad button:active,.dpad button.on{background:#14161e;color:#fff}
+.dpad .c{left:44px;top:0;border-radius:6px 6px 0 0}.dpad .b{left:44px;top:88px;border-radius:0 0 6px 6px}
+.dpad .e{left:0;top:44px;border-radius:6px 0 0 6px}.dpad .d{left:88px;top:44px;border-radius:0 6px 6px 0}
+.dpad .m{left:44px;top:44px;width:44px;height:44px;background:#2a2c38;border-radius:0;pointer-events:none}
+.ab{position:relative;width:150px;height:132px}
+.ab button{position:absolute;width:62px;height:62px;border-radius:50%;border:3px solid #401018;font-weight:bold;font-size:20px;color:#fff;background:radial-gradient(circle at 35% 30%,#f07080,#c02840 60%,#901830);box-shadow:0 4px 0 #601020}
+.ab button:active,.ab button.on{transform:translateY(3px);box-shadow:0 1px 0 #601020}
+.ab .a{right:0;top:12px}.ab .bb{left:6px;top:58px}
+.ab small{position:absolute;font-size:9px;font-weight:bold;color:#303448;text-align:center;width:70px}
+.ab .la{right:-4px;top:80px}.ab .lb{left:2px;top:124px}
+.meio{position:absolute;left:50%;top:14px;transform:translateX(-50%);display:flex;gap:12px}
+.meio button{width:54px;height:16px;border-radius:9px;border:2px solid #303448;background:#606478;color:#fff;font-size:8px;font-weight:bold;padding:0;transform:rotate(-20deg)}
+.meio label{display:block;font-size:8px;font-weight:bold;color:#303448;text-align:center;margin-top:4px}
+/* painéis (menus, título, Brasilex) */
+.painel{position:absolute;inset:0;background:rgba(16,24,40,.6);display:none;align-items:center;justify-content:center;z-index:10;padding:10px}
+.painel.on{display:flex}
+.janela{background:var(--papel);border:4px solid var(--borda);border-radius:10px;box-shadow:inset 0 0 0 3px var(--azulC);padding:12px;max-width:520px;width:100%;max-height:100%;overflow:auto}
+.janela h2{margin:0 0 8px;font-size:16px;color:var(--azul)}
+.lista button,.btn{display:block;width:100%;text-align:left;font:inherit;font-weight:bold;font-size:15px;padding:10px 12px;margin:5px 0;border:3px solid var(--borda);border-radius:8px;background:#fff;color:#202030;box-shadow:0 3px 0 #9098b0}
+.lista button:active,.btn:active{transform:translateY(2px);box-shadow:0 1px 0 #9098b0}
+.lista button.sel{background:#fff4c0;border-color:var(--verm)}
+.btn.prim{background:var(--ouro)}
+#titulo{position:absolute;inset:0;z-index:12;display:flex;flex-direction:column;align-items:center;justify-content:center;background:transparent}
+#titulo h1{font-size:30px;line-height:1;margin:0;color:var(--ouro);text-shadow:3px 3px 0 #101828,-1px -1px 0 #101828,1px -1px 0 #101828,-1px 1px 0 #101828;text-align:center;letter-spacing:1px}
+#titulo h1 span{display:block;font-size:17px;color:#fff;margin-top:4px}
+#titulo .lista{width:230px;margin-top:14px}
+#titulo .rod{position:absolute;bottom:6px;font-size:10px;color:#fff;text-shadow:1px 1px 0 #000}
+.cartas{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.carta{border:3px solid var(--borda);border-radius:8px;background:#fff;padding:6px;text-align:center;font-size:12px;font-weight:bold}
+.carta canvas{width:100%;image-rendering:pixelated;background:linear-gradient(#bfe0a0,#90c070);border-radius:4px}
+.carta.sel{border-color:var(--verm);background:#fff4c0}
+.tipo{display:inline-block;padding:1px 6px;border-radius:8px;border:1px solid #000;color:#fff;font-size:10px;text-shadow:1px 1px 0 #000;margin:1px}
+.dex{display:grid;grid-template-columns:repeat(5,1fr);gap:5px}
+.dex .c{border:2px solid var(--borda);border-radius:6px;background:#e8ecf4;text-align:center;font-size:9px;padding:2px;min-height:62px}
+.dex .c canvas{width:100%;image-rendering:pixelated;height:42px;object-fit:contain}
+.abas{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px}
+.abas button{font:inherit;font-size:11px;font-weight:bold;padding:4px 7px;border:2px solid var(--borda);border-radius:6px;background:#fff}
+.abas button.sel{background:var(--ouro)}
+.membro{display:flex;align-items:center;gap:8px;border:3px solid var(--borda);border-radius:8px;padding:5px;margin:5px 0;background:#fff}
+.membro canvas{width:56px;height:48px;image-rendering:pixelated;object-fit:contain}
+.membro .bar{height:6px;background:#ccd;border:1px solid #000;border-radius:3px;overflow:hidden;width:120px}
+.membro .bar i{display:block;height:100%;background:var(--verde)}
+.membro.ativo{background:#fff4c0}
+input.nome{font:inherit;font-size:18px;padding:8px;border:3px solid var(--borda);border-radius:8px;width:100%}
+.ficha{display:flex;gap:10px;align-items:center}
+.ficha canvas{width:128px;image-rendering:pixelated}
+@media (min-width:700px){#app{border-left:3px solid #000;border-right:3px solid #000}}
+@media (max-height:620px){#controles{height:150px}.dpad,.dpad .caixa{transform:scale(.85)}.ab{transform:scale(.85)}}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="topo"><span class="logo">CRIATURAS DO BRASIL</span><span class="info"><span id="infoDinheiro"></span><span id="infoSementes"></span></span></div>
+  <div id="telaWrap">
+    <canvas id="tela" aria-label="Mundo do jogo"></canvas>
+    <div id="placaRegiao"></div>
+    <div id="aviso"></div>
+    <div id="dialogo"><b class="nome" id="dlgNome"></b><span id="dlgTexto"></span><span class="seta">▼</span></div>
+    <div id="hudBatalha">
+      <div class="me"><span id="hbNome"></span><div class="bar"><i id="hbPv"></i></div></div>
+      <button class="esp" id="hbEsp">ESPECIAL</button>
+      <button class="rede" id="hbRede">REDE</button>
+      <button class="poc" id="hbPoc">POÇÃO</button>
+      <button class="fug" id="hbFug">FUGIR</button>
+    </div>
+    <div id="titulo">
+      <h1>CRIATURAS<br>DO BRASIL<span>Jogo 2D Pixel</span></h1>
+      <div class="lista">
+        <button class="btn prim" id="btNovo">▶ Novo Jogo</button>
+        <button class="btn" id="btContinuar">Continuar</button>
+        <button class="btn" id="btComo">Como Jogar</button>
+        <button class="btn" id="btMapa">Carregar mapa (JSON)</button>
+      </div>
+      <div class="rod">Feito no Brasil • versão base 0.1</div>
+      <input type="file" id="arqMapa" accept=".json,application/json" style="display:none">
+    </div>
+    <div class="painel" id="painel"><div class="janela" id="janela"></div></div>
+  </div>
+  <div id="controles">
+    <div class="dpad"><div class="caixa"></div>
+      <button class="c" data-dir="cima" aria-label="Cima">▲</button><button class="b" data-dir="baixo" aria-label="Baixo">▼</button>
+      <button class="e" data-dir="esq" aria-label="Esquerda">◀</button><button class="d" data-dir="dir" aria-label="Direita">▶</button><div class="m"></div>
+    </div>
+    <div class="meio"><div><button id="btSelect">SOM</button><label>SOM</label></div><div><button id="btStart">MENU</button><label>MENU</label></div></div>
+    <div class="ab">
+      <button class="a" id="btA">A</button><small class="la">AGIR / GOLPE</small>
+      <button class="bb" id="btB">B</button><small class="lb">CORRER / ESQUIVA</small>
+    </div>
+  </div>
+</div>
+<!--ATLAS-->
+<script src="src/dados.js"></script>
+<script src="src/bestiario.js"></script>
+<script src="src/sprites.js"></script>
+<script src="src/tiles.js"></script>
+<script src="src/mapa.js"></script>
+<script src="src/jogo.js"></script>
+</body>
+</html>

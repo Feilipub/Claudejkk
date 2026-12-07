@@ -1,0 +1,540 @@
+[
+ {
+  "n": 1,
+  "nome": "Jaguaryx",
+  "animal": "onça-pintada",
+  "tipos": [
+   "Sombra",
+   "Terra"
+  ]
+ },
+ {
+  "n": 2,
+  "nome": "Arukã",
+  "animal": "harpia",
+  "tipos": [
+   "Vento",
+   "Luta"
+  ]
+ },
+ {
+  "n": 3,
+  "nome": "Botoon",
+  "animal": "boto-cor-de-rosa",
+  "tipos": [
+   "Água",
+   "Psíquico"
+  ]
+ },
+ {
+  "n": 4,
+  "nome": "Toxilume",
+  "animal": "rã-flecha-venenosa",
+  "tipos": [
+   "Veneno",
+   "Luz"
+  ]
+ },
+ {
+  "n": 5,
+  "nome": "Sucurax",
+  "animal": "sucuri-verde",
+  "tipos": [
+   "Água",
+   "Sombra"
+  ]
+ },
+ {
+  "n": 6,
+  "nome": "Lontrix",
+  "animal": "ariranha",
+  "tipos": [
+   "Água",
+   "Luta"
+  ]
+ },
+ {
+  "n": 7,
+  "nome": "Tucalume",
+  "animal": "tucano-toco",
+  "tipos": [
+   "Vento",
+   "Luz"
+  ]
+ },
+ {
+  "n": 8,
+  "nome": "Preguix",
+  "animal": "bicho-preguiça",
+  "tipos": [
+   "Planta",
+   "Terra"
+  ]
+ },
+ {
+  "n": 9,
+  "nome": "Piranox",
+  "animal": "piranha-vermelha",
+  "tipos": [
+   "Água",
+   "Sombra"
+  ]
+ },
+ {
+  "n": 10,
+  "nome": "Coroçá",
+  "animal": "jacaré-açu",
+  "tipos": [
+   "Água",
+   "Dragão"
+  ]
+ },
+ {
+  "n": 11,
+  "nome": "Tatuferro",
+  "animal": "tatu-peba",
+  "tipos": [
+   "Terra",
+   "Aço"
+  ]
+ },
+ {
+  "n": 12,
+  "nome": "Bolotatu",
+  "animal": "tatu-bola",
+  "tipos": [
+   "Terra"
+  ]
+ },
+ {
+  "n": 13,
+  "nome": "Serpifogo",
+  "animal": "cascavel",
+  "tipos": [
+   "Fogo",
+   "Veneno"
+  ]
+ },
+ {
+  "n": 14,
+  "nome": "Carcarion",
+  "animal": "carcará",
+  "tipos": [
+   "Vento",
+   "Fogo"
+  ]
+ },
+ {
+  "n": 15,
+  "nome": "Asinox",
+  "animal": "jumento nordestino",
+  "tipos": [
+   "Terra",
+   "Luta"
+  ]
+ },
+ {
+  "n": 16,
+  "nome": "Mandaclaw",
+  "animal": "mocó",
+  "tipos": [
+   "Pedra",
+   "Planta"
+  ]
+ },
+ {
+  "n": 17,
+  "nome": "Caititrox",
+  "animal": "cateto",
+  "tipos": [
+   "Terra",
+   "Luta"
+  ]
+ },
+ {
+  "n": 18,
+  "nome": "Teiugor",
+  "animal": "teiú",
+  "tipos": [
+   "Fogo",
+   "Terra"
+  ]
+ },
+ {
+  "n": 19,
+  "nome": "Jararuna",
+  "animal": "jararaca-da-seca",
+  "tipos": [
+   "Veneno",
+   "Terra"
+  ]
+ },
+ {
+  "n": 20,
+  "nome": "Seriemax",
+  "animal": "seriema",
+  "tipos": [
+   "Vento",
+   "Luta"
+  ]
+ },
+ {
+  "n": 21,
+  "nome": "Loburion",
+  "animal": "lobo-guará",
+  "tipos": [
+   "Fogo",
+   "Vento"
+  ]
+ },
+ {
+  "n": 22,
+  "nome": "Tamandrak",
+  "animal": "tamanduá-bandeira",
+  "tipos": [
+   "Terra",
+   "Luta"
+  ]
+ },
+ {
+  "n": 23,
+  "nome": "Antelume",
+  "animal": "veado-campeiro",
+  "tipos": [
+   "Luz",
+   "Vento"
+  ]
+ },
+ {
+  "n": 24,
+  "nome": "Tapirox",
+  "animal": "anta brasileira",
+  "tipos": [
+   "Água",
+   "Terra"
+  ]
+ },
+ {
+  "n": 25,
+  "nome": "Armadron",
+  "animal": "tatu-canastra",
+  "tipos": [
+   "Terra",
+   "Aço"
+  ]
+ },
+ {
+  "n": 26,
+  "nome": "Ararion",
+  "animal": "arara-azul-grande",
+  "tipos": [
+   "Vento",
+   "Luz"
+  ]
+ },
+ {
+  "n": 27,
+  "nome": "Cupinex",
+  "animal": "tamanduá-mirim",
+  "tipos": [
+   "Inseto",
+   "Terra"
+  ]
+ },
+ {
+  "n": 28,
+  "nome": "Rapox",
+  "animal": "raposa-do-campo",
+  "tipos": [
+   "Sombra",
+   "Vento"
+  ]
+ },
+ {
+  "n": 29,
+  "nome": "Emaestral",
+  "animal": "ema",
+  "tipos": [
+   "Vento",
+   "Luta"
+  ]
+ },
+ {
+  "n": 30,
+  "nome": "Corujaluz",
+  "animal": "coruja-buraqueira",
+  "tipos": [
+   "Luz",
+   "Psíquico"
+  ]
+ },
+ {
+  "n": 31,
+  "nome": "Onçafúria",
+  "animal": "onça-pintada",
+  "tipos": [
+   "Água",
+   "Sombra"
+  ]
+ },
+ {
+  "n": 32,
+  "nome": "Capivolt",
+  "animal": "capivara",
+  "tipos": [
+   "Água",
+   "Elétrico"
+  ]
+ },
+ {
+  "n": 33,
+  "nome": "Jacarion",
+  "animal": "jacaré-do-pantanal",
+  "tipos": [
+   "Água",
+   "Terra"
+  ]
+ },
+ {
+  "n": 34,
+  "nome": "Tuiulume",
+  "animal": "tuiuiú",
+  "tipos": [
+   "Vento",
+   "Luz"
+  ]
+ },
+ {
+  "n": 35,
+  "nome": "Sucurdrag",
+  "animal": "sucuri-amarela",
+  "tipos": [
+   "Água",
+   "Dragão"
+  ]
+ },
+ {
+  "n": 36,
+  "nome": "Ariranox",
+  "animal": "ariranha",
+  "tipos": [
+   "Água",
+   "Luta"
+  ]
+ },
+ {
+  "n": 37,
+  "nome": "Douralume",
+  "animal": "peixe-dourado",
+  "tipos": [
+   "Água",
+   "Luz"
+  ]
+ },
+ {
+  "n": 38,
+  "nome": "Piranvex",
+  "animal": "piranha-preta",
+  "tipos": [
+   "Água",
+   "Veneno"
+  ]
+ },
+ {
+  "n": 39,
+  "nome": "Cervoal",
+  "animal": "cervo-do-pantanal",
+  "tipos": [
+   "Planta",
+   "Luz"
+  ]
+ },
+ {
+  "n": 40,
+  "nome": "Anurax",
+  "animal": "sapo-cururu",
+  "tipos": [
+   "Veneno",
+   "Terra"
+  ]
+ },
+ {
+  "n": 41,
+  "nome": "Micoelétrico",
+  "animal": "mico-leão-dourado",
+  "tipos": [
+   "Elétrico",
+   "Luz"
+  ]
+ },
+ {
+  "n": 42,
+  "nome": "Jaguatirix",
+  "animal": "jaguatirica",
+  "tipos": [
+   "Sombra"
+  ]
+ },
+ {
+  "n": 43,
+  "nome": "Macacron",
+  "animal": "muriqui",
+  "tipos": [
+   "Planta",
+   "Luta"
+  ]
+ },
+ {
+  "n": 44,
+  "nome": "Quatizel",
+  "animal": "quati",
+  "tipos": [
+   "Terra",
+   "Luz"
+  ]
+ },
+ {
+  "n": 45,
+  "nome": "Tucanox",
+  "animal": "tucano-de-bico-verde",
+  "tipos": [
+   "Vento",
+   "Planta"
+  ]
+ },
+ {
+  "n": 46,
+  "nome": "Ouriçaflor",
+  "animal": "ouriço-cacheiro",
+  "tipos": [
+   "Planta",
+   "Veneno"
+  ]
+ },
+ {
+  "n": 47,
+  "nome": "Bromelume",
+  "animal": "perereca-de-folhagem",
+  "tipos": [
+   "Planta",
+   "Luz"
+  ]
+ },
+ {
+  "n": 48,
+  "nome": "Borbozora",
+  "animal": "borboleta-azul",
+  "tipos": [
+   "Inseto",
+   "Psíquico"
+  ]
+ },
+ {
+  "n": 49,
+  "nome": "Gaviatron",
+  "animal": "gavião-pega-macaco",
+  "tipos": [
+   "Vento",
+   "Elétrico"
+  ]
+ },
+ {
+  "n": 50,
+  "nome": "Jaguapreta",
+  "animal": "jaguatirica melanística",
+  "tipos": [
+   "Sombra",
+   "Fogo"
+  ]
+ },
+ {
+  "n": 51,
+  "nome": "Graxaim",
+  "animal": "graxaim-do-campo",
+  "tipos": [
+   "Terra",
+   "Sombra"
+  ]
+ },
+ {
+  "n": 52,
+  "nome": "Tatuventus",
+  "animal": "tatu-mulita",
+  "tipos": [
+   "Terra",
+   "Vento"
+  ]
+ },
+ {
+  "n": 53,
+  "nome": "Queroquero",
+  "animal": "quero-quero",
+  "tipos": [
+   "Vento",
+   "Luta"
+  ]
+ },
+ {
+  "n": 54,
+  "nome": "Toninhazul",
+  "animal": "toninha",
+  "tipos": [
+   "Água",
+   "Psíquico"
+  ]
+ },
+ {
+  "n": 55,
+  "nome": "Tartalume",
+  "animal": "tartaruga-marinha-verde",
+  "tipos": [
+   "Água",
+   "Luz"
+  ]
+ },
+ {
+  "n": 56,
+  "nome": "Tubarox",
+  "animal": "tubarão-lixa",
+  "tipos": [
+   "Água",
+   "Sombra"
+  ]
+ },
+ {
+  "n": 57,
+  "nome": "Polvex",
+  "animal": "polvo",
+  "tipos": [
+   "Água",
+   "Psíquico"
+  ]
+ },
+ {
+  "n": 58,
+  "nome": "Carangor",
+  "animal": "caranguejo-uçá",
+  "tipos": [
+   "Água",
+   "Aço"
+  ]
+ },
+ {
+  "n": 59,
+  "nome": "Guará-rubi",
+  "animal": "guará-vermelho",
+  "tipos": [
+   "Água",
+   "Fogo"
+  ]
+ },
+ {
+  "n": 60,
+  "nome": "Albatrozax",
+  "animal": "albatroz",
+  "tipos": [
+   "Vento",
+   "Gelo"
+  ]
+ }
+]
