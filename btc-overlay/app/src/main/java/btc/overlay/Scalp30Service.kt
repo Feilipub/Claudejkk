@@ -30,17 +30,19 @@ class Scalp30Service : Service() {
     private var thread: HandlerThread? = null; private var worker: Handler? = null; private val main = Handler(Looper.getMainLooper())
     private var feed: SecondFeed? = null; private var desk: Scalp30Desk? = null; private var tone: ToneGenerator? = null; private var float: Scalp30Float? = null
     @Volatile private var destroyed = false
+    private var guard: ReversalGuard? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onCreate() { super.onCreate(); prefs = S30Prefs(this); getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CH, "Scalp 30s ligado", NotificationManager.IMPORTANCE_LOW)); foreground("Ligando…")
         tone = runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 95) }.getOrNull()
         val t = HandlerThread("scalp30-desk").also { it.start() }; thread = t; val w = Handler(t.looper); worker = w
         val d = Scalp30Desk(Scalp30Stats.model, prefs.delaySec); runCatching { d.restore(prefs.history) }; desk = d
-        val f = SecondFeed(S30Hub.SYMBOL, { s -> w.post { d.onSecond(s) } }, { p, _ -> w.post { d.onPrice(p) } }); feed = f; f.start()
+        val g = ReversalGuard(this); guard = g
+        val f = SecondFeed(S30Hub.SYMBOL, { s -> w.post { d.onSecond(s); if (prefs.revAlert) runCatching { g.offer(s, feed?.now() ?: 0L) } } }, { p, _ -> w.post { d.onPrice(p) } }); feed = f; f.start()
         S30Hub.running = true; S30Hub.service = this; w.post(loop)
         main.post { if (!destroyed && android.provider.Settings.canDrawOverlays(this)) float = Scalp30Float(this, prefs).also { it.show() } } }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int { if (intent?.action == ACTION_STOP) { stopSelf(); return START_NOT_STICKY }; return START_STICKY }
-    override fun onDestroy() { destroyed = true; worker?.removeCallbacksAndMessages(null); runCatching { feed?.stop() }; thread?.quitSafely(); desk?.let { runCatching { prefs.history = it.save() } }
+    override fun onDestroy() { destroyed = true; worker?.removeCallbacksAndMessages(null); runCatching { feed?.stop() }; runCatching { guard?.stop() }; thread?.quitSafely(); desk?.let { runCatching { prefs.history = it.save() } }
         runCatching { float?.hide() }; main.post { runCatching { float?.hide() }; runCatching { tone?.release() } }; S30Hub.clear(); super.onDestroy() }
 
     private var lastNote = ""

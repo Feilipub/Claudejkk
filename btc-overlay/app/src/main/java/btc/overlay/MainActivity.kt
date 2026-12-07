@@ -44,6 +44,7 @@ class MainActivity : Activity() {
                 addView(button("Religar a central", Theme.BUY, Color.parseColor("#052E16"), filled = true) { start() }, lp(top = 12, h = 46)) }, lp(top = 14))
             addView(modeCard(), lp(top = 22))
             addView(if (s30.enabled) scalp30Card() else startCard(), lp(top = 14))
+            addView(reversalCard(), lp(top = 14))
             addView(toolsCard(), lp(top = 14))
             addView(gesturesCard(), lp(top = 14))
             addView(warningCard(), lp(top = 14))
@@ -99,6 +100,13 @@ class MainActivity : Activity() {
         addView(button("Bateria: impedir que o sistema pare o painel", Theme.STROKE, Theme.TEXT, filled = false) {
             android.widget.Toast.makeText(this@MainActivity, "Na lista, troque o filtro para \"Todos os apps\", procure BTC Signal e escolha \"Não otimizar\" / \"Sem restrições\"", android.widget.Toast.LENGTH_LONG).show()
             runCatching { startActivity(Intent(AndroidSettings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } }, lp(top = 10, h = 44))
+    }
+
+    /** The fast-reversal alert: the specialists read closed candles, this reads every second. Works in the three modes, BTCUSDT only. */
+    private fun reversalCard() = card(stroke = Theme.SELL).apply {
+        addView(with(btc.overlay.ui.Form) { toggle("Alerta de reversão rápida", s30.revAlert, "BTCUSDT, lido segundo a segundo") { s30.revAlert = it; notifyService() } })
+        addView(text("Os especialistas leem candles de 1 minuto fechados, então uma virada forte dentro do candle chega atrasada a eles. Este alerta toca e mostra uma faixa na tela no instante em que o preço devolve, em poucos segundos, várias vezes o movimento normal contra a corrida anterior.", 12f, Theme.MUTED, Theme.REGULAR), lp(top = 8))
+        addView(text(ReversalGuard.measured(), 12f, Color.parseColor("#FBBF24"), Theme.MEDIUM), lp(top = 6))
     }
 
     private fun toolsCard() = card().apply {

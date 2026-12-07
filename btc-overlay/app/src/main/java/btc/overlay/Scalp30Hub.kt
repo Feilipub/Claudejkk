@@ -18,6 +18,8 @@ class S30Prefs(ctx: Context) {
     var vibrate: Boolean get() = p.getBoolean("vibrate", true); set(v) { p.edit().putBoolean("vibrate", v).apply() }
     /** A third alert when the 30 seconds end. */
     var exitAlert: Boolean get() = p.getBoolean("exit", true); set(v) { p.edit().putBoolean("exit", v).apply() }
+    /** Fast-reversal alert on the 1-second feed (all modes, BTCUSDT). */
+    var revAlert: Boolean get() = p.getBoolean("rev", true); set(v) { p.edit().putBoolean("rev", v).apply() }
     var floatX: Int get() = p.getInt("fx", 30); set(v) { p.edit().putInt("fx", v).apply() }
     var floatY: Int get() = p.getInt("fy", 260); set(v) { p.edit().putInt("fy", v).apply() }
     var history: String get() = p.getString("history", "") ?: ""; set(v) { p.edit().putString("history", v).apply() }

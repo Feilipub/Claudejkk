@@ -218,7 +218,13 @@ class OverlayService : Service() {
         feed = BinanceFeed("BTCUSDT", ::onCandles, { s -> conn = s; main.post(::render) }, staleMs = engine.config.staleMs).also { it.start() }
         staleAt = System.currentTimeMillis()          // the feed is "stale" until its first message: no dead-feed alarm in the first 30 s
         workerH.postDelayed(tick, 1000); main.post(clock); LiveState.running = true
+        applyGuard()
     }
+
+    /** The fast-reversal watcher (1-second BTCUSDT feed): on while the user keeps it on and the panel is not on gold. */
+    private var guard: ReversalGuard? = null
+    private fun applyGuard() { val want = S30Prefs(this).revAlert && (prefs.symbol != "XAUUSD" || (prefs.tonyMode && prefs.tonyAsset != "XAUUSD"))
+        if (want && guard == null) guard = runCatching { ReversalGuard(this).also { it.start() } }.getOrNull() else if (!want && guard != null) { runCatching { guard?.stop() }; guard = null } }
 
     private var dead = false
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -235,6 +241,7 @@ class OverlayService : Service() {
         // each step guarded: a failure in one must not leave the floating windows orphaned on the screen
         runCatching { if (prefs.superRooms && superDirty) superMemory?.let { prefs.superMemory = it.save() } }          // what the device learned in the last minute is not lost on stop
         runCatching { tony?.let { t -> prefs.saveTonyState(t.inst.symbol, t.save()); prefs.saveTonyJournal(t.inst.symbol, t.journal.save()) } }
+        runCatching { guard?.stop() }; guard = null
         runCatching { feed?.stop() }; LiveState.clear(); runCatching { workerH.removeCallbacksAndMessages(null) }; runCatching { robotH.removeCallbacksAndMessages(null); runner?.let { r -> r.halt(); robotH.post { runCatching { r.stop() } } } }; RobotHub.clear(); runCatching { robotThread.quitSafely() }; runCatching { worker.quitSafely() }; main.removeCallbacksAndMessages(null)
         runCatching { removeWindows() }; runCatching { tone?.release() }; runCatching { tts?.shutdown() }
         super.onDestroy()
@@ -257,6 +264,7 @@ class OverlayService : Service() {
         tone?.release(); tone = runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, prefs.soundVolume) }.getOrNull()
         val specOpen = spec != null; tonyOn = prefs.tonyMode          // main thread, before the windows are rebuilt: no normal message is delivered after the switch
         removeWindows(); buildWindows(); if (specOpen && !tonyOn) toggleSpecialists()
+        applyGuard()
     }
 
     // ---- data: feed thread -> worker thread -> main thread ----

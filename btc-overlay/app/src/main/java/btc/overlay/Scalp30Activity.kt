@@ -144,6 +144,7 @@ class Scalp30Activity : Activity() {
         addView(muted("Na Exness, é a diferença entre o preço de compra e o de venda do BTCUSD no momento da ordem. O laboratório usou 6,4."), lp(2))
         addView(slider("Seu tempo do alerta até o toque", 0, 6, prefs.delaySec, 1, { "$it s" }) { prefs.delaySec = it }, lp(12))
         addView(toggle("Som", prefs.sound) { prefs.sound = it }, lp(10)); addView(toggle("Vibração", prefs.vibrate) { prefs.vibrate = it }, lp(8)); addView(toggle("Avisar o fim dos 30 segundos", prefs.exitAlert) { prefs.exitAlert = it }, lp(8))
+        addView(toggle("Alerta de reversão rápida", prefs.revAlert) { prefs.revAlert = it }, lp(8)); addView(muted(ReversalGuard.measured()), lp(4))
         addView(muted("Os números do cartão do laboratório acompanham o custo e o tempo ao reabrir esta tela."), lp(10))
     }
 
