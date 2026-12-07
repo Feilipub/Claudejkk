@@ -62,6 +62,8 @@ class BinanceFeed(
     /** Exchange event time of the latest kline, converted to this device's clock (0 = none yet), and when it arrived. */
     @Volatile var lastEventAt = 0L; private set
     val lastReceivedAt get() = lastMsgAt
+    /** This device's clock corrected to the exchange's (the offset is measured at every REST sync). */
+    fun now(): Long = clock() + clockOffset
     /** Exchange event -> app delay of the latest kline in ms (-1 = unknown). */
     val feedLatency get() = latency ?: -1L
     /** Trades received on the live stream since the start (0 = the trade stream is not delivering). */

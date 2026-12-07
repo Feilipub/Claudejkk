@@ -11,4 +11,5 @@ if (System.getenv("ANDROID_HOME") != null || System.getenv("ANDROID_SDK_ROOT") !
     include(":app")
     include(":tony")
     include(":binario")
+    include(":oraculo")
 }
