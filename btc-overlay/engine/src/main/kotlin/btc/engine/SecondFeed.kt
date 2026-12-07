@@ -15,7 +15,8 @@ import java.util.concurrent.TimeUnit
  *
  * With [mid] = true the feed reads the best bid and ask instead (`bookTicker`) and builds the seconds itself from their middle: a thinly traded
  * pair's last trade jumps between bid and ask, which looks like a reversal that no other quote of the same asset has. The exchange keeps no
- * history of the book, so in this mode there is no backfill: the consumer has what was seen since the connection. A second's "volume" is 1 when
+ * history of the book, so the first connection is seeded with the last minutes of last-trade prices, shifted to end at the current middle;
+ * every second after that is the middle itself. A second's "volume" is 1 when
  * the middle changed from the second before and its "buy" part 1 when it rose, the same definition the binary lab uses for currency pairs.
  */
 class SecondFeed(
@@ -46,6 +47,8 @@ class SecondFeed(
     /** The exchange's current time as far as this device knows. */
     fun now() = clock() + clockOffset
 
+    /** Mid mode: the last minutes by last trade, used once to start with a history instead of an empty window. */
+    @Volatile private var seed: List<Sec>? = null; private var seeded = false
     @Volatile private var lastMid = Double.NaN; private var prevMid = Double.NaN; private var lastEmitted = 0L
     /** Spread of the book in price units (NaN in trade mode or before the first quote). */
     @Volatile var spread = Double.NaN; private set
@@ -57,14 +60,19 @@ class SecondFeed(
         else exec.scheduleAtFixedRate({ runCatching { emitSeconds() } }, 200, 200, TimeUnit.MILLISECONDS) }
     /** Mid mode: closes every second that ended since the last call with the middle price in force at its end. Nothing is emitted while disconnected. */
     private fun emitSeconds() { val m = lastMid; if (!running || !connected || m.isNaN()) { lastEmitted = 0L; return }
-        val open = now() / 1000 * 1000 - 1000; if (lastEmitted == 0L) { lastEmitted = open - 1000; prevMid = m }
+        val open = now() / 1000 * 1000 - 1000
+        if (lastEmitted == 0L) { lastEmitted = open - 1000; prevMid = m
+            // first quote of the first connection: hand over the seed, moved so that its last price is the middle now (a last trade sits on the bid or the ask)
+            seed?.let { sd -> seed = null; if (sd.isNotEmpty()) { val shift = m - sd.last().c; var p = sd.first().c + shift
+                for (s in sd) if (s.t <= lastEmitted) { val c = s.c + shift; onSecond(Sec(s.t, c, if (c != p) 1.0 else 0.0, if (c > p) 1.0 else 0.0)); p = c } } } }
         while (lastEmitted < open) { lastEmitted += 1000; onSecond(Sec(lastEmitted, m, if (m != prevMid) 1.0 else 0.0, if (m > prevMid) 1.0 else 0.0)); prevMid = m } }
     fun stop() { running = false; generation++; runCatching { ws?.cancel() }; exec.shutdownNow(); client.dispatcher.executorService.shutdown(); client.connectionPool.evictAll() }
 
     private fun get(path: String): String? { for (h in restHosts) { val r = runCatching { rest.newCall(Request.Builder().url(h + path).build()).execute().use { if (it.isSuccessful) it.body?.string() else null } }.getOrNull(); if (r != null) return r }; return null }
     private fun backfill(): Boolean {
         val time = get("/api/v3/time")?.let { Regex("\"serverTime\":(\\d+)").find(it)?.groupValues?.get(1)?.toLongOrNull() }?.also { clockOffset = it - clock(); synced = true }
-        if (mid) return time != null || synced
+        if (mid) { if (!seeded) { val body = get("/api/v3/klines?symbol=$symbol&interval=1s&limit=$BACKFILL"); if (body != null) { seeded = true; seed = BinanceParse.klines(body).map { Sec(it.first.openTime, it.first.close, 0.0, 0.0) } } }
+            return time != null || synced }
         val body = get("/api/v3/klines?symbol=$symbol&interval=1s&limit=$BACKFILL") ?: return false; val t = now()
         for ((c, close) in BinanceParse.klines(body)) if (close < t) onSecond(Sec(c.openTime, c.close, c.volume, if (c.takerBuy.isNaN()) 0.0 else c.takerBuy))
         return true

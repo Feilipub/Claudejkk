@@ -42,7 +42,13 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); prefs = BinPrefs(this)
         col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dpi(16), dpi(18), dpi(16), dpi(28)) }
-        scroll = ScrollView(this).apply { setBackgroundColor(Ui.BG); isFillViewport = true; addView(col) }; setContentView(scroll); render() }
+        scroll = ScrollView(this).apply { setBackgroundColor(Ui.BG); isFillViewport = true; clipToPadding = false; addView(col) }; setContentView(scroll)
+        // Android 15 draws the app behind the status and navigation bars: keep the content out from under them
+        scroll.setOnApplyWindowInsetsListener { v, insets -> val top: Int; val bottom: Int
+            if (Build.VERSION.SDK_INT >= 30) { val b = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout()); top = b.top; bottom = b.bottom }
+            else { @Suppress("DEPRECATION") run { top = insets.systemWindowInsetTop; bottom = insets.systemWindowInsetBottom } }
+            v.setPadding(0, top, 0, bottom); insets }
+        render() }
     override fun onResume() { super.onResume(); main.removeCallbacks(tick); main.post(tick) }
     override fun onPause() { main.removeCallbacks(tick); super.onPause() }
 
@@ -68,7 +74,7 @@ class MainActivity : Activity() {
             addView(LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; addView(cap(if (a != null) "SINAL DAS " + hm.format(Date(a.time)) else "ÚLTIMO SINAL"), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)); addView(tv("preço " + Ui.px(v.price), 12f, Ui.MUTED, Ui.MEDIUM).apply { fontFeatureSettings = "tnum" }) })
             if (!BinHub.connected) { addView(tv("SEM CONEXÃO", 30f, Ui.WARN, Ui.BOLD), lp(10)); addView(tv(BinHub.note + ". Sem preço ao vivo não há sinal.", 13f, Ui.MUTED), lp(6)); return@apply }
             if (v.marketClosed) { addView(tv("MERCADO FECHADO", 28f, Ui.MUTED, Ui.BOLD), lp(10)); addView(tv("O câmbio fecha na sexta às 19h e reabre no domingo às 19h (horário de Brasília). Nesse intervalo a IQ Option só oferece pares OTC, com cotação própria dela, que nenhuma fonte pública mostra: o app não dá sinal para eles.", 13f, Ui.MUTED), lp(6)); return@apply }
-            if (!v.ready) { addView(tv("AQUECENDO", 30f, Ui.MUTED, Ui.BOLD), lp(10)); addView(tv(if (v.note.isNotEmpty()) v.note else "A fonte não guarda histórico do livro de ofertas: o app precisa observar 5 minutos de preço antes do primeiro sinal (faltam ${v.missing} segundos).", 13f, Ui.MUTED), lp(6)); return@apply }
+            if (!v.ready) { addView(tv("AQUECENDO", 30f, Ui.MUTED, Ui.BOLD), lp(10)); addView(tv(if (v.note.isNotEmpty()) v.note else "Carregando os últimos minutos de preço (faltam ${v.missing} segundos). O primeiro sinal sai no próximo fechamento de candle.", 13f, Ui.MUTED), lp(6)); return@apply }
             addView(tv(if (s == null) "AGUARDE" else Ui.arrow(dir), 40f, if (s == null) Ui.MUTED else color, Ui.BOLD), lp(8))
             if (a != null) { val op = ((a.expiryAt - v.now) / 1000).coerceAtLeast(0); val toEntry = ((a.entryAt - v.now) / 1000)
                 addView(tv(if (toEntry > 0) "Entre agora · 30 segundos" else "Operação de 30 s · expira em ${op}s", 15f, Ui.INK, Ui.MEDIUM), lp(4))
@@ -135,5 +141,5 @@ class MainActivity : Activity() {
             else { prefs.floating = on; BinHub.service?.applyFloat() } }
         addView(row("Fonte do preço", "Binance EURUSDT, meio entre compra e venda"), lp(12)); addView(row("Spread da fonte", if (BinHub.spread.isNaN()) "–" else Ui.px(BinHub.spread)), lp(6)); addView(row("Conexão", if (!BinHub.running) "desligado" else if (BinHub.connected) "ao vivo" else BinHub.note, if (BinHub.connected) Ui.UP else Ui.MUTED), lp(6))
         addView(row("Relógio da corretora de dados", if (BinHub.synced) "sincronizado" else "não sincronizado"), lp(6)); addView(row("Reconexões", BinHub.reconnects.toString()), lp(6)) }, lp(12)) }
-    private fun aboutCard() { col.addView(tv("Este app não envia ordens, não acessa sua conta e não guarda senha. Ele mostra um lado a cada minuto porque você pediu um sinal por candle; o quadro \"O que foi medido\" diz quanto esses sinais acertaram de verdade. Opção binária de 30 segundos tem valor esperado negativo quando o acerto fica abaixo do empate. Versão 1.0.0.", 11.5f, Ui.DIM), lp(14)) }
+    private fun aboutCard() { col.addView(tv("Este app não envia ordens, não acessa sua conta e não guarda senha. Ele mostra um lado a cada minuto porque você pediu um sinal por candle; o quadro \"O que foi medido\" diz quanto esses sinais acertaram de verdade. Opção binária de 30 segundos tem valor esperado negativo quando o acerto fica abaixo do empate. Versão 1.0.1.", 11.5f, Ui.DIM), lp(14)) }
 }
