@@ -182,6 +182,50 @@ Entra na abertura da vela seguinte a uma previsão forte; a cada vela fechada, c
 
 **Uma regra ficou acima do custo, com mais de 2 erros-padrão, na fusão e no teste.**
 
+## 10. Operação com stop e alvo (rótulo de tripla barreira)
+
+Método de rotulagem por tripla barreira com filtro de confiança (meta-labeling), reimplementado aqui: para cada vela, simula-se uma operação aberta na vela seguinte com alvo e stop a `b` × ATR e limite de `H` velas; um Gradient Boosting aprende, no período de treino, qual barreira é tocada primeiro. Na mesma vela, stop e alvo juntos contam como stop. A confiança mínima é escolhida no período de fusão; o teste julga. Uma operação por vez.
+
+| b × ATR | H | Confiança mínima | Fusão: n | Fusão: líquido ± EP | Teste: n | Teste: ganhou | Teste: bruto ± EP | Teste: líquido | Selecionado | Confirmou |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1.5 | 15 | 55.2% (80º percentil) | 23941 | -0.13 ± 0.01 | 24704 | 37.9% | +0.04 ± 0.01 | -0.16 | não | – |
+| 1.5 | 15 | 57.5% (90º percentil) | 12808 | -0.13 ± 0.01 | 13774 | 31.3% | +0.04 ± 0.01 | -0.16 | não | – |
+| 1.5 | 15 | 60.1% (95º percentil) | 6934 | -0.13 ± 0.01 | 7441 | 22.9% | +0.04 ± 0.01 | -0.16 | não | – |
+| 1.5 | 15 | 64.1% (98º percentil) | 3272 | -0.15 ± 0.01 | 3480 | 14.8% | +0.03 ± 0.01 | -0.17 | não | – |
+| 2.5 | 30 | 55.3% (80º percentil) | 15413 | -0.08 ± 0.03 | 15003 | 43.1% | +0.07 ± 0.02 | -0.13 | não | – |
+| 2.5 | 30 | 57.4% (90º percentil) | 9244 | -0.08 ± 0.03 | 9351 | 40.0% | +0.08 ± 0.02 | -0.12 | não | – |
+| 2.5 | 30 | 59.7% (95º percentil) | 5495 | -0.11 ± 0.02 | 5712 | 33.8% | +0.06 ± 0.02 | -0.14 | não | – |
+| 2.5 | 30 | 62.9% (98º percentil) | 2712 | -0.10 ± 0.01 | 2830 | 27.4% | +0.05 ± 0.01 | -0.15 | não | – |
+| 4.0 | 60 | 55.8% (80º percentil) | 8817 | -0.18 ± 0.07 | 8450 | 46.9% | +0.08 ± 0.04 | -0.12 | não | – |
+| 4.0 | 60 | 58.0% (90º percentil) | 5896 | -0.15 ± 0.06 | 5869 | 44.9% | +0.09 ± 0.04 | -0.11 | não | – |
+| 4.0 | 60 | 60.2% (95º percentil) | 3803 | -0.02 ± 0.06 | 3910 | 41.8% | +0.05 ± 0.04 | -0.15 | não | – |
+| 4.0 | 60 | 63.1% (98º percentil) | 2054 | -0.06 ± 0.04 | 2228 | 37.3% | +0.06 ± 0.03 | -0.14 | não | – |
+
+**Nenhuma configuração ficou acima do custo na fusão e no teste ao mesmo tempo.**
+
+## 11. Entrada com os dois modelos de acordo
+
+Entra como na seção 9 (previsão da próxima vela ALTA ou mais), mas só quando o modelo de tripla barreira aponta o mesmo lado com confiança acima do percentil indicado do período de fusão. Sai quando a previsão da próxima vela vira (A) ou só quando os dois modelos viram (AB), no máximo em 30 velas (A) ou H velas (AB).
+
+| Modelo longo (H) | Percentil | Saída | Fusão: n | Fusão: líquido ± EP | Teste: n | Teste: velas | Teste: ganhou | Teste: bruto ± EP | Teste: líquido | Confirmou |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 30 | mesmo lado | A | 22480 | +0.07 ± 0.01 | 22811 | 3.3 | 32.7% | +0.20 ± 0.01 | -0.00 | não |
+| 30 | mesmo lado | AB | 19162 | +0.12 ± 0.02 | 19681 | 5.2 | 36.9% | +0.23 ± 0.01 | +0.03 | sim |
+| 30 | 50º | A | 18293 | +0.07 ± 0.01 | 18723 | 3.4 | 32.3% | +0.19 ± 0.01 | -0.01 | não |
+| 30 | 50º | AB | 15210 | +0.12 ± 0.02 | 15814 | 5.7 | 37.3% | +0.23 ± 0.02 | +0.03 | sim |
+| 30 | 80º | A | 12129 | +0.07 ± 0.02 | 12534 | 3.7 | 31.5% | +0.20 ± 0.01 | +0.00 | sim |
+| 30 | 80º | AB | 9712 | +0.16 ± 0.03 | 10303 | 6.8 | 38.1% | +0.26 ± 0.02 | +0.06 | sim |
+| 60 | mesmo lado | A | 20486 | +0.07 ± 0.01 | 21139 | 3.3 | 32.6% | +0.19 ± 0.01 | -0.01 | não |
+| 60 | mesmo lado | AB | 15981 | +0.13 ± 0.02 | 16943 | 6.5 | 38.3% | +0.22 ± 0.02 | +0.02 | sim |
+| 60 | 50º | A | 15266 | +0.07 ± 0.01 | 15754 | 3.5 | 32.1% | +0.20 ± 0.01 | -0.00 | não |
+| 60 | 50º | AB | 11258 | +0.17 ± 0.03 | 12014 | 7.9 | 39.3% | +0.23 ± 0.02 | +0.03 | sim |
+| 60 | 80º | A | 9498 | +0.07 ± 0.02 | 9642 | 4.0 | 30.8% | +0.20 ± 0.01 | +0.00 | sim |
+| 60 | 80º | AB | 6604 | +0.19 ± 0.04 | 7015 | 10.0 | 40.7% | +0.27 ± 0.03 | +0.07 | sim |
+
+**Uma combinação ficou acima do custo na fusão (mais de 2 erros-padrão) e no teste.**
+
+Leitura: as seções 8 a 11 testaram 72 configurações no mesmo período de teste. Uma configuração positiva entre tantas pode ser acaso: vale o conjunto (o resultado melhora de forma ordenada quando a exigência aumenta), não uma linha isolada.
+
 
 ## 7. O que não foi medido
 

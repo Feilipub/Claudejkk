@@ -41,7 +41,7 @@ class OracleService : Service() {
     private var floats: Floats? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
-    override fun onCreate() { super.onCreate(); prefs = Prefs(this); store = Store(this); channels(); foreground("Ligando os motores…")
+    override fun onCreate() { super.onCreate(); prefs = Prefs(this); Ui.apply(prefs.theme); store = Store(this); channels(); foreground("Ligando os motores…")
         tone = runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90) }.getOrNull()
         val t = HandlerThread("oraculo-cycle").also { it.start() }; thread = t; val w = Handler(t.looper); worker = w
         for (l in lines) { l.station = station(l.asset)
@@ -55,7 +55,7 @@ class OracleService : Service() {
     override fun onDestroy() { destroyed = true; worker?.removeCallbacksAndMessages(null); for (l in lines) runCatching { l.feed?.stop() }; thread?.quitSafely()
         runCatching { floats?.close() }; main.post { runCatching { tone?.release() } }; Hub.clear(); super.onDestroy() }
 
-    private fun station(a: Assets.Asset) = OracleStation(if (a.symbol == "BTCUSDT") Instrument.BTCUSDT else Instrument.XAUUSD, a.source, Assets.pack(a.symbol), OracleLevel.entries[prefs.level], rideRule = NcLab.of(a.symbol).rideRule).also { it.oracle.cost = prefs.cost(a.symbol); it.useGuided = prefs.scalpEngine == 0 && it.guided != null }
+    private fun station(a: Assets.Asset) = OracleStation(if (a.symbol == "BTCUSDT") Instrument.BTCUSDT else Instrument.XAUUSD, a.source, Assets.pack(a.symbol), OracleLevel.entries[prefs.level], guide = NcLab.of(a.symbol).guide(Assets.pack(a.symbol))).also { it.oracle.cost = prefs.cost(a.symbol); it.useGuided = prefs.scalpEngine == 0 && it.guided != null }
     /** Settings changed: the scalping brain restarts with the new level; the next-candle brain and both histories are untouched. */
     fun applySettings() { worker?.post { for (l in lines) { l.station?.oracle?.let { it.level = OracleLevel.entries[prefs.level]; it.cost = prefs.cost(l.asset.symbol) }; l.station?.let { it.useGuided = prefs.scalpEngine == 0 && it.guided != null } } }; syncWindows() }
     /** Opens or closes the floating windows to match the settings and the permission. */

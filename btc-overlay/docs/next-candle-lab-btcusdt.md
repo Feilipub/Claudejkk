@@ -190,6 +190,50 @@ Entra na abertura da vela seguinte a uma previsão forte; a cada vela fechada, c
 
 **Nenhuma regra ficou acima do custo na fusão e no teste ao mesmo tempo.**
 
+## 10. Operação com stop e alvo (rótulo de tripla barreira)
+
+Método de rotulagem por tripla barreira com filtro de confiança (meta-labeling), reimplementado aqui: para cada vela, simula-se uma operação aberta na vela seguinte com alvo e stop a `b` × ATR e limite de `H` velas; um Gradient Boosting aprende, no período de treino, qual barreira é tocada primeiro. Na mesma vela, stop e alvo juntos contam como stop. A confiança mínima é escolhida no período de fusão; o teste julga. Uma operação por vez.
+
+| b × ATR | H | Confiança mínima | Fusão: n | Fusão: líquido ± EP | Teste: n | Teste: ganhou | Teste: bruto ± EP | Teste: líquido | Selecionado | Confirmou |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1.5 | 15 | 53.6% (80º percentil) | 27498 | -3.28 ± 0.45 | 27384 | 49.7% | +2.51 ± 0.35 | -3.89 | não | – |
+| 1.5 | 15 | 54.7% (90º percentil) | 16081 | -3.23 ± 0.56 | 16952 | 48.5% | +2.04 ± 0.42 | -4.36 | não | – |
+| 1.5 | 15 | 55.8% (95º percentil) | 8838 | -2.81 ± 0.72 | 10074 | 47.3% | +1.87 ± 0.50 | -4.53 | não | – |
+| 1.5 | 15 | 57.2% (98º percentil) | 3872 | -1.51 ± 1.04 | 4916 | 43.8% | +1.98 ± 0.62 | -4.42 | não | – |
+| 2.5 | 30 | 53.6% (80º percentil) | 14999 | -1.85 ± 1.04 | 14864 | 50.4% | +1.48 ± 0.80 | -4.92 | não | – |
+| 2.5 | 30 | 54.8% (90º percentil) | 9384 | -0.35 ± 1.28 | 9843 | 50.7% | +2.62 ± 0.93 | -3.78 | não | – |
+| 2.5 | 30 | 55.9% (95º percentil) | 5421 | +1.15 ± 1.65 | 6031 | 49.9% | +3.73 ± 1.08 | -2.67 | não | – |
+| 2.5 | 30 | 57.3% (98º percentil) | 2563 | -2.37 ± 2.28 | 3006 | 49.0% | +3.46 ± 1.37 | -2.94 | não | – |
+| 4.0 | 60 | 53.9% (80º percentil) | 7888 | -1.54 ± 2.30 | 7855 | 50.3% | +1.98 ± 1.71 | -4.42 | não | – |
+| 4.0 | 60 | 55.1% (90º percentil) | 5564 | +1.63 ± 2.64 | 5656 | 50.8% | +4.48 ± 1.91 | -1.92 | não | – |
+| 4.0 | 60 | 56.3% (95º percentil) | 3590 | +0.42 ± 3.23 | 3804 | 51.0% | +4.28 ± 2.23 | -2.12 | não | – |
+| 4.0 | 60 | 57.6% (98º percentil) | 1896 | -1.07 ± 4.03 | 2126 | 51.1% | +4.72 ± 2.72 | -1.68 | não | – |
+
+**Nenhuma configuração ficou acima do custo na fusão e no teste ao mesmo tempo.**
+
+## 11. Entrada com os dois modelos de acordo
+
+Entra como na seção 9 (previsão da próxima vela ALTA ou mais), mas só quando o modelo de tripla barreira aponta o mesmo lado com confiança acima do percentil indicado do período de fusão. Sai quando a previsão da próxima vela vira (A) ou só quando os dois modelos viram (AB), no máximo em 30 velas (A) ou H velas (AB).
+
+| Modelo longo (H) | Percentil | Saída | Fusão: n | Fusão: líquido ± EP | Teste: n | Teste: velas | Teste: ganhou | Teste: bruto ± EP | Teste: líquido | Confirmou |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 30 | mesmo lado | A | 23190 | -2.25 ± 0.48 | 24161 | 2.5 | 38.8% | +4.93 ± 0.37 | -1.47 | não |
+| 30 | mesmo lado | AB | 19002 | -1.64 ± 0.74 | 19488 | 5.0 | 41.8% | +5.43 ± 0.56 | -0.97 | não |
+| 30 | 50º | A | 16574 | -1.27 ± 0.57 | 17781 | 2.6 | 38.6% | +4.73 ± 0.44 | -1.67 | não |
+| 30 | 50º | AB | 13073 | -0.43 ± 0.97 | 13789 | 5.8 | 42.5% | +5.34 ± 0.72 | -1.06 | não |
+| 30 | 80º | A | 9530 | -0.56 ± 0.80 | 10848 | 2.6 | 38.5% | +4.88 ± 0.59 | -1.52 | não |
+| 30 | 80º | AB | 7309 | +1.81 ± 1.45 | 8095 | 7.0 | 43.9% | +5.59 ± 1.05 | -0.81 | não |
+| 60 | mesmo lado | A | 20552 | -1.89 ± 0.50 | 21394 | 2.5 | 38.2% | +4.77 ± 0.39 | -1.63 | não |
+| 60 | mesmo lado | AB | 15068 | +0.55 ± 0.94 | 15428 | 7.0 | 42.2% | +5.30 ± 0.77 | -1.10 | não |
+| 60 | 50º | A | 13631 | -0.90 ± 0.62 | 14593 | 2.6 | 37.8% | +4.92 ± 0.49 | -1.48 | não |
+| 60 | 50º | AB | 9340 | +3.37 ± 1.35 | 9809 | 8.7 | 44.1% | +6.04 ± 1.08 | -0.36 | não |
+| 60 | 80º | A | 7388 | -1.15 ± 0.86 | 8194 | 2.6 | 36.9% | +5.09 ± 0.66 | -1.31 | não |
+| 60 | 80º | AB | 4933 | +5.05 ± 2.12 | 5341 | 11.0 | 45.5% | +6.71 ± 1.67 | +0.31 | sim |
+
+**Uma combinação ficou acima do custo na fusão (mais de 2 erros-padrão) e no teste.**
+
+Leitura: as seções 8 a 11 testaram 72 configurações no mesmo período de teste. Uma configuração positiva entre tantas pode ser acaso: vale o conjunto (o resultado melhora de forma ordenada quando a exigência aumenta), não uma linha isolada.
+
 Regra que o aplicativo usa mesmo assim (a de melhor líquido no período de fusão, sem filtro de ATR): líquido -1.76 por operação no teste, 13238 operações, 2.7 velas em média. Ela não paga o custo de 6.40; pagaria com custo abaixo de 4.64.
 
 ## 7. O que não foi medido

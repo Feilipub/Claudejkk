@@ -69,11 +69,11 @@ class Floats(private val ctx: Context, private val prefs: Prefs) {
             val f = v?.next; val s = v?.signal
             val edge = if (v == null) Ui.LINE else if (k == 0) Ui.actionColor(s!!.action) else if (f != null) Ui.dirColor(f.call) else Ui.LINE
             root.removeAllViews(); root.orientation = LinearLayout.VERTICAL; root.setPadding(dpi(10), dpi(7), dpi(8), dpi(if (small) 7 else 9))
-            root.background = GradientDrawable().apply { cornerRadius = dp(12f); setColor((Ui.PANEL and 0xFFFFFF) or (0xEE shl 24)); setStroke(dpi(1), edge) }
+            root.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf((Ui.PANEL2 and 0xFFFFFF) or (0xF2 shl 24), (Ui.BG and 0xFFFFFF) or (0xF2 shl 24))).apply { cornerRadius = dp(7f); setStroke(dpi(1), if (edge == Ui.LINE) Ui.GOLD else edge) }
             fun key(t: String, color: Int, on: () -> Unit) = tv(t, 12f, color, Ui.BOLD).apply { gravity = Gravity.CENTER; minWidth = dpi(30); setPadding(dpi(7), dpi(5), dpi(7), dpi(5)); isClickable = true; setOnClickListener { on() }
                 background = GradientDrawable().apply { cornerRadius = dp(8f); setColor((color and 0xFFFFFF) or (0x24 shl 24)) } }
             val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                addView(tv(if (small && k == 1) "NEXT" else titles[k], 9.5f, accent, Ui.BOLD).apply { letterSpacing = 0.12f; maxLines = 1 }, LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
+                addView(tv(if (small && k == 1) "NEXT" else titles[k], 10f, Ui.GOLD, Ui.DISPLAY).apply { letterSpacing = 0.12f; maxLines = 1 }, LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
                 addView(key(if (sym == "BTCUSDT") "BTC" else "OURO", Ui.INK, onAsset), LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { leftMargin = dpi(8) })
                 addView(key(if (small) "+" else "–", Ui.MUTED, onSmall), LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { leftMargin = dpi(4) })
                 addView(key("×", Ui.MUTED, onClose), LinearLayout.LayoutParams(Ui.WRAP, Ui.WRAP).apply { leftMargin = dpi(4) }) }
@@ -81,11 +81,11 @@ class Floats(private val ctx: Context, private val prefs: Prefs) {
             fun line(t: CharSequence, size: Float, color: Int, bold: Boolean = false, top: Int = 3, max: Int = 1) = root.addView(tv(t, size, color, if (bold) Ui.BOLD else Ui.REGULAR).apply { maxLines = max; ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(dpi(if (small) 176 else 204), Ui.WRAP).apply { topMargin = dpi(top) })
             if (v == null) { line(if (running) "conectando…" else "motores desligados", 12f, Ui.MUTED, true, 5); return }
             if (k == 0) { s!!
-                line(s.action, if (small) 14f else 17f, Ui.actionColor(s.action), true, 5, 2)
+                root.addView(tv(s.action, if (small) 14f else 17f, Ui.actionColor(s.action), Ui.DISPLAY).apply { maxLines = 2 }, LinearLayout.LayoutParams(dpi(if (small) 176 else 204), Ui.WRAP).apply { topMargin = dpi(5) })
                 if (small) { line(Ui.px(v.price, sym) + " · score " + s.score, 10.5f, Ui.INK); return }
                 line(Ui.px(v.price, sym) + " · score " + s.score + (if (v.forming) " · vela aberta" else ""), 11f, Ui.INK)
                 if (v.opportunity != Opportunity.NONE) line(v.opportunity.label, 9.5f, if (v.opportunity == Opportunity.INVALID) Ui.EXIT else Ui.CYAN, true)
-                if (v.guided != null) { if (s.dir != 0) { line("entrada " + Ui.px(v.guided!!.entry, sym) + " · " + Ui.sg(v.guided!!.pnl, sym), 11f, if (v.guided!!.pnl >= 0) Ui.UP else Ui.DOWN, true, 5); line("sai quando a previsão virar", 10f, Ui.MUTED) } }
+                if (v.guided != null) { if (s.dir != 0) { line("entrada " + Ui.px(v.guided!!.entry, sym) + " · " + Ui.sg(v.guided!!.pnl, sym), 11f, if (v.guided!!.pnl >= 0) Ui.UP else Ui.DOWN, true, 5); line("sai quando os modelos virarem", 10f, Ui.MUTED) } }
                 else if (s.dir != 0) { if (!s.stop.isNaN()) line("stop " + Ui.px(s.stop, sym), 11f, Ui.EXIT, true, 5)
                     if (s.targets.isNotEmpty()) line("alvos " + s.targets.joinToString(" · ") { Ui.px(it.price, sym) }, 11f, Ui.UP, true) else line("sem espaço para alvo", 10.5f, Ui.MUTED)
                     if (s.timeText.isNotEmpty()) line("tempo " + s.timeText, 10f, Ui.MUTED) }

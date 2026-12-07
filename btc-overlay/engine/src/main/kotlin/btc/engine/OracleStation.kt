@@ -66,17 +66,25 @@ object ReversalScore { fun band(s: Int) = if (s >= 85) "evidência muito elevada
 class SupremeSignal(val time: Long, val symbol: String, val action: String, val dir: Int, val price: Double, val score: Int, val reason: String, val stop: Double, val targets: List<TargetLevel>, val timeText: String, val invalidation: String)
 
 /** State of the forecast-guided scalp for the screen: the open operation (dir 0 = none), its result so far and the session's record. */
-class GuidedView(val dir: Int, val entry: Double, val entryTime: Long, val bars: Int, val pnl: Double, val ops: Int, val wins: Int, val net: Double, val lastWhy: String, val edge: Double, val need: Double, val rule: Int, val minAtr: Double)
+class GuidedView(val dir: Int, val entry: Double, val entryTime: Long, val bars: Int, val pnl: Double, val ops: Int, val wins: Int, val net: Double, val lastWhy: String, val edge: Double, val need: Double, val rule: Int, val minAtr: Double,
+                 /** Chance of the long model for the upper barrier (NaN = the rule has no long model), the distance from one half it must reach, and the maximum hold in candles. */
+                 val long: Double, val longNeed: Double, val maxBars: Int)
 
 /**
- * FORECAST-GUIDED SCALP: the operation measured in the next-candle lab (report, section 9). When a candle closes and the forecast of
- * the next one is at least [need] away from one half, it enters at the open of that candle; at every close it stays while the new
- * forecast keeps the side (rule A) or while no opposite forecast of moderate confidence appears (rule B); it leaves at the close,
- * at most [MAX_BARS] candles later. One operation at a time, one [cost] per operation. It only reads closed candles.
+ * The rule of the forecast-guided scalp, as measured in the next-candle lab (report, sections 9 and 11). [need] = distance of the
+ * next-candle chance from one half that opens an operation; [rule] = exit: 0 the forecast turns, 1 an opposite forecast of moderate
+ * confidence, 2 the forecast AND the long model turn; [confirm] = the long model that must point the same side by at least [confirmNeed].
  */
-class GuidedScalp(private val pack: NcPack, val need: Double, val rule: Int, val minAtr: Double, var cost: Double) {
+class GuideRule(val need: Double, val rule: Int, val minAtr: Double, val maxBars: Int, val confirm: NcTrees? = null, val confirmNeed: Double = 0.0)
+
+/**
+ * FORECAST-GUIDED SCALP. When a candle closes and the forecast of the next one is strong enough (and the long model agrees, when the
+ * rule has one), it enters at the open of that candle; at every close it applies the exit of the rule; it leaves at the close, at most
+ * [GuideRule.maxBars] candles later. One operation at a time, one [cost] per operation. It only reads closed candles.
+ */
+class GuidedScalp(private val pack: NcPack, val rule: GuideRule, var cost: Double) {
     private var dir = 0; private var entry = 0.0; private var entryTime = 0L; private var bars = 0; private var lastDone = Long.MIN_VALUE
-    private var ops = 0; private var wins = 0; private var net = 0.0; private var lastWhy = ""; private var edge = 0.0
+    private var ops = 0; private var wins = 0; private var net = 0.0; private var lastWhy = ""; private var edge = 0.0; private var long = Double.NaN
     private val out = ArrayList<OracleTrade>()
     /** 1 = an operation was opened at this close, -1 = one was closed, 0 = nothing changed. */
     var event = 0; private set
@@ -84,14 +92,15 @@ class GuidedScalp(private val pack: NcPack, val need: Double, val rule: Int, val
     fun onClose(c: List<Candle>, f: NcForecast?, level: OracleLevel) { val k = c.last(); event = 0; if (k.openTime <= lastDone) return
         val gap = lastDone != Long.MIN_VALUE && k.openTime - lastDone != 60_000L; lastDone = k.openTime
         val p = if (f == null) Double.NaN else f.up / (f.up + f.down); val side = if (p.isNaN()) 0 else if (p > 0.5) 1 else -1; edge = if (p.isNaN()) 0.0 else abs(p - 0.5)
-        if (dir != 0) { bars++
-            val leave = when { f == null || gap -> "SEM PREVISÃO"; bars >= MAX_BARS -> "TEMPO"; rule == 0 && side != dir -> "PREVISAO"; rule == 1 && side != dir && edge >= pack.confMid -> "PREVISAO"; else -> "" }
+        long = if (f == null || rule.confirm == null || f.x.isEmpty()) Double.NaN else rule.confirm.p(f.x)
+        if (dir != 0) { bars++; val flipA = side != dir; val flipB = long.isNaN() || (long - 0.5) * dir < 0
+            val leave = when { f == null || gap -> "SEM PREVISÃO"; bars >= rule.maxBars -> "TEMPO"; rule.rule == 0 && flipA -> "PREVISAO"; rule.rule == 1 && flipA && edge >= pack.confMid -> "PREVISAO"; rule.rule == 2 && flipA && flipB -> "PREVISAO"; else -> "" }
             if (leave.isNotEmpty()) { val n = dir * (k.close - entry) - cost; ops++; if (n > 0) wins++; net += n; lastWhy = leave
                 out += OracleTrade(dir, entryTime, k.openTime + 60_000L, entry, k.close, n, bars, leave, 0, level, "GUIADO"); dir = 0; event = -1 } }
-        if (dir == 0 && event == 0 && f != null && pack.trained && edge >= need && NcFeatures.atr(c, c.size - 1) >= minAtr) { dir = side; entry = k.close; entryTime = k.openTime + 60_000L; bars = 0; event = 1 } }
-    fun view(price: Double) = GuidedView(dir, entry, entryTime, bars, if (dir == 0) 0.0 else dir * (price - entry), ops, wins, net, lastWhy, edge, need, rule, minAtr)
+        val agrees = rule.confirm == null || (!long.isNaN() && (long - 0.5) * side > 0 && abs(long - 0.5) >= rule.confirmNeed)
+        if (dir == 0 && event == 0 && f != null && pack.trained && edge >= rule.need && agrees && NcFeatures.atr(c, c.size - 1) >= rule.minAtr) { dir = side; entry = k.close; entryTime = k.openTime + 60_000L; bars = 0; event = 1 } }
+    fun view(price: Double) = GuidedView(dir, entry, entryTime, bars, if (dir == 0) 0.0 else dir * (price - entry), ops, wins, net, lastWhy, edge, rule.need, rule.rule, rule.minAtr, long, rule.confirmNeed, rule.maxBars)
     fun drain(): List<OracleTrade> { val l = out.toList(); out.clear(); return l }
-    companion object { const val MAX_BARS = 30 }
 }
 
 class StationView(val symbol: String, val source: String, val time: Long, val price: Double, val forming: Boolean, val quality: DataReport, val scalp: OracleView?, val opportunity: Opportunity, val signal: SupremeSignal,
@@ -104,9 +113,9 @@ class StationView(val symbol: String, val source: String, val time: Long, val pr
  * and the next-candle brain ([NextCandle]) over the same candles. The two keep separate state, history and statistics.
  */
 class OracleStation(val inst: Instrument, val source: String, pack: NcPack, level: OracleLevel = OracleLevel.AGRESSIVO, private val cfg: EngineConfig = EngineConfig(),
-                    /** [entry distance, exit rule, minimum ATR] of the forecast-guided scalp, from the lab; null = the pack has none and only the classic engine runs. */
-                    rideRule: DoubleArray? = null, clock: () -> Long = System::currentTimeMillis) {
-    val guided: GuidedScalp? = rideRule?.takeIf { pack.trained }?.let { GuidedScalp(pack, it[0], it[1].toInt(), it[2], 0.0) }
+                    /** The rule of the forecast-guided scalp, from the lab; null = the pack has none and only the classic engine runs. */
+                    guide: GuideRule? = null, clock: () -> Long = System::currentTimeMillis) {
+    val guided: GuidedScalp? = guide?.takeIf { pack.trained }?.let { GuidedScalp(pack, it, 0.0) }
     /** True = the operational message comes from the forecast-guided scalp; false = from the classic Oráculo desk. Both keep running and recording. */
     var useGuided = guided != null
     private var gAt = 0L; private var gExitAt = 0L
@@ -165,11 +174,11 @@ class OracleStation(val inst: Instrument, val source: String, pack: NcPack, leve
                 gv.dir != 0 -> if (gv.dir > 0) "MANTER A COMPRA" else "MANTER A VENDA"; now - gExitAt < 30_000 && gExitAt > 0 -> "SAIR DA OPERAÇÃO"; else -> "AGUARDAR" }
             val pct = { e: Double -> String.format(java.util.Locale("pt", "BR"), "%.1f%%", 100 * (0.5 + e)) }
             val why = when { q.grade == 0 -> q.problems.joinToString("; ")
-                gv.dir != 0 -> "Previsão de ${if (gv.dir > 0) "compra" else "venda"} forte na entrada. Fica enquanto a previsão da vela seguinte ${if (gv.rule == 0) "mantiver o lado" else "não virar com confiança moderada"}; ${gv.bars} de ${GuidedScalp.MAX_BARS} velas."
-                now - gExitAt < 30_000 && gExitAt > 0 -> if (gv.lastWhy == "TEMPO") "Limite de ${GuidedScalp.MAX_BARS} velas." else if (gv.lastWhy == "PREVISAO") "A previsão da vela seguinte virou de lado." else "Sem previsão confiável: operação encerrada."
-                else -> "Previsão em ${pct(gv.edge)} para o lado mais provável; a entrada exige ${pct(gv.need)}" + (if (gv.minAtr > 0) " e ATR de pelo menos ${String.format(java.util.Locale.US, "%.2f", gv.minAtr)}" else "") + "." }
-            val gs = SupremeSignal(now, inst.symbol, ga, gv.dir, px, (100 * (gv.edge / gv.need).coerceIn(0.0, 1.0)).toInt(), why, Double.NaN, emptyList(), "até a previsão virar, no máximo ${GuidedScalp.MAX_BARS} min",
-                if (gv.dir != 0) "a previsão da vela seguinte virar de lado" else "—")
+                gv.dir != 0 -> "Previsão de ${if (gv.dir > 0) "compra" else "venda"} forte na entrada. Fica enquanto ${when (gv.rule) { 0 -> "a previsão da vela seguinte mantiver o lado"; 1 -> "a previsão não virar com confiança moderada"; else -> "pelo menos um dos dois modelos mantiver o lado" }}; ${gv.bars} de ${gv.maxBars} velas."
+                now - gExitAt < 30_000 && gExitAt > 0 -> if (gv.lastWhy == "TEMPO") "Limite de ${gv.maxBars} velas." else if (gv.lastWhy == "PREVISAO") (if (gv.rule == 2) "Os dois modelos viraram de lado." else "A previsão da vela seguinte virou de lado.") else "Sem previsão confiável: operação encerrada."
+                else -> "Previsão em ${pct(gv.edge)} para o lado mais provável; a entrada exige ${pct(gv.need)}" + (if (!gv.long.isNaN()) "; modelo longo em ${pct(abs(gv.long - 0.5))}, exige ${pct(gv.longNeed)} no mesmo lado" else "") + (if (gv.minAtr > 0) " e ATR de pelo menos ${String.format(java.util.Locale.US, "%.2f", gv.minAtr)}" else "") + "." }
+            val gs = SupremeSignal(now, inst.symbol, ga, gv.dir, px, (100 * (gv.edge / gv.need).coerceIn(0.0, 1.0)).toInt(), why, Double.NaN, emptyList(), "até a previsão virar, no máximo ${gv.maxBars} min",
+                if (gv.dir != 0) (if (gv.rule == 2) "os dois modelos virarem de lado" else "a previsão da vela seguinte virar de lado") else "—")
             val gopp = if (q.grade == 0) Opportunity.NONE else if (gv.dir != 0) (if (fcall != null && fcall.call == -gv.dir) Opportunity.INVALID else Opportunity.ACTIVE) else if (gv.edge >= gv.need * 0.8) Opportunity.EARLY else Opportunity.NONE
             val sv = StationView(inst.symbol, source, now, px, !closed, q, v, gopp, gs, events, rs, ReversalScore.band(rs), nc, note, candles.takeLast(90), latencyMs, gv); view = sv
             return sv to said }

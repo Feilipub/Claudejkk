@@ -117,7 +117,7 @@ class GuidedScalpTest {
     private val pack = NextCandleBtc.pack
 
     @Test fun `enters on a strong forecast and leaves when the forecast turns, paying the cost once`() {
-        val c = candles(80); val g = GuidedScalp(pack, 0.05, 0, 0.0, 1.0)
+        val c = candles(80); val g = GuidedScalp(pack, GuideRule(0.05, 0, 0.0, 30), 1.0)
         g.onClose(c.subList(0, 70), fc(0.52, c[70].openTime), OracleLevel.AGRESSIVO); assertEquals(0, g.view(0.0).dir)
         g.onClose(c.subList(0, 71), fc(0.60, c[71].openTime), OracleLevel.AGRESSIVO); assertEquals(1, g.event); assertEquals(c[70].close, g.view(0.0).entry)
         g.onClose(c.subList(0, 72), fc(0.51, c[72].openTime), OracleLevel.AGRESSIVO); assertEquals(1, g.view(0.0).dir)
@@ -125,10 +125,18 @@ class GuidedScalpTest {
         val t = g.drain().single(); assertEquals(c[72].close - c[70].close - 1.0, t.net, 1e-9); assertEquals(2, t.bars); assertEquals("PREVISAO", t.why)
     }
     @Test fun `the same closed candle is read once and a missing forecast closes the operation`() {
-        val c = candles(80); val g = GuidedScalp(pack, 0.05, 1, 0.0, 0.0)
+        val c = candles(80); val g = GuidedScalp(pack, GuideRule(0.05, 1, 0.0, 30), 0.0)
         g.onClose(c.subList(0, 71), fc(0.30, c[71].openTime), OracleLevel.AGRESSIVO); g.onClose(c.subList(0, 71), fc(0.30, c[71].openTime), OracleLevel.AGRESSIVO)
         assertEquals(-1, g.view(0.0).dir); assertEquals(0, g.view(0.0).bars)
         g.onClose(c.subList(0, 72), fc(0.502, c[72].openTime), OracleLevel.AGRESSIVO); assertEquals(-1, g.view(0.0).dir)          // rule B: a weak opposite forecast does not close
         g.onClose(c.subList(0, 73), null, OracleLevel.AGRESSIVO); assertEquals(0, g.view(0.0).dir); assertEquals("SEM PREVISÃO", g.drain().single().why)
+    }
+    @Test fun `with a long model the entry needs its agreement and the exit waits for both to turn`() {
+        val c = candles(80); val x = NcFeatures.of(c, 70)!!; val leafUp = NcTrees("", "", 1, intArrayOf(-1), doubleArrayOf(0.0), doubleArrayOf(2.0, 2.0), true, 0.0)          // always says up (0.88)
+        fun f(up: Double, t: Long) = NcForecast("T", t, 0, NcStage.FINAL, up * 0.9, (1 - up) * 0.9, 0.1, if (up > 0.5) 1 else -1, "ALTA", false, 0.0, 5, emptyList(), 0.0, 0.0, 0.0, 0.0, 0.0, "", "", "", "", x, true, "")
+        val g = GuidedScalp(pack, GuideRule(0.05, 2, 0.0, 60, leafUp, 0.2), 0.0)
+        g.onClose(c.subList(0, 71), f(0.30, c[71].openTime), OracleLevel.AGRESSIVO); assertEquals(0, g.view(0.0).dir)          // strong sell, long model says up: no entry
+        g.onClose(c.subList(0, 72), f(0.70, c[72].openTime), OracleLevel.AGRESSIVO); assertEquals(1, g.view(0.0).dir)
+        g.onClose(c.subList(0, 73), f(0.30, c[73].openTime), OracleLevel.AGRESSIVO); assertEquals(1, g.view(0.0).dir)          // forecast turned, long model did not: stays
     }
 }

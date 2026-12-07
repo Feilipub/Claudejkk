@@ -57,10 +57,10 @@ private object NcTrain {
         for (q in 0 until nl) leaf[leafOff + q] = -G[q] / (H[q] + lambda) * scale }
     private fun binOf(b: Bins, f: Int, t: Double): Int { val e = b.edges[f]; for (q in e.indices) if (e[q] == t) return q; return e.size }
 
-    fun boosting(d: NcData, rows: IntArray, bins: Bins, rnd: Random, trees: Int = TREES, depth: Int = 4, lr: Double = 0.05): NcTrees { val inner = (1 shl depth) - 1; val nl = 1 shl depth
+    fun boosting(d: NcData, rows: IntArray, bins: Bins, rnd: Random, trees: Int = TREES, depth: Int = 4, lr: Double = 0.05, up: (Int) -> Boolean = { d.y[it] > 0 }): NcTrees { val inner = (1 shl depth) - 1; val nl = 1 shl depth
         val feat = IntArray(trees * inner); val thr = DoubleArray(trees * inner); val leaf = DoubleArray(trees * nl); val z = DoubleArray(d.n); val g = DoubleArray(d.n); val h = DoubleArray(d.n); val node = IntArray(d.n)
-        val base = rows.count { d.y[it] > 0 }.toDouble() / rows.size; val b0 = ln(base / (1 - base)); val all = IntArray(NcFeatures.N) { it }
-        for (t in 0 until trees) { for (r in rows) { val p = ncSigmoid(b0 + z[r]); g[r] = p - (if (d.y[r] > 0) 1.0 else 0.0); h[r] = max(p * (1 - p), 1e-6) }
+        val base = rows.count { up(it) }.toDouble() / rows.size; val b0 = ln(base / (1 - base)); val all = IntArray(NcFeatures.N) { it }
+        for (t in 0 until trees) { for (r in rows) { val p = ncSigmoid(b0 + z[r]); g[r] = p - (if (up(r)) 1.0 else 0.0); h[r] = max(p * (1 - p), 1e-6) }
             val sub = rows.filter { rnd.nextBoolean() }.toIntArray(); tree(bins, sub, g, h, depth, all, 10.0, 300.0 * 0.25, lr, feat, thr, leaf, t * inner, t * nl, node)
             val one = NcTrees("", "", depth, feat.copyOfRange(t * inner, (t + 1) * inner), thr.copyOfRange(t * inner, (t + 1) * inner), leaf.copyOfRange(t * nl, (t + 1) * nl), false, 0.0)
             IntStream.range(0, rows.size).parallel().forEach { z[rows[it]] += one.p(d.x[rows[it]]!!) } }
@@ -239,6 +239,63 @@ fun nextCandleLab(args: Array<String>) {
         if (ak == 0.0 && tv <= pack.confTop && fu.c >= 300 && fu.mean > rideDefFu) { rideDefFu = fu.mean; rideDef = doubleArrayOf(tv, rule.toDouble(), 0.0, te.mean, te.c.toDouble(), bars[1].toDouble() / max(1, te.c), wins[1].toDouble() / max(1, te.c)) }
         if (fu.c >= 300 && fu.mean > 2 * fu.se && te.c >= 100 && te.mean > 2 * te.se && (rideBest == null || te.mean * te.c > rideBest!![3] * rideBest!![4])) rideBest = doubleArrayOf(tv, rule.toDouble(), ak * cost, te.mean, te.c.toDouble(), bars[1].toDouble() / te.c, wins[1].toDouble() / te.c) }
     out(); out(if (rideBest == null) "**Nenhuma regra ficou acima do custo na fusão e no teste ao mesmo tempo.**" else "**Uma regra ficou acima do custo, com mais de 2 erros-padrão, na fusão e no teste.**"); out()
+    // ---- triple barrier: a model trained on what a trade with a stop and a target would have done ----
+    out("## 10. Operação com stop e alvo (rótulo de tripla barreira)"); out()
+    out("Método de rotulagem por tripla barreira com filtro de confiança (meta-labeling), reimplementado aqui: para cada vela, simula-se uma operação aberta na vela seguinte com alvo e stop a `b` × ATR e limite de `H` velas; um Gradient Boosting aprende, no período de treino, qual barreira é tocada primeiro. Na mesma vela, stop e alvo juntos contam como stop. A confiança mínima é escolhida no período de fusão; o teste julga. Uma operação por vez."); out()
+    out("| b × ATR | H | Confiança mínima | Fusão: n | Fusão: líquido ± EP | Teste: n | Teste: ganhou | Teste: bruto ± EP | Teste: líquido | Selecionado | Confirmou |"); out("|---|---|---|---|---|---|---|---|---|---|---|")
+    val ppBy = HashMap<Int, DoubleArray>(); val egBy = HashMap<Int, List<Double>>(); val mdBy = HashMap<Int, NcTrees>()
+    val tbLines = ArrayList<String>(); var tbBest: DoubleArray? = null; var tbModel: NcTrees? = null; var tbDef: DoubleArray? = null; var tbDefModel: NcTrees? = null; var tbDefFu = -Double.MAX_VALUE
+    run { val trA = max(NcFeatures.WINDOW, idx(folds.last()[0])); val trB = idx(folds.last()[1])
+        for ((bm, hz) in listOf(1.5 to 15, 2.5 to 30, 4.0 to 60)) {
+            val pl = DoubleArray(n) { Double.NaN }; val ps = DoubleArray(n) { Double.NaN }; val hl = IntArray(n); val hs = IntArray(n); val lab = ByteArray(n) { 9 }
+            IntStream.range(NcFeatures.WINDOW, n - hz - 1).parallel().forEach { i -> if (d.x[i] == null) return@forEach; if (candles[i + hz].openTime - candles[i].openTime != hz * 60_000L) return@forEach
+                val e = candles[i + 1].open; val w = bm * d.atr[i]; var rl = Double.NaN; var rs = Double.NaN; var first = 0
+                for (j in i + 1..i + hz) { val k = candles[j]
+                    if (rl.isNaN()) { if (k.low <= e - w) { rl = -w; hl[i] = j - i } else if (k.high >= e + w) { rl = w; hl[i] = j - i } }
+                    if (rs.isNaN()) { if (k.high >= e + w) { rs = -w; hs[i] = j - i } else if (k.low <= e - w) { rs = w; hs[i] = j - i } }
+                    if (first == 0) { val upHit = k.high >= e + w; val dnHit = k.low <= e - w; if (upHit && !dnHit) first = 1 else if (dnHit && !upHit) first = -1 else if (upHit && dnHit) first = if (k.close >= k.open) 1 else -1 }
+                    if (!rl.isNaN() && !rs.isNaN()) break }
+                val last = candles[i + hz].close; if (rl.isNaN()) { rl = last - e; hl[i] = hz }; if (rs.isNaN()) { rs = e - last; hs[i] = hz }
+                pl[i] = rl; ps[i] = rs; lab[i] = (if (first != 0) first else if (last > e) 1 else -1).toByte() }
+            val tr = (trA until trB - PURGE - hz).filter { lab[it].toInt() != 9 }.toIntArray(); val bins = NcTrain.Bins(d, tr, rnd)
+            val model = NcTrain.boosting(d, tr, bins, rnd, up = { lab[it] > 0 }); val pp = DoubleArray(n) { Double.NaN }
+            IntStream.range(stA, n).parallel().forEach { i -> val x = d.x[i]; if (x != null && lab[i].toInt() != 9) pp[i] = model.p(x) }
+            val eg = (stA until stB - hz).filter { !pp[it].isNaN() }.map { abs(pp[it] - 0.5) }.sorted()
+            ppBy[hz] = pp; egBy[hz] = eg; mdBy[hz] = model
+            for (qt in listOf(0.80, 0.90, 0.95, 0.98)) { val thr = eg[(eg.size * qt).toInt()]
+                fun sim(a: Int, b: Int): Triple<Agg, Int, Int> { val g = Agg(); var i = a; var bars = 0; var w = 0
+                    while (i < b) { val p = pp[i]; if (p.isNaN() || abs(p - 0.5) < thr) { i++; continue }; val long = p > 0.5; val r = if (long) pl[i] else ps[i]; val hb = if (long) hl[i] else hs[i]; g.add(r - cost); bars += hb; if (r - cost > 0) w++; i += max(1, hb) }; return Triple(g, bars, w) }
+                val (fu, _, _) = sim(stA, stB - hz); val (te, tb, tw) = sim(lastTest, n - hz - 1)
+                val sel = fu.c >= 200 && fu.mean > 2 * fu.se; val ok = sel && te.c >= 100 && te.mean > 0
+                out("| ${fm(bm, 1)} | $hz | ${pc(0.5 + thr)} (${(qt * 100).toInt()}º percentil) | ${fu.c} | ${sg(fu.mean)} ± ${fm(fu.se)} | ${te.c} | ${pc(tw.toDouble() / max(1, te.c))} | ${sg(te.mean + cost)} ± ${fm(te.se)} | ${sg(te.mean)} | ${if (sel) "sim" else "não"} | ${if (!sel) "–" else if (ok) "sim" else "não"} |")
+                val row = doubleArrayOf(bm, hz.toDouble(), thr, te.mean, te.c.toDouble(), tb.toDouble() / max(1, te.c), tw.toDouble() / max(1, te.c))
+                tbLines += "alvo e stop ${fm(bm, 1)}×ATR, até $hz velas, confiança ${pc(0.5 + thr)}: líquido ${sg(te.mean)} por operação (${te.c} operações, ganhou ${pc(tw.toDouble() / max(1, te.c))})"
+                if (fu.c >= 200 && fu.mean > tbDefFu) { tbDefFu = fu.mean; tbDef = row; tbDefModel = model }
+                if (ok && (tbBest == null || te.mean * te.c > tbBest!![3] * tbBest!![4])) { tbBest = row; tbModel = model } } } }
+    out(); out(if (tbBest == null) "**Nenhuma configuração ficou acima do custo na fusão e no teste ao mesmo tempo.**" else "**Uma configuração ficou acima do custo na fusão (mais de 2 erros-padrão) e continuou acima do custo no teste.**"); out()
+    // ---- both models must agree: the next-candle forecast times the entry, the longer model confirms the side ----
+    out("## 11. Entrada com os dois modelos de acordo"); out()
+    out("Entra como na seção 9 (previsão da próxima vela ALTA ou mais), mas só quando o modelo de tripla barreira aponta o mesmo lado com confiança acima do percentil indicado do período de fusão. Sai quando a previsão da próxima vela vira (A) ou só quando os dois modelos viram (AB), no máximo em 30 velas (A) ou H velas (AB)."); out()
+    out("| Modelo longo (H) | Percentil | Saída | Fusão: n | Fusão: líquido ± EP | Teste: n | Teste: velas | Teste: ganhou | Teste: bruto ± EP | Teste: líquido | Confirmou |"); out("|---|---|---|---|---|---|---|---|---|---|---|")
+    val duoLines = ArrayList<String>(); var duoBest: DoubleArray? = null; var duoDef: DoubleArray? = null; var duoDefFu = -Double.MAX_VALUE
+    run { val pTest = DoubleArray(n) { Double.NaN }; for (q in 0 until m) pTest[ev.idx[q]] = ev.pd[q]
+        for (hz in listOf(30, 60)) { val pp = ppBy[hz] ?: continue; val eg = egBy[hz]!!
+            for (qt in listOf(0.0, 0.5, 0.8)) for (ex in 0..1) { val thr = if (qt == 0.0) 0.0 else eg[(eg.size * qt).toInt()]; val res = Array(2) { Agg() }; val bars = IntArray(2); val wins = IntArray(2); val cap = if (ex == 0) 30 else hz
+                fun run2(which: Int, from: Int, to: Int, pAt: (Int) -> Double) { var i = from
+                    while (i < to - cap - 2) { val p = pAt(i); val b = pp[i]; if (p.isNaN() || b.isNaN() || abs(p - 0.5) < pack.confHigh || d.x[i] == null) { i++; continue }; val sd = if (p > 0.5) 1 else -1
+                        if ((b - 0.5) * sd <= 0 || abs(b - 0.5) < thr) { i++; continue }; val entry = candles[i + 1].open; var j = i + 1
+                        while (j < i + cap) { if (candles[j + 1].openTime - candles[j].openTime != 60_000L) break; val q = pAt(j); if (q.isNaN()) break; val flipA = (q - 0.5) * sd < 0; val bj = pp[j]; val flipB = bj.isNaN() || (bj - 0.5) * sd < 0
+                            if (ex == 0 && flipA) break; if (ex == 1 && flipA && flipB) break; j++ }
+                        val g = sd * (candles[j].close - entry); res[which].add(g - cost); bars[which] += j - i; if (g - cost > 0) wins[which]++; i = j } }
+                run2(0, stA, stB - hz) { ev.f.stP[it] }; run2(1, lastTest, n - hz - 1) { pTest[it] }; val fu = res[0]; val te = res[1]
+                val ok = fu.c >= 200 && fu.mean > 2 * fu.se && te.c >= 100 && te.mean > 0
+                out("| $hz | ${if (qt == 0.0) "mesmo lado" else "${(qt * 100).toInt()}º"} | ${if (ex == 0) "A" else "AB"} | ${fu.c} | ${sg(fu.mean)} ± ${fm(fu.se)} | ${te.c} | ${fm(bars[1].toDouble() / max(1, te.c), 1)} | ${pc(wins[1].toDouble() / max(1, te.c))} | ${sg(te.mean + cost)} ± ${fm(te.se)} | ${sg(te.mean)} | ${if (ok) "sim" else "não"} |")
+                val row = doubleArrayOf(hz.toDouble(), thr, ex.toDouble(), te.mean, te.c.toDouble(), bars[1].toDouble() / max(1, te.c), wins[1].toDouble() / max(1, te.c))
+                duoLines += "modelo de $hz velas ${if (qt == 0.0) "no mesmo lado" else "acima do ${(qt * 100).toInt()}º percentil"}, saída ${if (ex == 0) "A" else "AB"}: líquido ${sg(te.mean)} por operação (${te.c} operações, ${fm(bars[1].toDouble() / max(1, te.c), 1)} velas, ganhou ${pc(wins[1].toDouble() / max(1, te.c))})"
+                if (fu.c >= 200 && fu.mean > duoDefFu) { duoDefFu = fu.mean; duoDef = row }
+                if (ok && (duoBest == null || te.mean * te.c > duoBest!![3] * duoBest!![4])) duoBest = row } } }
+    out(); out(if (duoBest == null) "**Nenhuma combinação ficou acima do custo na fusão e no teste ao mesmo tempo.**" else "**Uma combinação ficou acima do custo na fusão (mais de 2 erros-padrão) e no teste.**"); out()
+    out("Leitura: as seções 8 a 11 testaram ${tiers.size * 6 + (tiers.size - 1) * 8 + 12 + 12} configurações no mesmo período de teste. Uma configuração positiva entre tantas pode ser acaso: vale o conjunto (o resultado melhora de forma ordenada quando a exigência aumenta), não uma linha isolada."); out()
     rideDef?.let { if (rideBest == null) out("Regra que o aplicativo usa mesmo assim (a de melhor líquido no período de fusão, sem filtro de ATR): líquido ${sg(it[3])} por operação no teste, ${it[4].toInt()} operações, ${fm(it[5], 1)} velas em média. Ela não paga o custo de ${fm(cost)}; pagaria com custo abaixo de ${fm(it[3] + cost)}."); out() }
     out("## 7. O que não foi medido"); out(); out("- Latência do aparelho e da rede entre a previsão final e a abertura da vela. - Custo variável (spread e escorregamento reais). - Qualquer ativo além de $symbol: cada ativo tem o seu pacote. - Nada foi validado em aparelho físico.")
     File(args[5]).writeText(sb.toString())
@@ -257,11 +314,19 @@ fun nextCandleLab(args: Array<String>) {
         append("    /** [real][predicted], order VENDA, NEUTRA, COMPRA. */\n    val confusion = listOf(${ev.conf.joinToString(", ") { "intArrayOf(${it.joinToString(", ")})" }})\n")
         append("    /** Calibration curve: [mean predicted chance of green, realised share, forecasts]. */\n    val calibration = listOf(${cal.joinToString(", ") { "doubleArrayOf(${fm(it[0], 4)}, ${fm(it[1], 4)}, ${it[2].toInt()}.0)" }})\n")
         append("    val lines: List<Pair<String, String>> = listOf(${lines.joinToString(",\n        ") { q(it.first) + " to " + q(it.second) }})\n")
-        for ((nm, l) in listOf("byConfidence" to byConf, "byDivergence" to byDiv, "byRegime" to byReg, "byHour" to byHour, "byModel" to byModel, "byHorizon" to horizon, "byPay" to payLines, "byRide" to rideLines)) append("    val $nm: List<String> = listOf(${l.joinToString(",\n        ") { q(it) }})\n")
+        for ((nm, l) in listOf("byConfidence" to byConf, "byDivergence" to byDiv, "byRegime" to byReg, "byHour" to byHour, "byModel" to byModel, "byHorizon" to horizon, "byPay" to payLines, "byRide" to rideLines, "byBarrier" to tbLines, "byDuo" to duoLines)) append("    val $nm: List<String> = listOf(${l.joinToString(",\n        ") { q(it) }})\n")
         append("    /** Slices chosen on the fusion period that stayed above the cost on the test: [min distance from 50%, 1 = only high volatility, candles held, net per operation, test operations]. Empty = none. */\n    val edgeCells: List<DoubleArray> = listOf(${edgeCells.joinToString(", ") { "doubleArrayOf(${it.joinToString(", ") { v -> fm(v, 5) }})" }})\n")
         val rr = rideBest ?: rideDef ?: doubleArrayOf(pack.confHigh, 0.0, 0.0, Double.NaN, 0.0, Double.NaN, Double.NaN)
         append("    /** True when a forecast-guided operation stayed above the cost, by more than 2 standard errors, on the fusion period and on the test. */\n    const val ridePays = ${rideBest != null}\n")
         append("    /** The forecast-guided operation the app runs: [entry distance from 50%, exit rule (0 = A, 1 = B), minimum ATR, net per operation on the test, test operations, candles held, share won]. When [ridePays] is false it is the rule with the best net on the fusion period, shown with its negative test result. */\n    val rideRule: DoubleArray = doubleArrayOf(${rr.joinToString(", ") { v -> if (v.isNaN()) "Double.NaN" else fm(v, 5) }})\n")
+        val tr = tbBest ?: tbDef; val du = duoBest ?: duoDef; val tm = du?.let { mdBy[it[0].toInt()] }
+        append("    /** True when the stop-and-target operation (triple-barrier model) stayed above the cost on the fusion period (2 standard errors) and on the test. */\n    const val barrierPays = ${tbBest != null}\n")
+        append("    /** [target and stop in ATR, maximum candles, entry distance from 50%, net per operation on the test, test operations, candles held, share won]; empty = not trained. */\n    val barrierRule: DoubleArray = doubleArrayOf(${tr?.joinToString(", ") { v -> fm(v, 5) } ?: ""})\n")
+        append("    /** True when the two-model entry stayed above the cost on the fusion period (2 standard errors) and above the cost on the test. */\n    const val duoPays = ${duoBest != null}\n")
+        append("    /** The two-model operation the app runs: [candles of the long model = maximum hold when the exit waits for both, its minimum distance from 50%, exit (0 = forecast turns, 1 = both models turn), net per operation on the test, test operations, candles held, share won]; empty = not trained. */\n    val duoRule: DoubleArray = doubleArrayOf(${du?.joinToString(", ") { v -> fm(v, 5) } ?: ""})\n")
+        val bt = tm?.let { NcPack("", "", listOf(it), NcLogit("", "", IntArray(0), DoubleArray(0), DoubleArray(0), DoubleArray(0), 0.0), DoubleArray(1), 0.0, 1.0, 0.0, false, 0.0, NcMagnitude(Array(NcMagnitude.CELLS) { DoubleArray(7) }), true).text().lineSequence().first { ln -> ln.startsWith("T|") } } ?: ""
+        bt.chunked(20_000).forEachIndexed { k, c -> append("    private const val b$k = \"\"\"$c\"\"\"\n") }
+        append("    /** The long model of [duoRule] (triple-barrier label): chance that the price reaches the barrier above before the one below. Null = not trained. */\n    val barrierModel: NcTrees? by lazy { ${if (bt.isEmpty()) "null" else "NcPack.parseTrees(" + bt.chunked(20_000).indices.joinToString(" + ") { "b$it" } + ")"} }\n")
         chunks.forEachIndexed { k, c -> append("    private const val c$k = \"\"\"$c\"\"\"\n") }
         append("    val pack: NcPack by lazy { NcPack.parse(${chunks.indices.joinToString(" + ") { "c$it" }}) }\n}\n") })
 }

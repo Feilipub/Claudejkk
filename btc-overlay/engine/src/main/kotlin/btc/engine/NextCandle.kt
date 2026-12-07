@@ -167,6 +167,8 @@ class NcPack(val symbol: String, val version: String, val models: List<NcModel>,
                 "M" -> mag = NcMagnitude(p[1].split(';').map { da(it) }.toTypedArray()) } }
             val neutral = ms.removeAt(ms.size - 1) as NcLogit
             return NcPack(h[1], h[2], ms, neutral, sw, h[3].toDouble(), h[4].toDouble(), h[5].toDouble(), h[6].toBoolean(), h[7].toDouble(), mag, true, h[8].toDouble(), h[9].toDouble(), h.getOrNull(10)?.toDoubleOrNull() ?: Double.POSITIVE_INFINITY) }
+        /** One "T|" record of [text] back into its trees. */
+        fun parseTrees(line: String): NcTrees { val p = line.trim().split('|'); return NcTrees(p[1], p[2], p[3].toInt(), ia(p[6]), da(p[7]), da(p[8]), p[4].toBoolean(), p[5].toDouble()) }
         /** Untrained pack for an asset with no lab: only the count models, empty, which learn from the candles the device receives. */
         fun blank(symbol: String): NcPack { val tabs = listOf("Markov", "Momentum", "Reversão à média", "Regime de volatilidade", "Sequência de velas")
             val ms = ArrayList<NcModel>(); for (k in tabs.indices) ms += NcTable(tabs[k], tabs[k], k, IntArray(NcTable.sizes[k]), IntArray(NcTable.sizes[k]))

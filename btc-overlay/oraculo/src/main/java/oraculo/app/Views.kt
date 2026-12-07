@@ -14,6 +14,35 @@ private fun View.sp(v: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNI
 private fun al(c: Int, a: Int) = (c and 0xFFFFFF) or (a.coerceIn(0, 255) shl 24)
 
 /** Labelled horizontal bars, one per row: the three chances of the next candle, the scores, a reversal score. Values 0..1. */
+/**
+ * The banner behind the wordmark: a striped sun going down behind palms and a low skyline, drawn with the theme's colours.
+ * An original drawing in the 1980s Miami manner; it reproduces no film frame, poster or logo.
+ */
+class Banner(ctx: Context) : View(ctx) {
+    private val d = resources.displayMetrics.density; private val p = Paint(Paint.ANTI_ALIAS_FLAG); private val path = Path()
+    private fun palm(c: Canvas, x: Float, base: Float, h: Float, lean: Float, col: Int) { p.shader = null; p.color = col; p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND
+        val tx = x + lean; val ty = base - h; p.strokeWidth = h * 0.055f; path.reset(); path.moveTo(x, base); path.quadTo(x + lean * 0.2f, base - h * 0.55f, tx, ty); c.drawPath(path, p)
+        p.strokeWidth = h * 0.035f; val r = h * 0.42f
+        for (a in listOf(-170, -140, -110, -70, -40, -10, 20, 200)) { val rad = Math.toRadians(a.toDouble()); val ex = tx + (Math.cos(rad) * r).toFloat(); val ey = ty + (Math.sin(rad) * r * 0.55f).toFloat() + r * 0.38f
+            path.reset(); path.moveTo(tx, ty); path.quadTo((tx + ex) / 2, ty - r * 0.42f, ex, ey); c.drawPath(path, p) }
+        p.style = Paint.Style.FILL }
+    override fun onDraw(c: Canvas) { val w = width.toFloat(); val h = height.toFloat(); val hz = h * 0.72f
+        p.style = Paint.Style.FILL; p.shader = android.graphics.LinearGradient(0f, 0f, 0f, hz, intArrayOf(Ui.SKY_TOP, Ui.mix(Ui.SKY_TOP, Ui.SKY_BOTTOM, 0.55f), Ui.SKY_BOTTOM), null, android.graphics.Shader.TileMode.CLAMP); c.drawRect(0f, 0f, w, hz, p)
+        // the sun, cut by horizontal bands that widen toward the horizon
+        val cx = w * 0.70f; val r = h * 0.40f; val cy = hz - r * 0.30f
+        p.shader = android.graphics.LinearGradient(0f, cy - r, 0f, cy + r, Ui.mix(Ui.SUN, android.graphics.Color.WHITE, 0.35f), Ui.mix(Ui.SUN, Ui.SKY_BOTTOM, 0.55f), android.graphics.Shader.TileMode.CLAMP)
+        c.save(); c.clipRect(0f, 0f, w, hz); c.drawCircle(cx, cy, r, p); p.shader = null; p.color = Ui.mix(Ui.SKY_TOP, Ui.SKY_BOTTOM, 0.75f)
+        var y = cy - r * 0.15f; var t = 1.2f * d; while (y < hz) { c.drawRect(cx - r, y, cx + r, y + t, p); y += t + 3.2f * d; t += 0.55f * d }; c.restore()
+        // skyline and ground
+        p.color = Ui.mix(Ui.BG, Ui.SKY_TOP, 0.25f); val hs = floatArrayOf(0.10f, 0.22f, 0.14f, 0.30f, 0.18f, 0.12f, 0.26f, 0.16f, 0.34f, 0.20f, 0.11f, 0.24f, 0.15f, 0.28f, 0.13f, 0.19f); val bw = w / hs.size
+        for (i in hs.indices) c.drawRect(i * bw, hz - hs[i] * h * 0.55f, (i + 1) * bw - 1.5f * d, hz, p)
+        p.shader = android.graphics.LinearGradient(0f, hz, 0f, h, Ui.mix(Ui.BG, Ui.SKY_BOTTOM, 0.18f), Ui.BG, android.graphics.Shader.TileMode.CLAMP); c.drawRect(0f, hz, w, h, p); p.shader = null
+        palm(c, w * 0.52f, hz + 2 * d, h * 0.62f, -w * 0.035f, Ui.BG); palm(c, w * 0.60f, hz + 2 * d, h * 0.46f, w * 0.02f, Ui.BG); palm(c, w * 0.93f, hz + 2 * d, h * 0.70f, -w * 0.03f, Ui.BG)
+        // a shade on the left so the wordmark reads, and the metal rule under the banner
+        p.shader = android.graphics.LinearGradient(0f, 0f, w * 0.62f, 0f, (Ui.BG and 0xFFFFFF) or (0xE6 shl 24), Ui.BG and 0xFFFFFF, android.graphics.Shader.TileMode.CLAMP); c.drawRect(0f, 0f, w * 0.62f, h, p); p.shader = null
+        p.color = Ui.GOLD; c.drawRect(0f, h - 1.5f * d, w, h, p); p.color = al(Ui.GOLD, 90); c.drawRect(0f, h - 4.5f * d, w, h - 3.5f * d, p) }
+}
+
 class Bars(ctx: Context) : View(ctx) {
     class Bar(val label: String, val value: Double, val text: String, val color: Int)
     private val d = resources.displayMetrics.density; private var bars: List<Bar> = emptyList()
