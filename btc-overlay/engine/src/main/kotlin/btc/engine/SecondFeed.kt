@@ -27,6 +27,8 @@ class SecondFeed(
     private val wsHosts: List<String> = listOf("wss://data-stream.binance.vision", "wss://stream.binance.com:9443"),
     private val clock: () -> Long = System::currentTimeMillis,
     private val mid: Boolean = false,
+    /** Closed seconds asked from REST before the stream starts (kline mode), up to 2000. */
+    private val backfillSec: Int = BACKFILL,
 ) {
     private val client = OkHttpClient.Builder().connectTimeout(5, TimeUnit.SECONDS).readTimeout(0, TimeUnit.SECONDS).pingInterval(15, TimeUnit.SECONDS).build()
     private val rest = client.newBuilder().readTimeout(5, TimeUnit.SECONDS).callTimeout(8, TimeUnit.SECONDS).build()
@@ -73,8 +75,10 @@ class SecondFeed(
         val time = get("/api/v3/time")?.let { Regex("\"serverTime\":(\\d+)").find(it)?.groupValues?.get(1)?.toLongOrNull() }?.also { clockOffset = it - clock(); synced = true }
         if (mid) { if (!seeded) { val body = get("/api/v3/klines?symbol=$symbol&interval=1s&limit=$BACKFILL"); if (body != null) { seeded = true; seed = BinanceParse.klines(body).map { Sec(it.first.openTime, it.first.close, 0.0, 0.0) } } }
             return time != null || synced }
-        val body = get("/api/v3/klines?symbol=$symbol&interval=1s&limit=$BACKFILL") ?: return false; val t = now()
-        for ((c, close) in BinanceParse.klines(body)) if (close < t) onSecond(Sec(c.openTime, c.close, c.volume, if (c.takerBuy.isNaN()) 0.0 else c.takerBuy))
+        val body = get("/api/v3/klines?symbol=$symbol&interval=1s&limit=${backfillSec.coerceIn(1, 1000)}") ?: return false; val t = now(); val newest = BinanceParse.klines(body)
+        // Binance answers at most 1000 bars a request: a longer history takes one older page, delivered first
+        val older = if (backfillSec > 1000 && newest.isNotEmpty()) get("/api/v3/klines?symbol=$symbol&interval=1s&limit=${(backfillSec - 1000).coerceAtMost(1000)}&endTime=${newest.first().first.openTime - 1}")?.let { BinanceParse.klines(it) } ?: emptyList() else emptyList()
+        for ((c, close) in older + newest) if (close < t) onSecond(Sec(c.openTime, c.close, c.volume, if (c.takerBuy.isNaN()) 0.0 else c.takerBuy))
         return true
     }
     private fun drop() { connected = false; generation++; runCatching { ws?.cancel() }; retry() }

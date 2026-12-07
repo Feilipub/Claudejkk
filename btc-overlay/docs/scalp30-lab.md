@@ -1,7 +1,7 @@
 # Scalp de 30 segundos — laboratório da mesa de especialistas
 
 Gerado por `Scalp30LabKt` em dados reais de BTCUSDT da Binance em barras de 1 segundo (2026-10-21 a 2026-12-04, 3888000 segundos, 0 faltando). Um sinal no fechamento de cada candle de 1 minuto: 64794 candles.
-**Escolha:** 2026-10-21 a 2026-11-12. **Teste (fora da amostra):** 2026-11-12 a 2026-12-04, lido uma única vez. Entrada 2 s depois do sinal, saída 30 s depois da entrada. Custo de ida e volta: 6.40 por unidade.
+**Escolha:** 2026-10-21 a 2026-11-12. **Teste (fora da amostra):** 2026-11-12 a 2026-12-04, lido uma única vez. Barras de 1 s; um sinal a cada candle de 1 min. Entrada 2 s depois do sinal, saída 30 s depois da entrada. Custo de ida e volta: 6.40 por unidade.
 Cada leitura usa só segundos já fechados; o resultado vem dos segundos seguintes (sem olhar o futuro, sem redesenho).
 
 ## 1. Os 33 especialistas, um por um
@@ -66,6 +66,23 @@ Comparação no teste: maioria simples dos especialistas (sem peso, sem orienta�
 | 4 s | 50.51% | +0.80 |
 | 5 s | 50.66% | +0.83 |
 | 6 s | 50.53% | +0.77 |
+
+## 4. Existe algum recorte que pague o custo? Volatilidade × força
+
+Volatilidade = desvio dos movimentos de 1 s nos 5 minutos anteriores, em quintos definidos na escolha. A favor antes do custo (± erro), escolha → teste.
+
+| Volatilidade | Força | Escolha | Sinais | Teste | ± | Depois do custo (teste) | Sinais |
+|---|---|---|---|---|---|---|---|
+| 1º quinto (mais parado) | todas | +1.17 | 6479 | +1.41 | 0.61 | -4.99 | 652 |
+| 1º quinto (mais parado) | forte | +2.08 | 1840 | +3.04 | 1.14 | -3.36 | 222 |
+| 2º quinto | todas | +1.85 | 6479 | +2.08 | 0.42 | -4.32 | 2419 |
+| 2º quinto | forte | +3.18 | 2164 | +2.61 | 0.66 | -3.79 | 861 |
+| 3º quinto | todas | +1.31 | 6480 | +1.09 | 0.32 | -5.31 | 5060 |
+| 3º quinto | forte | +2.57 | 2234 | +2.42 | 0.58 | -3.98 | 1792 |
+| 4º quinto | todas | +0.97 | 6479 | +0.80 | 0.28 | -5.60 | 9147 |
+| 4º quinto | forte | +1.77 | 2285 | +1.14 | 0.47 | -5.26 | 3288 |
+| 5º quinto (mais agitado) | todas | +0.76 | 6480 | +0.40 | 0.49 | -6.00 | 15119 |
+| 5º quinto (mais agitado) | forte | +2.07 | 2276 | +1.29 | 0.89 | -5.11 | 5003 |
 
 ## Veredito
 

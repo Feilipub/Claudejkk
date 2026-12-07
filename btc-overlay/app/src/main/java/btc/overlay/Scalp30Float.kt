@@ -50,9 +50,9 @@ class Scalp30Float(private val ctx: Context, private val prefs: S30Prefs) {
         val a = v.active; val next = ((v.nextAt - v.now) / 1000).coerceAtLeast(0); val s = v.signal
         if (a != null) { if (a.time != lastCall) { lastCall = a.time; enter.text = "ENTREI" }
             val left = ((a.exitAt - v.now) / 1000).coerceAtLeast(0); val c = if (a.dir > 0) Theme.BUY else Theme.SELL
-            side.text = S30Hub.arrow(a.dir); paint(c); clock.text = if (left > 0) "saia em $left s" else "SAIA AGORA"; clock.setTextColor(if (left <= 5) Theme.EXIT else Theme.TEXT)
-            sub.text = "força ${S30Hub.tier(a.tier)} · próx. $next s"; enter.visibility = if (a.userAt == 0L && v.now - a.time <= 25_000) android.view.View.VISIBLE else android.view.View.GONE }
+            side.text = S30Hub.arrow(a.dir); paint(c); clock.text = if (left > 0) "saia em " + S30Hub.left(left) else "SAIA AGORA"; clock.setTextColor(if (left <= 5) Theme.EXIT else Theme.TEXT)
+            sub.text = "força ${S30Hub.tier(a.tier)} · próx. ${S30Hub.left(next)}"; enter.visibility = if (a.userAt == 0L && v.now - a.time <= v.enterMs) android.view.View.VISIBLE else android.view.View.GONE }
         else { enter.visibility = android.view.View.GONE; clock.setTextColor(Theme.TEXT)
             if (!v.ready) { side.text = "CARREGANDO"; paint(Theme.MUTED); clock.text = ""; sub.text = "últimos minutos de preço" }
-            else { side.text = if (s != null && s.dir == 0 && v.now - s.time < 30_000) "SEM SINAL" else "FORA"; paint(Theme.MUTED); clock.text = "sinal em $next s"; sub.text = "no fechamento do candle" } } }
+            else { side.text = if (s != null && s.dir == 0 && v.now - s.time < v.holdSec * 1000L) "SEM SINAL" else "FORA"; paint(Theme.MUTED); clock.text = "sinal em " + S30Hub.left(next); sub.text = "no fechamento do candle" } } }
 }

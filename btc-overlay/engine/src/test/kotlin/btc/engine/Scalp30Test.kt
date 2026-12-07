@@ -65,4 +65,18 @@ class Scalp30Test {
         for ((id, st) in m.specs) { assertTrue(id in Scalp30.BY_ID, id); assertTrue(st.orient == 1 || st.orient == -1); assertTrue(st.weight >= 0.0) }
         assertTrue(m.cut2 >= m.cut1); if (m.all[5] < m.cost) assertTrue(m.verdict.contains("NÃO paga") || m.verdict.contains("Não há vantagem"))
     }
+    @Test fun theM5DeskSpeaksOncePerFiveMinuteCandleAndHoldsOneCandle() {
+        val m5 = Scalp30Model(model.specs, 1.5, 3.5, "", "", 6.4, 1, model.tiers, model.all, emptyMap(), 80.0, doubleArrayOf(0.5, 0.0), "", 5, 300)
+        val d = Scalp30Desk(m5, 2); val t5 = t0 / 300_000 * 300_000; fun s(i: Int) = Sec(t5 + i * 1000L, 60_000.0 + i, 2.0, 1.0)
+        for (i in 0 until 1800) d.onSecond(s(i)); var v = d.tick(t5 + 1_800_100); assertNotNull(d.fresh); assertEquals(1, v.signal!!.dir); assertEquals(t5 + 2_100_000, v.nextAt); assertEquals(60_000L, v.enterMs)
+        for (i in 1800 until 1870) d.onSecond(s(i)); v = d.tick(t5 + 1_860_100); assertNull(d.fresh); assertEquals(1, v.records.size); assertTrue(!v.records[0].done)
+        for (i in 1870 until 2110) d.onSecond(s(i)); v = d.tick(t5 + 2_102_100); assertTrue(v.records.last().done); assertEquals(300.0, v.records.last().gross, 1e-9); assertEquals(2, v.records.size)
+    }
+    @Test fun theM5ReadingAggregatesSecondsIntoFiveSecondBarsWithoutReadingAhead() {
+        val m5 = Scalp30Model(model.specs, 1.5, 3.5, "", "", 6.4, 1, model.tiers, model.all, emptyMap(), 80.0, doubleArrayOf(0.5, 0.0), "", 5, 300); val t5 = t0 / 300_000 * 300_000
+        val base = List(1800) { Sec(t5 + it * 1000L, 60_000.0 + it, 2.0, 1.0) }; val future = List(30) { Sec(t5 + (1800 + it) * 1000L, 1.0, 9.0, 0.0) }
+        val a = Scalp30.signal(base, t5 + 1_800_000, m5); val b = Scalp30.signal(base + future, t5 + 1_800_000, m5)
+        assertEquals(1, a.dir); assertEquals(60_000.0 + 1799, a.price, 1e-9); assertEquals(a.score, b.score); assertEquals(a.price, b.price)
+        ScalpM5Stats.model?.let { assertEquals(5, it.unit); assertEquals(300, it.holdSec); assertTrue(it.verdict.contains("NÃO paga")) }
+    }
 }

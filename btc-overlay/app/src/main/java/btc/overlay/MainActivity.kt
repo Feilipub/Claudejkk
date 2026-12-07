@@ -58,11 +58,11 @@ class MainActivity : Activity() {
     /** The three operation modes. They never run together: choosing one silences the others, and each keeps its own settings and history. */
     private fun modeCard() = card(stroke = if (s30.enabled) Theme.ACCENT else if (prefs.tonyMode) btc.overlay.ui.Miami.PINK else Theme.STROKE).apply {
         addView(text("Modo de operação", 16f, Theme.TEXT, Theme.MEDIUM))
-        addView(segmented(listOf("1 · Normal", "2 · Tony", "3 · Scalp 30s"), if (s30.enabled) 2 else if (prefs.tonyMode) 1 else 0) { pickMode(it) }, lp(top = 10))
+        addView(segmented(listOf("1 · Normal", "2 · Tony", "3 · Scalp"), if (s30.enabled) 2 else if (prefs.tonyMode) 1 else 0) { pickMode(it) }, lp(top = 10))
         if (s30.enabled) {
-            addView(text("SCALP 30s · UM SINAL POR CANDLE", 14f, Theme.ACCENT, Theme.BOLD).apply { letterSpacing = 0.06f }, lp(top = 12))
-            addView(text("A cada fechamento de candle de 1 minuto do BTCUSDT, uma mesa de ${btc.engine.Scalp30.SPECS.size} traders especialistas dá COMPRA ou VENDA para um scalp de 30 segundos. Cada um pesa pelo que mostrou em dados reais; não é votação por maioria. Painel, salas, Oráculo e Tony ficam desligados neste modo e nada deles é apagado.", 12f, Theme.MUTED, Theme.REGULAR), lp(top = 4))
-            addView(text(btc.engine.Scalp30Stats.model?.let { "Medido fora da amostra: acerto " + S30Hub.pct(it.all[4], 2) + ", ganho médio " + S30Hub.sg(it.all[5]) + " antes do custo e " + S30Hub.sg(it.all[5] - it.cost) + " depois do custo de " + String.format(S30Hub.BR, "%.1f", it.cost) + ". A direção tem uma vantagem pequena que não paga o custo. Quem executa no MetaTrader é você." } ?: "Sem medição do laboratório: sem sinal.", 12f, Color.parseColor("#FBBF24"), Theme.MEDIUM), lp(top = 6))
+            addView(text("SCALP 30s E M5 · UM SINAL POR CANDLE", 14f, Theme.ACCENT, Theme.BOLD).apply { letterSpacing = 0.06f }, lp(top = 12))
+            addView(text("A cada fechamento de candle do BTCUSDT, uma mesa de ${btc.engine.Scalp30.SPECS.size} traders especialistas dá COMPRA ou VENDA: no M1 para um scalp de 30 segundos, no M5 para segurar 5 minutos (você escolhe na tela do modo). Cada um pesa pelo que mostrou em dados reais; não é votação por maioria. Painel, salas, Oráculo e Tony ficam desligados neste modo e nada deles é apagado.", 12f, Theme.MUTED, Theme.REGULAR), lp(top = 4))
+            addView(text(S30Hub.model(s30.tf)?.let { "Medido fora da amostra (" + (if (s30.tf == 5) "M5" else "M1") + "): acerto " + S30Hub.pct(it.all[4], 2) + ", ganho médio " + S30Hub.sg(it.all[5]) + " antes do custo e " + S30Hub.sg(it.all[5] - it.cost) + " depois do custo de " + String.format(S30Hub.BR, "%.1f", it.cost) + ". O acerto fica pouco acima da metade e não paga o custo. Quem executa no MetaTrader é você." } ?: "Sem medição do laboratório: sem sinal.", 12f, Color.parseColor("#FBBF24"), Theme.MEDIUM), lp(top = 6))
         } else if (prefs.tonyMode) {
             addView(text("TRADER TONY NO COMANDO", 14f, btc.overlay.ui.Miami.PINK, Theme.BOLD).apply { letterSpacing = 0.06f }, lp(top = 12))
             addView(text("Só o Tony fala: painel, especialistas, salas e Oráculo continuam analisando e entregam tudo a ele, mas não dão entrada nem saída, e as janelas deles saem da tela. Uma operação por vez, em sequência. Ativo, perfil, sons e histórico do Tony ficam na janela dele (botão ⚙). Voltar ao modo 1 não apaga nada dos dois lados.", 12f, Theme.MUTED, Theme.REGULAR), lp(top = 4))
@@ -79,8 +79,8 @@ class MainActivity : Activity() {
     }
 
     private fun scalp30Card() = card(stroke = Theme.ACCENT).apply {
-        addView(text("Scalp 30s", 16f, Theme.TEXT, Theme.MEDIUM))
-        addView(button(if (S30Hub.running) "Abrir o Scalp 30s (ligado)" else "Abrir e ligar o Scalp 30s", Theme.BUY, Color.parseColor("#052E16"), filled = true) { startActivity(Intent(this@MainActivity, Scalp30Activity::class.java)) }, lp(top = 12, h = 50))
+        addView(text("Scalp 30s / M5", 16f, Theme.TEXT, Theme.MEDIUM))
+        addView(button(if (S30Hub.running) "Abrir o Scalp (ligado)" else "Abrir e ligar o Scalp 30s / M5", Theme.BUY, Color.parseColor("#052E16"), filled = true) { startActivity(Intent(this@MainActivity, Scalp30Activity::class.java)) }, lp(top = 12, h = 50))
         if (S30Hub.running) addView(button("Parar", Theme.STROKE, Theme.TEXT, filled = false) { stopService(Intent(this@MainActivity, Scalp30Service::class.java)); S30Hub.running = false; build() }, lp(top = 10, h = 46))
         addView(text("Na tela do Scalp 30s ficam o sinal, a contagem para sair, os especialistas com o peso e o histórico de cada um, o placar deste celular e os ajustes de custo, som e vibração. Ligado, uma janela pequena fica por cima do MetaTrader.", 12f, Theme.MUTED, Theme.REGULAR), lp(top = 10))
         addView(button("Bateria: impedir que o sistema pare o sinal", Theme.STROKE, Theme.TEXT, filled = false) {

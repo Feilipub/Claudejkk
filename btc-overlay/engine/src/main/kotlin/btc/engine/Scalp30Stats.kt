@@ -2,7 +2,7 @@ package btc.engine
 
 /**
  * What `Scalp30LabKt` chose and measured for the 30-second scalp desk on BTCUSDT. GENERATED from real 1-second data; do not edit by hand.
- * Orientations, weights and score thirds come from the selection period (2026-10-21 a 2026-11-12); the test numbers are from 2026-11-12 a 2026-12-04. Report: docs/scalp30-lab.md.
+ * Orientations, weights and score thirds come from the selection period (2026-10-21 a 2026-11-12); the test numbers are from 2026-11-12 a 2026-12-04. Bars of 1 s, one call per 1-minute candle.
  */
 object Scalp30Stats {
     const val generated = true
@@ -45,5 +45,5 @@ object Scalp30Stats {
         doubleArrayOf(29808.0, 0.53757, 1.2099, 32078.0, 0.50695, 0.7667),
         mapOf(0 to doubleArrayOf(0.51619, 1.4038), 1 to doubleArrayOf(0.50896, 0.8990), 2 to doubleArrayOf(0.50695, 0.7667), 3 to doubleArrayOf(0.50512, 0.7144), 4 to doubleArrayOf(0.50508, 0.8012), 5 to doubleArrayOf(0.50657, 0.8291), 6 to doubleArrayOf(0.50526, 0.7712)),
         27.6762, doubleArrayOf(0.50262, 0.8091),
-        "23 de 33 especialistas mostraram vantagem no período de escolha e pesam na decisão. No teste, entrando 2 s depois do sinal e saindo 30 s depois, a mesa acertou 50.70% (± 0.28%) de 32078 sinais e ganhou em média +0.77 (± 0.25) por unidade antes do custo. O custo de ida e volta considerado é 6.40: depois dele o resultado médio é -5.63 por operação. A direção tem uma vantagem pequena e real, mas ela NÃO paga o custo: operar todo candle perde dinheiro. O preço anda em média 27.68 em 30 segundos.")
+        "23 de 33 especialistas mostraram vantagem no período de escolha e pesam na decisão. No teste, entrando 2 s depois do sinal e saindo 30 s depois, a mesa acertou 50.70% (± 0.28%) de 32078 sinais e ganhou em média +0.77 (± 0.25) por unidade antes do custo. O custo de ida e volta considerado é 6.40: depois dele o resultado médio é -5.63 por operação. A direção tem uma vantagem pequena e real, mas ela NÃO paga o custo: operar todo candle perde dinheiro. O preço anda em média 27.68 em 30 segundos.", 1, 30)
 }

@@ -15,7 +15,6 @@ import android.widget.ScrollView
 import android.widget.TextView
 import btc.engine.S30Tally
 import btc.engine.Scalp30
-import btc.engine.Scalp30Stats
 import btc.engine.Scalp30View
 import btc.overlay.S30Hub.pct
 import btc.overlay.S30Hub.px
@@ -27,6 +26,7 @@ import btc.overlay.ui.Theme.dpi
 import btc.overlay.ui.Ui.button
 import btc.overlay.ui.Ui.card
 import btc.overlay.ui.Ui.lp
+import btc.overlay.ui.Ui.segmented
 import btc.overlay.ui.Ui.text
 
 /**
@@ -39,6 +39,8 @@ class Scalp30Activity : Activity() {
     private val ui = Handler(Looper.getMainLooper()); private val updaters = ArrayList<(Scalp30View?) -> Unit>()
     private var historyBox: LinearLayout? = null; private var historyKey = ""; private var pendingStart = false
     private val amber = Color.parseColor("#FBBF24")
+    private val tf get() = prefs.tf; private val model get() = S30Hub.model(tf); private val holdSec get() = model?.holdSec ?: 30
+    private val candle get() = if (tf == 5) "5 minutos" else "1 minuto"
 
     override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); prefs = S30Prefs(this) }
     override fun onResume() { super.onResume(); build(); if (pendingStart && AndroidSettings.canDrawOverlays(this)) { pendingStart = false; start() }; ui.post(tick) }
@@ -53,8 +55,9 @@ class Scalp30Activity : Activity() {
 
     private fun build() { updaters.clear(); historyKey = ""
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dpi(16), dpi(20), dpi(16), dpi(28))
-            addView(text("SCALP 30s · BTCUSDT", 20f, Theme.TEXT, Theme.BOLD))
-            addView(muted("Um sinal a cada fechamento de candle de 1 minuto. Entre na hora, saia 30 segundos depois. Você executa no MetaTrader; o aplicativo não envia ordem.", 13f), lp(4))
+            addView(text(S30Hub.name(tf) + " · BTCUSDT", 20f, Theme.TEXT, Theme.BOLD))
+            addView(segmented(listOf("M1 · scalp de 30 s", "M5 · segura 5 min"), if (tf == 5) 1 else 0) { i -> val was = S30Hub.running; if (was) stop(); prefs.tf = if (i == 1) 5 else 1; build(); if (was) start() }, lp(10))
+            addView(muted("Um sinal a cada fechamento de candle de $candle. Entre na hora, saia ${S30Hub.hold(holdSec)} depois. Você executa no MetaTrader; o aplicativo não envia ordem. Cada tempo gráfico tem seus pesos, seu laboratório e seu histórico.", 13f), lp(8))
             addView(signalCard(), lp(14)); addView(controlCard(), lp(12)); addView(measuredCard(), lp(12)); addView(liveCard(), lp(12)); addView(deskCard(), lp(12)); addView(historyCard(), lp(12)); addView(settingsCard(), lp(12)) }
         val scroll = ScrollView(this).apply { background = btc.overlay.ui.Miami.backdrop(context); addView(col) }
         scroll.setOnApplyWindowInsetsListener { v, insets -> val top = if (Build.VERSION.SDK_INT >= 30) insets.getInsets(android.view.WindowInsets.Type.systemBars()).top else @Suppress("DEPRECATION") insets.systemWindowInsetTop
@@ -64,42 +67,42 @@ class Scalp30Activity : Activity() {
     private fun signalCard() = card().apply {
         val status = cap("DESLIGADO", Theme.MUTED); val side = text("—", 34f, Theme.MUTED, Theme.BOLD); val clock = text("", 16f, Theme.TEXT, Theme.BOLD).apply { fontFeatureSettings = Theme.TNUM }
         val detail = muted("", 13f); val votes = muted("", 12f)
-        val enter = button("ENTREI AGORA", Theme.ACCENT, Color.parseColor("#1F1300"), filled = true) { S30Hub.service?.userEntered { ok -> android.widget.Toast.makeText(this@Scalp30Activity, if (ok) "Anotado: o resultado também conta a partir deste instante." else "Não há sinal para entrar agora (ou já passou de 25 s).", android.widget.Toast.LENGTH_SHORT).show() } }
+        val enter = button("ENTREI AGORA", Theme.ACCENT, Color.parseColor("#1F1300"), filled = true) { S30Hub.service?.userEntered { ok -> android.widget.Toast.makeText(this@Scalp30Activity, if (ok) "Anotado: o resultado também conta a partir deste instante." else "Não há sinal para entrar agora (ou já passou do tempo de entrada).", android.widget.Toast.LENGTH_SHORT).show() } }
         addView(status); addView(side, lp(8)); addView(clock, lp(4)); addView(detail, lp(6)); addView(votes, lp(4)); addView(enter, lp(12, 46))
         updaters += { v -> val a = v?.active; val s = v?.signal
             if (!S30Hub.running || v == null) { status.text = "DESLIGADO"; status.setTextColor(Theme.MUTED); side.text = "—"; side.setTextColor(Theme.MUTED); clock.text = ""; detail.text = "Toque em Ligar para a mesa começar a falar."; votes.text = ""; enter.visibility = android.view.View.GONE }
             else if (!S30Hub.connected) { status.text = "SEM CONEXÃO"; status.setTextColor(Theme.REVERSAL); side.text = "SEM SINAL"; side.setTextColor(Theme.MUTED); clock.text = ""; detail.text = "Sem preço da Binance não há sinal. " + S30Hub.note; votes.text = ""; enter.visibility = android.view.View.GONE }
             else { val next = ((v.nextAt - v.now) / 1000).coerceAtLeast(0); status.text = "AO VIVO · BTC " + px(v.price) + (if (S30Hub.latencyMs >= 0) " · ${S30Hub.latencyMs} ms" else ""); status.setTextColor(Theme.BUY)
                 if (a != null) { val left = ((a.exitAt - v.now) / 1000).coerceAtLeast(0); side.text = S30Hub.arrow(a.dir); side.setTextColor(if (a.dir > 0) Theme.BUY else Theme.SELL)
-                    clock.text = if (left > 0) "saia em $left s · próximo sinal em $next s" else "SAIA AGORA"; clock.setTextColor(if (left <= 5) Theme.EXIT else Theme.TEXT)
-                    val m = Scalp30Stats.model; val th = m?.tiers?.getOrNull(a.tier)
+                    clock.text = if (left > 0) "saia em " + S30Hub.left(left) + " · próximo sinal em " + S30Hub.left(next) else "SAIA AGORA"; clock.setTextColor(if (left <= 5) Theme.EXIT else Theme.TEXT)
+                    val m = model; val th = m?.tiers?.getOrNull(a.tier)
                     detail.text = "Preço do sinal " + px(a.price) + " · força " + S30Hub.tier(a.tier) + (if (th != null) " (no teste, essa força acertou " + pct(th[4]) + " e rendeu " + sg(th[5]) + " antes do custo)" else "")
-                    enter.visibility = if (a.userAt == 0L && v.now - a.time <= 25_000) android.view.View.VISIBLE else android.view.View.GONE }
-                else { side.text = if (!v.ready) "CARREGANDO" else if (s != null && s.dir == 0 && v.now - s.time < 30_000) "SEM SINAL" else "FORA"; side.setTextColor(Theme.MUTED); clock.setTextColor(Theme.TEXT); clock.text = "próximo sinal em $next s"
-                    detail.text = if (!v.ready) "Carregando os últimos minutos de preço (faltam ${v.missing} s)." else if (s != null && s.dir == 0) s.note else "Fora da operação até o próximo fechamento de candle."; enter.visibility = android.view.View.GONE }
+                    enter.visibility = if (a.userAt == 0L && v.now - a.time <= v.enterMs) android.view.View.VISIBLE else android.view.View.GONE }
+                else { side.text = if (!v.ready) "CARREGANDO" else if (s != null && s.dir == 0 && v.now - s.time < 30_000) "SEM SINAL" else "FORA"; side.setTextColor(Theme.MUTED); clock.setTextColor(Theme.TEXT); clock.text = "próximo sinal em " + S30Hub.left(next)
+                    detail.text = if (!v.ready) "Carregando o histórico de preço (faltam ${v.missing} s)." else if (s != null && s.dir == 0) s.note else "Fora da operação até o próximo fechamento de candle."; enter.visibility = android.view.View.GONE }
                 votes.text = if (s != null && s.dir != 0) "Mesa: ${s.forIt} especialistas com peso a favor, ${s.against} contra · placar ponderado " + sg(s.score, 1) else "" } }
     }
 
     private fun controlCard() = card().apply {
-        val b = button("Ligar o Scalp 30s", Theme.BUY, Color.parseColor("#052E16"), filled = true) { if (S30Hub.running) stop() else start() }; addView(b, lp(0, 50))
-        updaters += { _ -> b.text = if (S30Hub.running) "Desligar o Scalp 30s" else "Ligar o Scalp 30s" }
-        addView(muted("Ligado, uma janela pequena fica por cima do MetaTrader com o lado, a contagem para sair e o tempo até o próximo sinal. 1 bipe = COMPRA, 2 bipes = VENDA, um tom longo = acabaram os 30 segundos."), lp(10))
+        val b = button("Ligar", Theme.BUY, Color.parseColor("#052E16"), filled = true) { if (S30Hub.running) stop() else start() }; addView(b, lp(0, 50))
+        updaters += { _ -> b.text = (if (S30Hub.running) "Desligar o " else "Ligar o ") + (if (tf == 5) "Scalp M5" else "Scalp 30s") }
+        addView(muted("Ligado, uma janela pequena fica por cima do MetaTrader com o lado, a contagem para sair e o tempo até o próximo sinal. 1 bipe = COMPRA, 2 bipes = VENDA, um tom longo = acabou o tempo da operação (${S30Hub.hold(holdSec)})."), lp(10))
     }
 
     private fun measuredCard() = card(stroke = Color.parseColor("#78350F"), fill = Color.parseColor("#1C1408")).apply {
-        addView(cap("O QUE O LABORATÓRIO MEDIU", amber)); val m = Scalp30Stats.model
+        addView(cap("O QUE O LABORATÓRIO MEDIU · " + (if (tf == 5) "M5" else "M1"), amber)); val m = model
         if (m == null) { addView(muted("O laboratório ainda não mediu este ativo. Sem medição não há pesos nem sinal.", 13f), lp(8)); return@apply }
-        val cost = prefs.cost; val d = m.byDelay[prefs.delaySec] ?: doubleArrayOf(m.all[4], m.all[5])
-        addView(muted("BTCUSDT em velas de 1 segundo da Binance. Pesos escolhidos em ${m.selection}; números abaixo do teste, ${m.period}, que não participou da escolha.", 12f), lp(6))
+        val cost = prefs.cost; val bars = (prefs.delaySec + m.unit - 1) / m.unit; val d = m.byDelay[bars] ?: doubleArrayOf(m.all[4], m.all[5])
+        addView(muted("BTCUSDT em barras de ${m.unit} s da Binance, um sinal por candle de $candle, saída ${S30Hub.hold(m.holdSec)} depois da entrada. Pesos escolhidos em ${m.selection}; números abaixo do teste, ${m.period}, que não participou da escolha.", 12f), lp(6))
         addView(row("Sinais no teste", String.format(S30Hub.BR, "%,.0f", m.all[3])), lp(10))
-        addView(row("Acerto da direção (entrada ${prefs.delaySec} s depois)", pct(d[0], 2)), lp(6))
+        addView(row("Acerto da direção (entrada ${bars * m.unit} s depois)", pct(d[0], 2)), lp(6))
         addView(row("Ganho médio antes do custo", sg(d[1])), lp(6))
         addView(row("Seu custo por operação", String.format(S30Hub.BR, "%.1f", cost)), lp(6))
         addView(row("Resultado médio depois do custo", sg(d[1] - cost), if (d[1] - cost >= 0) Theme.BUY else Theme.SELL), lp(6))
-        addView(row("Movimento médio em 30 s", String.format(S30Hub.BR, "%.2f", m.meanAbsMove)), lp(6))
+        addView(row("Movimento médio em ${S30Hub.hold(m.holdSec)}", String.format(S30Hub.BR, "%.2f", m.meanAbsMove)), lp(6))
         for (t in 2 downTo 0) addView(row("Força " + S30Hub.tier(t), pct(m.tiers[t][4], 2) + " · " + sg(m.tiers[t][5])), lp(6))
         addView(row("Contagem simples de cabeças", pct(m.headCount[0], 2) + " · " + sg(m.headCount[1])), lp(6))
-        addView(text(if (d[1] - cost < 0) "A mesa acerta um pouco mais que a metade, mas o ganho médio é muito menor que o custo. Operar todo candle, com este custo, perde dinheiro em média. O sinal é informação, não garantia; decida você." else "Com o custo informado, o resultado médio medido não é negativo. Isso não é garantia de lucro.", 13f, amber, Theme.MEDIUM), lp(10))
+        addView(text(if (d[1] - cost < 0) "A mesa acerta um pouco mais que a metade, mas o ganho médio é menor que o custo. Operar todo candle, com este custo, perde dinheiro em média. O sinal é informação, não garantia; decida você." else "Com o custo informado, o resultado médio medido não é negativo. Isso não é garantia de lucro.", 13f, amber, Theme.MEDIUM), lp(10))
         addView(muted("Preço da Binance, não o da sua corretora: o preço e o spread da Exness são diferentes e não foram medidos. Nada foi validado em aparelho físico.", 12f), lp(6))
     }
 
@@ -110,13 +113,13 @@ class Scalp30Activity : Activity() {
         addView(muted("Só os que você marcou ENTREI (contados do seu toque)"), lp(10)); live(mine, 2) { v -> mine.text = v?.let { tallyText(it.liveUser, prefs.cost) } ?: "desligado" }
         live(tiers, 10) { v -> tiers.text = v?.let { x -> (2 downTo 0).joinToString(" · ") { t -> S30Hub.tier(t) + " " + (if (x.byTier[t].n == 0) "–" else pct(x.byTier[t].hit, 0) + " de " + x.byTier[t].n) } } ?: "" }
         addView(muted("Poucos sinais não provam nada: com menos de algumas centenas, o acerto ao vivo é ruído."), lp(8))
-        addView(button("Apagar o histórico deste modo", Theme.STROKE, Theme.TEXT, filled = false) { android.app.AlertDialog.Builder(this@Scalp30Activity).setMessage("Apagar o histórico e o placar do Scalp 30s? Os outros modos não são afetados.").setPositiveButton("Apagar") { _, _ -> prefs.history = ""; S30Hub.service?.clearHistory() }.setNegativeButton("Cancelar", null).show() }, lp(12, 42))
+        addView(button("Apagar o histórico deste modo", Theme.STROKE, Theme.TEXT, filled = false) { android.app.AlertDialog.Builder(this@Scalp30Activity).setMessage("Apagar o histórico e o placar deste tempo gráfico? O outro tempo e os outros modos não são afetados.").setPositiveButton("Apagar") { _, _ -> prefs.history = ""; S30Hub.service?.clearHistory() }.setNegativeButton("Cancelar", null).show() }, lp(12, 42))
     }
 
     /** Every specialist of the desk: what it reads, whether the lab follows or fades it, its weight, its measured record and its vote now. */
-    private fun deskCard() = card().apply { val m = Scalp30Stats.model
+    private fun deskCard() = card().apply { val m = model
         addView(cap("A MESA · ${Scalp30.SPECS.size} TRADERS ESPECIALISTAS"))
-        addView(muted("Não é votação por maioria: cada um só pesa se mostrou vantagem medida no período de escolha, e pesa na proporção dela. Quem não mostrou fica no banco: é ouvido e listado, mas não decide. \"Contrária\" = o laboratório mediu que o certo é operar contra a leitura dele."), lp(6))
+        addView(muted("Não é votação por maioria: cada um só pesa se mostrou vantagem medida no período de escolha, e pesa na proporção dela. Quem não mostrou fica no banco: é ouvido e listado, mas não decide. \"Contrária\" = o laboratório mediu que o certo é operar contra a leitura dele." + (if (tf == 5) " No M5 todas as janelas são 5× mais longas do que o texto de cada um diz: \"5 s\" vale 25 s, \"1 min\" vale 5 min, e o candle é o de 5 minutos." else "")), lp(6))
         val order = Scalp30.SPECS.sortedByDescending { m?.specs?.get(it.id)?.weight ?: 0.0 }; var group = ""
         for (sp in order) { val st = m?.specs?.get(sp.id); val bench = st == null || st.weight <= 0.0; val g = if (bench) "NO BANCO · SEM VANTAGEM MEDIDA" else "PESAM NA DECISÃO"
             if (g != group) { group = g; addView(cap(g, if (bench) Theme.MUTED else Theme.BUY), lp(14)) }
@@ -125,7 +128,7 @@ class Scalp30Activity : Activity() {
             addView(muted(sp.text, 11.5f), lp(2))
             addView(muted(if (st == null) "sem medição" else (if (st.orient > 0) "segue a leitura" else "contrária à leitura") + (if (bench) "" else " · peso " + String.format(S30Hub.BR, "%.2f", st.weight)) + " · escolha " + pct(st.stat[1]) + " · teste " + pct(st.stat[3]), 11f), lp(2))
             addView(liveT, lp(1))
-            updaters += { v -> val x = v?.signal?.votes?.firstOrNull { it.spec.id == sp.id }; val fresh = v != null && v.signal != null && v.now - v.signal!!.time < 60_000
+            updaters += { v -> val x = v?.signal?.votes?.firstOrNull { it.spec.id == sp.id }; val fresh = v != null && v.signal != null && v.now - v.signal!!.time < 60_000L * v.unit
                 if (x == null || !fresh) { vote.text = "–"; vote.setTextColor(Theme.MUTED) } else { vote.text = if (x.dir > 0) "▲ compra" else if (x.dir < 0) "▼ venda" else "calado"; vote.setTextColor(if (bench || x.dir == 0) Theme.MUTED else if (x.dir > 0) Theme.BUY else Theme.SELL) }
                 val l = v?.specs?.firstOrNull { it.spec.id == sp.id }; liveT.text = if (l == null || l.n == 0) "neste celular: sem registros" else "neste celular: ${l.wins} certos de ${l.n} (" + pct(l.hit, 0) + ")" } }
     }
@@ -136,14 +139,14 @@ class Scalp30Activity : Activity() {
                 val f = java.text.SimpleDateFormat("HH:mm", S30Hub.BR)
                 for (r in rs) box.addView(row(f.format(java.util.Date(r.time)) + "  " + (if (r.dir > 0) "▲ compra" else "▼ venda") + " · " + S30Hub.tier(r.tier) + (if (r.userAt != 0L) " · entrei" else ""),
                     if (!r.done) "em curso" else if (r.gross.isNaN()) "sem preço" else sg(r.gross), if (!r.done || r.gross.isNaN()) Theme.MUTED else if (r.gross > 0) Theme.BUY else if (r.gross < 0) Theme.SELL else Theme.TEXT), lp(8)) } }
-        addView(muted("Valor = quanto o preço andou a favor em 30 s, antes do custo."), lp(8))
+        addView(muted("Valor = quanto o preço andou a favor em ${S30Hub.hold(holdSec)}, antes do custo."), lp(8))
     }
 
     private fun settingsCard() = card().apply { addView(cap("AJUSTES"))
         addView(slider("Custo por operação (spread + comissão)", 0, 300, prefs.costTenths, 1, { String.format(S30Hub.BR, "%.1f", it / 10.0) }) { prefs.costTenths = it }, lp(10))
         addView(muted("Na Exness, é a diferença entre o preço de compra e o de venda do BTCUSD no momento da ordem. O laboratório usou 6,4."), lp(2))
         addView(slider("Seu tempo do alerta até o toque", 0, 6, prefs.delaySec, 1, { "$it s" }) { prefs.delaySec = it }, lp(12))
-        addView(toggle("Som", prefs.sound) { prefs.sound = it }, lp(10)); addView(toggle("Vibração", prefs.vibrate) { prefs.vibrate = it }, lp(8)); addView(toggle("Avisar o fim dos 30 segundos", prefs.exitAlert) { prefs.exitAlert = it }, lp(8))
+        addView(toggle("Som", prefs.sound) { prefs.sound = it }, lp(10)); addView(toggle("Vibração", prefs.vibrate) { prefs.vibrate = it }, lp(8)); addView(toggle("Avisar o fim do tempo da operação", prefs.exitAlert) { prefs.exitAlert = it }, lp(8))
         addView(toggle("Alerta de reversão rápida", prefs.revAlert) { prefs.revAlert = it }, lp(8)); addView(muted(ReversalGuard.measured()), lp(4))
         addView(muted("Os números do cartão do laboratório acompanham o custo e o tempo ao reabrir esta tela."), lp(10))
     }
@@ -158,6 +161,6 @@ class Scalp30Activity : Activity() {
         // the modes never run together: the floating control center of modes 1 and 2 is stopped first
         val p = Prefs(this); p.runFlag = false; WatchdogReceiver.cancel(this); stopService(Intent(this, OverlayService::class.java)); LiveState.running = false
         prefs.enabled = true; startForegroundService(Intent(this, Scalp30Service::class.java))
-        android.widget.Toast.makeText(this, "Scalp 30s ligado. Abra o MetaTrader: a janela fica por cima.", android.widget.Toast.LENGTH_LONG).show()
+        android.widget.Toast.makeText(this, (if (tf == 5) "Scalp M5" else "Scalp 30s") + " ligado. Abra o MetaTrader: a janela fica por cima.", android.widget.Toast.LENGTH_LONG).show()
     }
 }

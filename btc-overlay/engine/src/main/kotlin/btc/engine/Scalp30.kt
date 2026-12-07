@@ -83,8 +83,8 @@ object Scalp30 {
      * so a late call cannot read the future; a second with no trade repeats the last price and has no volume.
      */
     fun signal(secs: Collection<Sec>, minuteEnd: Long, st: Scalp30Model): Scalp30Signal {
-        val n = NEED + 1; val c = DoubleArray(n) { Double.NaN }; val v = DoubleArray(n); val b = DoubleArray(n); val first = minuteEnd - n * 1000L; var have = 0
-        for (s in secs) { if (s.t < first || s.t % 1000 != 0L || !(s.c > 0)) continue; val i = ((s.t - first) / 1000).toInt(); if (i in 0 until n) { if (c[i].isNaN()) have++; c[i] = s.c; v[i] = s.v; b[i] = s.tb } }
+        val n = NEED + 1; val u = st.unit * 1000L; val c = DoubleArray(n) { Double.NaN }; val v = DoubleArray(n); val b = DoubleArray(n); val first = minuteEnd - n * u; var have = 0; val at = LongArray(n)
+        for (s in secs) { if (s.t < first || s.t >= minuteEnd || s.t % 1000 != 0L || !(s.c > 0)) continue; val i = ((s.t - first) / u).toInt(); if (i in 0 until n) { if (c[i].isNaN()) have++; if (s.t >= at[i]) { c[i] = s.c; at[i] = s.t }; v[i] += s.v; b[i] += s.tb } }
         if (n - have > MAX_MISSING || (c[n - 1].isNaN() && c[n - 2].isNaN())) return Scalp30Signal(minuteEnd, 0, Double.NaN, 0.0, 0, emptyList(), "dados insuficientes: ${n - have} de $n segundos faltando")
         var seen = Double.NaN; for (i in 0 until n) { if (c[i].isNaN()) c[i] = seen else seen = c[i] }
         var f = n - 1; while (f >= 0 && !c[f].isNaN()) f--; if (f >= 0) { val fill = c[f + 1]; for (i in 0..f) c[i] = fill }
@@ -102,4 +102,8 @@ object Scalp30 {
  * [byDelay]: seconds between the call and the entry -> [hit, gross] on the test. [cost] = round-trip cost assumed, same unit as the price.
  */
 class Scalp30Model(val specs: Map<String, S30Stat>, val cut1: Double, val cut2: Double, val period: String, val selection: String, val cost: Double, val delaySec: Int,
-    val tiers: List<DoubleArray>, val all: DoubleArray, val byDelay: Map<Int, DoubleArray>, val meanAbsMove: Double, val headCount: DoubleArray, val verdict: String)
+    val tiers: List<DoubleArray>, val all: DoubleArray, val byDelay: Map<Int, DoubleArray>, val meanAbsMove: Double, val headCount: DoubleArray, val verdict: String,
+    /** Seconds per bar: every reading window is that many times longer, and the desk speaks once per [unit]-minute candle. [holdSec] = seconds from entry to exit. */
+    val unit: Int = 1, val holdSec: Int = Scalp30.HOLD_SEC) {
+    val candleMs get() = 60_000L * unit
+}

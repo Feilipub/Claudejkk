@@ -22,7 +22,10 @@ class S30Prefs(ctx: Context) {
     var revAlert: Boolean get() = p.getBoolean("rev", true); set(v) { p.edit().putBoolean("rev", v).apply() }
     var floatX: Int get() = p.getInt("fx", 30); set(v) { p.edit().putInt("fx", v).apply() }
     var floatY: Int get() = p.getInt("fy", 260); set(v) { p.edit().putInt("fy", v).apply() }
-    var history: String get() = p.getString("history", "") ?: ""; set(v) { p.edit().putString("history", v).apply() }
+    /** Candle of the desk in minutes: 1 = one call per M1 candle, 30-second scalp; 5 = one call per M5 candle, held one candle. */
+    var tf: Int get() = if (p.getInt("tf", 1) == 5) 5 else 1; set(v) { p.edit().putInt("tf", if (v == 5) 5 else 1).apply() }
+    /** Each timeframe keeps its own history and scoreboard. */
+    var history: String get() = p.getString(if (tf == 5) "history5" else "history", "") ?: ""; set(v) { p.edit().putString(if (tf == 5) "history5" else "history", v).apply() }
 }
 
 /** In-process state of mode 3 shared by the service (writer) and the screens (readers). Each published view is immutable. */
@@ -34,6 +37,13 @@ object S30Hub {
     @Volatile var service: Scalp30Service? = null
     fun clear() { running = false; view = null; connected = false; note = ""; latencyMs = -1; service = null }
 
+    /** The timeframe the running service was started with. */
+    @Volatile var tf = 1
+    fun model(tf: Int) = if (tf == 5) btc.engine.ScalpM5Stats.model else btc.engine.Scalp30Stats.model
+    fun name(tf: Int) = if (tf == 5) "SCALP M5" else "SCALP 30s"
+    /** Seconds as the trader reads them: "23 s" or "4:07". */
+    fun left(sec: Long) = if (sec >= 60) "${sec / 60}:${(sec % 60).toString().padStart(2, '0')}" else "$sec s"
+    fun hold(sec: Int) = if (sec >= 60 && sec % 60 == 0) "${sec / 60} min" else "$sec s"
     val BR = Locale("pt", "BR")
     fun pct(x: Double, d: Int = 1) = if (x.isNaN()) "–" else String.format(BR, "%.${d}f%%", x * 100)
     fun sg(x: Double, d: Int = 2) = if (x.isNaN()) "–" else String.format(BR, "%+.${d}f", x)
