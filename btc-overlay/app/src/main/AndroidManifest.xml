@@ -29,6 +29,7 @@
         <activity android:name=".StatsActivity" android:exported="false" />
         <activity android:name=".RoomsActivity" android:exported="false" />
         <activity android:name=".TonyActivity" android:exported="false" />
+        <activity android:name=".Scalp30Activity" android:exported="false" android:launchMode="singleTop" />
         <activity android:name=".CryptoActivity" android:exported="false" />
         <activity android:name=".IndicatorsActivity" android:exported="false" />
         <activity android:name=".RobotSetupActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
@@ -53,6 +54,15 @@
 
         <service
             android:name=".OverlayService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Floating price-signal overlay that must stay visible above other apps" />
+        </service>
+        <!-- Mode 3 (Scalp 30s): keeps the 1-second price feed and the alert running over the broker's app. -->
+        <service
+            android:name=".Scalp30Service"
             android:exported="false"
             android:foregroundServiceType="specialUse">
             <property

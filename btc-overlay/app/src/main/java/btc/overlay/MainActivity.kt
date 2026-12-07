@@ -23,10 +23,11 @@ import btc.overlay.ui.Ui.text
 /** Home screen of BTC Signal: start/stop the floating control center, pick the instrument, open the tools. */
 class MainActivity : Activity() {
     private lateinit var prefs: Prefs
+    private lateinit var s30: S30Prefs
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        prefs = Prefs(this)
+        prefs = Prefs(this); s30 = S30Prefs(this)
     }
 
     /** The user was sent to grant the overlay permission: start the panel when they come back with it granted. */
@@ -37,12 +38,12 @@ class MainActivity : Activity() {
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dpi(20), dpi(28), dpi(20), dpi(28))
             addView(header())
-            if (prefs.runFlag && !LiveState.running) addView(card().apply {          // the panel died without being stopped by the user
+            if (prefs.runFlag && !LiveState.running && !s30.enabled) addView(card().apply {          // the panel died without being stopped by the user
                 addView(text("O painel parou sem você mandar", 15f, Theme.SELL, Theme.BOLD))
                 addView(text("Último sinal de vida: " + WatchdogReceiver.whenText(prefs.alive) + ". Pode ter sido o sistema economizando bateria, o telefone reiniciado ou uma falha do aplicativo. Nenhum alerta foi entregue desde então; se você está em uma operação, confira no MetaTrader. Para evitar isso, tire o aplicativo da otimização de bateria nas configurações do telefone.", 13f, Theme.MUTED, Theme.REGULAR), lp(top = 4))
                 addView(button("Religar a central", Theme.BUY, Color.parseColor("#052E16"), filled = true) { start() }, lp(top = 12, h = 46)) }, lp(top = 14))
             addView(modeCard(), lp(top = 22))
-            addView(startCard(), lp(top = 14))
+            addView(if (s30.enabled) scalp30Card() else startCard(), lp(top = 14))
             addView(toolsCard(), lp(top = 14))
             addView(gesturesCard(), lp(top = 14))
             addView(warningCard(), lp(top = 14))
@@ -51,18 +52,39 @@ class MainActivity : Activity() {
         setContentView(ScrollView(this).apply { background = btc.overlay.ui.Miami.backdrop(context); addView(col) })
     }
 
-    private fun header() = btc.overlay.ui.NoirBanner(this, "BTC Signal ${runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: ""} · scalp M1 · swing · 3 salas · Oráculo")
+    private fun header() = btc.overlay.ui.NoirBanner(this, "BTC Signal ${runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: ""} · scalp M1 · scalp 30s · swing · Oráculo")
 
-    /** The two operation modes. They never run together: choosing one silences the other, and each keeps its own settings and history. */
-    private fun modeCard() = card(stroke = if (prefs.tonyMode) btc.overlay.ui.Miami.PINK else Theme.STROKE).apply {
+    /** The three operation modes. They never run together: choosing one silences the others, and each keeps its own settings and history. */
+    private fun modeCard() = card(stroke = if (s30.enabled) Theme.ACCENT else if (prefs.tonyMode) btc.overlay.ui.Miami.PINK else Theme.STROKE).apply {
         addView(text("Modo de operação", 16f, Theme.TEXT, Theme.MEDIUM))
-        addView(segmented(listOf("1 · Operação normal", "2 · Trader Tony"), if (prefs.tonyMode) 1 else 0) { prefs.tonyMode = it == 1; notifyService(); build() }, lp(top = 10))
-        if (prefs.tonyMode) {
+        addView(segmented(listOf("1 · Normal", "2 · Tony", "3 · Scalp 30s"), if (s30.enabled) 2 else if (prefs.tonyMode) 1 else 0) { pickMode(it) }, lp(top = 10))
+        if (s30.enabled) {
+            addView(text("SCALP 30s · UM SINAL POR CANDLE", 14f, Theme.ACCENT, Theme.BOLD).apply { letterSpacing = 0.06f }, lp(top = 12))
+            addView(text("A cada fechamento de candle de 1 minuto do BTCUSDT, uma mesa de ${btc.engine.Scalp30.SPECS.size} traders especialistas dá COMPRA ou VENDA para um scalp de 30 segundos. Cada um pesa pelo que mostrou em dados reais; não é votação por maioria. Painel, salas, Oráculo e Tony ficam desligados neste modo e nada deles é apagado.", 12f, Theme.MUTED, Theme.REGULAR), lp(top = 4))
+            addView(text(btc.engine.Scalp30Stats.model?.let { "Medido fora da amostra: acerto " + S30Hub.pct(it.all[4], 2) + ", ganho médio " + S30Hub.sg(it.all[5]) + " antes do custo e " + S30Hub.sg(it.all[5] - it.cost) + " depois do custo de " + String.format(S30Hub.BR, "%.1f", it.cost) + ". A direção tem uma vantagem pequena que não paga o custo. Quem executa no MetaTrader é você." } ?: "Sem medição do laboratório: sem sinal.", 12f, Color.parseColor("#FBBF24"), Theme.MEDIUM), lp(top = 6))
+        } else if (prefs.tonyMode) {
             addView(text("TRADER TONY NO COMANDO", 14f, btc.overlay.ui.Miami.PINK, Theme.BOLD).apply { letterSpacing = 0.06f }, lp(top = 12))
             addView(text("Só o Tony fala: painel, especialistas, salas e Oráculo continuam analisando e entregam tudo a ele, mas não dão entrada nem saída, e as janelas deles saem da tela. Uma operação por vez, em sequência. Ativo, perfil, sons e histórico do Tony ficam na janela dele (botão ⚙). Voltar ao modo 1 não apaga nada dos dois lados.", 12f, Theme.MUTED, Theme.REGULAR), lp(top = 4))
             addView(text("O Tony recomenda; quem aperta o botão no MetaTrader é você. Nenhuma ordem é enviada pelo aplicativo neste modo, e a execução assistida fica desligada enquanto ele estiver ativo.", 12f, Color.parseColor("#FBBF24"), Theme.MEDIUM), lp(top = 6))
             addView(button("Histórico e desempenho do Tony", btc.overlay.ui.Miami.PINK, btc.overlay.ui.Miami.PINK, filled = false) { startActivity(Intent(this@MainActivity, TonyActivity::class.java)) }, lp(top = 10, h = 44))
-        } else addView(text("Painel, especialistas, salas e Oráculo, como sempre. O Trader Tony fica desligado.", 12f, Theme.MUTED, Theme.REGULAR), lp(top = 8))
+        } else addView(text("Painel, especialistas, salas e Oráculo, como sempre. O Trader Tony e o Scalp 30s ficam desligados.", 12f, Theme.MUTED, Theme.REGULAR), lp(top = 8))
+    }
+
+    /** 0 = normal, 1 = Tony, 2 = Scalp 30s. Whatever belongs to the mode being left is stopped; nothing is erased. */
+    private fun pickMode(i: Int) {
+        if (i == 2) { if (!s30.enabled) { s30.enabled = true; if (LiveState.running || prefs.runFlag) { prefs.runFlag = false; WatchdogReceiver.cancel(this); stopService(Intent(this, OverlayService::class.java)); LiveState.running = false } } }
+        else { if (s30.enabled) { s30.enabled = false; stopService(Intent(this, Scalp30Service::class.java)); S30Hub.running = false }; prefs.tonyMode = i == 1; notifyService() }
+        build()
+    }
+
+    private fun scalp30Card() = card(stroke = Theme.ACCENT).apply {
+        addView(text("Scalp 30s", 16f, Theme.TEXT, Theme.MEDIUM))
+        addView(button(if (S30Hub.running) "Abrir o Scalp 30s (ligado)" else "Abrir e ligar o Scalp 30s", Theme.BUY, Color.parseColor("#052E16"), filled = true) { startActivity(Intent(this@MainActivity, Scalp30Activity::class.java)) }, lp(top = 12, h = 50))
+        if (S30Hub.running) addView(button("Parar", Theme.STROKE, Theme.TEXT, filled = false) { stopService(Intent(this@MainActivity, Scalp30Service::class.java)); S30Hub.running = false; build() }, lp(top = 10, h = 46))
+        addView(text("Na tela do Scalp 30s ficam o sinal, a contagem para sair, os especialistas com o peso e o histórico de cada um, o placar deste celular e os ajustes de custo, som e vibração. Ligado, uma janela pequena fica por cima do MetaTrader.", 12f, Theme.MUTED, Theme.REGULAR), lp(top = 10))
+        addView(button("Bateria: impedir que o sistema pare o sinal", Theme.STROKE, Theme.TEXT, filled = false) {
+            android.widget.Toast.makeText(this@MainActivity, "Na lista, troque o filtro para \"Todos os apps\", procure BTC Signal e escolha \"Não otimizar\" / \"Sem restrições\"", android.widget.Toast.LENGTH_LONG).show()
+            runCatching { startActivity(Intent(AndroidSettings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } }, lp(top = 10, h = 44))
     }
 
     private fun startCard() = card().apply {
