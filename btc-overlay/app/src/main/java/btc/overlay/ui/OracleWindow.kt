@@ -414,6 +414,8 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
     private val blockedTv = tv(10.5f, true, Theme.REVERSAL).apply { maxLines = 3; ellipsize = TextUtils.TruncateAt.END }
     private val headTv = tv(11.5f, false, th.text).apply { maxLines = 7; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(ctx.dp(1.5f), 1f) }
     private val chart = OracleChart(ctx, th, cols, sc)
+    // 4.0: the intelligence layer (forecast scenarios, targets 1–3, duration, reversal stage, scores) as one drawn block
+    private val intel = OracleIntelPanel(ctx, th, cols, sc, prefs.animLevel > 0)
     // the Oráculo's interpreters and prophets: rule-built notes and counts of the past, information unless the lab adopted a veto
     private val councilTv = tv(10.5f, false, th.text).apply { setLineSpacing(ctx.dp(2f), 1f) }
     private var councilHas = false; private var councilView: CouncilView? = null
@@ -473,7 +475,7 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
         background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(th.surface2, th.surface)).apply { cornerRadius = ctx.dp(16f); setStroke(ctx.dpi(1), oa(th.accent, if (th == PanelTheme.VICE) 150 else 70)) }
         setPadding(ctx.dpi(10), ctx.dpi(5), ctx.dpi(10), ctx.dpi(6))
         column.addView(header); column.addView(band, lp(BAND_TOP)); column.addView(line, lp(3)); column.addView(grid, lp(5))
-        body.addView(blockedTv, lp(4)); body.addView(headTv, lp(5)); body.addView(info, lp(5)); body.addView(councilTv, lp(6))
+        body.addView(blockedTv, lp(4)); body.addView(headTv, lp(5)); body.addView(info, lp(5)); body.addView(intel, lp(4)); body.addView(councilTv, lp(6))
         body.addView(chart, LinearLayout.LayoutParams(MATCH, ctx.dpi(96)).apply { topMargin = ctx.dpi(5) })
         body.addView(bar, LinearLayout.LayoutParams(MATCH, ctx.dpi(4)).apply { topMargin = ctx.dpi(4) })
         body.addView(meta, lp(6)); body.addView(salas, lp(6)); body.addView(audit, lp(6)); body.addView(histCap, lp(6)); body.addView(histBox, lp(2)); body.addView(disclaimer, lp(8))
@@ -595,7 +597,7 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
             line.oput(WAITING); symbol.oput(""); tint(th.muted)
             if (!minimized) {
                 hasOp = false; infoHas = false; blockHas = false; metaHas = false; auditHas = false; hasCons = false; histKey = 0L; histN = 0; salasHas = false; salasView = null
-                councilHas = false; councilView = null; councilTv.oput(""); info.oput(""); blockedTv.oput(""); headTv.oput(WAITING); meta.oput(""); audit.oput(""); salas.oput(""); bar.set(Float.NaN)
+                councilHas = false; councilView = null; councilTv.oput(""); intel.bind(null, false, 0.0, ""); info.oput(""); blockedTv.oput(""); headTv.oput(WAITING); meta.oput(""); audit.oput(""); salas.oput(""); bar.set(Float.NaN)
                 chart.bind(null, false); chartBound = false
                 for (i in 0 until histBox.childCount) histBox.getChildAt(i).oshow(false)
                 blocks(0)
@@ -675,6 +677,9 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
             } else if (v.unavailable.isNotEmpty()) sb.append('\n').append(v.unavailable)
         }
         info.oput(sb)
+        val hadIntel = intel.hasContent
+        runCatching { intel.bind(v, tier == FULL, LiveState.offset(System.currentTimeMillis()).takeIf { btc && !it.isNaN() } ?: 0.0, clock(v.time)) }
+        if (hadIntel != intel.hasContent) requestLayout()
         council(v.council)
         blockHas = o == null && v.blocked.isNotEmpty(); blockedTv.oput(if (blockHas) "Entradas bloqueadas: ${v.blocked}" else "")
         headTv.oput(if (tier == FULL) cap("PORQUÊ", head) else head)
@@ -803,7 +808,7 @@ class OracleWindow(ctx: Context, private val prefs: Prefs, onClose: () -> Unit) 
         val rest = ih - mh(header, 0) - mh(band, BAND_TOP)
         if (t == TINY) { line.oshow(rest >= mh(line, 3)); grid.oshow(false); scroll.oshow(false); return }
         line.oshow(false); grid.oshow(hasOp); scroll.oshow(true)
-        councilTv.oshow(councilHas); info.oshow(infoHas); blockedTv.oshow(blockHas); headTv.oshow(true); chart.oshow(chart.hasContent); bar.oshow(hasCons)
+        councilTv.oshow(councilHas); intel.oshow(intel.hasContent); info.oshow(infoHas); blockedTv.oshow(blockHas); headTv.oshow(true); chart.oshow(chart.hasContent); bar.oshow(hasCons)
         meta.oshow(metaHas); audit.oshow(auditHas); salas.oshow(t == FULL && salasHas); histCap.oshow(histN > 0); histBox.oshow(histN > 0); disclaimer.oshow(true)
     }
 

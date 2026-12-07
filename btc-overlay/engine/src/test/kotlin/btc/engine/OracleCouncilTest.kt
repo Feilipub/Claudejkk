@@ -217,7 +217,7 @@ class OracleCouncilTest {
         var said = 0; var ops = 0
         for (k in 330..420) { val u = sd.update(cs.take(k), true); val t = u.signal.time; val i = OracleInput(true, t + 60_000, high = cs[k - 1].high, low = cs[k - 1].low)
             val (a, am) = plain.update(u.signal, u.panel, u.features, i); val (b, bm) = with.update(u.signal, u.panel, u.features, i)
-            assertEquals(am, bm, "messages at candle $k"); assertEquals(a, b.copy(council = null), "the rest of the view at candle $k"); assertNull(a.council); said += am.size; if (b.op != null) ops++
+            assertEquals(am, bm, "messages at candle $k"); assertEquals(a.copy(intel = null), b.copy(council = null, intel = null), "the rest of the view at candle $k"); assertNull(a.council); said += am.size; if (b.op != null) ops++
             if (u.panel != null) { val c = assertNotNull(b.council); assertEquals(7, c.interpreters.size); assertEquals(5, c.prophets.size); assertEquals(b.op?.dir ?: c.side, c.side)
                 if (b.op != null) assertTrue(c.interpreter(Interpreter.SAIDA).fields.containsKey("stillSupport") && c.interpreter(Interpreter.EXECUCAO).fields.getValue("signalPrice") == b.op!!.entry)
                 val gv = g.update(u.signal.copy(symbol = "XAUUSD"), u.panel, u.features, i).first.council!!; assertTrue(gv.prophets.all { it.why == OracleCouncil.NOT_MEASURED }) } }

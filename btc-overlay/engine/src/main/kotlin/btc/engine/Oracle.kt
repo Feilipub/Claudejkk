@@ -91,8 +91,12 @@ data class OracleSignal(
     val scoreCap: Double = OracleSignalStats.scoreCap,
     /** Time exit at the projection's upper candle estimate + 1 instead of [Oracle.HORIZON] candles. */
     val timeByProjection: Boolean = OracleSignalStats.timeByProjection,
+    /** 4.0: a reversal against the operation at this stage or above ([ReversalStage] ordinal) closes it; 0 = off. Set by the intelligence lab. */
+    val revExit: Int = OracleIntelStats.revExit,
+    /** 4.0: no entry WITH a leg whose reversal is at this stage or above; 0 = off. Set by the intelligence lab. */
+    val revBlock: Int = OracleIntelStats.revBlock,
 ) {
-    companion object { /** The signal as it was before the signal lab: median target, 1 ATR stop, flip exits, no filters, 10-candle limit. */ val LEGACY = OracleSignal(Oracle.INVALID_ATR, 0.0, 0.0, true, 0, 9.0, false) }
+    companion object { /** The signal as it was before the signal lab: median target, 1 ATR stop, flip exits, no filters, 10-candle limit. */ val LEGACY = OracleSignal(Oracle.INVALID_ATR, 0.0, 0.0, true, 0, 9.0, false, 0, 0) }
 }
 
 /**
@@ -166,6 +170,8 @@ class OracleTick(
     val rooms: (() -> Int)? = null,
     /** Market facts for the council ([OracleCouncil.market]); null = the council reads without them. */
     val market: CouncilMarket? = null,
+    /** 4.0 reversal reading of the last closed candle: stage ordinal and the side the price would take (0 = no leg). */
+    val revStage: Int = 0, val revDir: Int = 0,
 )
 
 /** Live facts the app adds to an update. */
@@ -211,6 +217,8 @@ data class OracleView(
     val measuredHit: MeasuredHit? = null,
     /** What the interpreters and prophets read right now; null = no council attached to the desk, or no valid data. */
     val council: CouncilView? = null,
+    /** ORÁCULO 4.0 intelligence layer (reversal, targets, time, scenarios, scores); null = no valid data. */
+    val intel: OracleIntelView? = null,
 )
 
 object Oracle {
@@ -460,6 +468,7 @@ class OracleDesk(val inst: Instrument, var level: OracleLevel = OracleLevel.AGRE
         op?.let { o ->
             val limit = timeLimit(o)
             if (sg.flipExit && ready && det == -o.dir) { close(o, t.price, "Leitura virou para ${side(det)} ($how).", "REVERSAO", out); if (sg.flipWait > 0) { flipDir = det; flipUntilBar = t.bar + sg.flipWait - 1 } }
+            else if (sg.revExit > 0 && t.closed && t.revDir == -o.dir && t.revStage >= sg.revExit) close(o, t.price, "${ReversalStage.entries[t.revStage].label} contra a ${side(o.dir)}.", "REVERSAO", out)
             else if ((t.closed && t.bar - o.bar >= limit) || t.bar - o.bar > limit) close(o, t.price, "Movimento não chegou ao alvo em $limit candles.", "TEMPO", out)
         }
         // ---- stage 2: validation, then the entry command ----
@@ -475,6 +484,7 @@ class OracleDesk(val inst: Instrument, var level: OracleLevel = OracleLevel.AGRE
                 abs(target - t.price) < Oracle.MIN_REWARD * cost -> "alvo a ${fmt(abs(target - t.price))} não paga o custo da operação"
                 sg.minAtrCost > 0 && t.atr < sg.minAtrCost * cost -> "volatilidade baixa: o candle médio de ${fmt(t.atr)} não chega a ${String.format(java.util.Locale.US, "%.0f", sg.minAtrCost)} vezes o custo"
                 abs(c.score) >= sg.scoreCap -> "consenso esticado demais para entrar"
+                sg.revBlock > 0 && t.revDir == -det && t.revStage >= sg.revBlock -> "${ReversalStage.entries[t.revStage].label.lowercase()} contra a entrada"
                 else -> wisdom.veto(det, t.time, t.rooms?.invoke() ?: 0)
             }
             // the council is read at the decision; it changes the decision only when a veto was adopted by the lab
@@ -552,9 +562,11 @@ class OracleDesk(val inst: Instrument, var level: OracleLevel = OracleLevel.AGRE
             else -> ""
         }
         val second = ((now - sig.time) / 1000).toInt().coerceIn(0, 60)
+        // 4.0: the reversal is read on the last CLOSED candle only, so a stage never appears and vanishes inside a forming candle
+        val ic = if (inp.closed) i else i - 1; val rev = if (ic > 20) ReversalIntel.read(f, ic, inst.symbol) else null
         var why = ""
         val t = OracleTick(now, sig.time / 60_000, px, if (inp.high.isNaN()) px else maxOf(px, inp.high), if (inp.low.isNaN()) px else minOf(px, inp.low), inp.closed, f.atr[i], cons, sig.pos?.dir ?: sig.early, block, sig.reversal && sig.pos?.dir == op?.dir, if (inp.closed) 60 else second, inp.eventMs, inp.receivedMs, inp.rooms?.let { r -> { r.dir } },
-            if (council != null) OracleCouncil.market(f, i, inp.closed, cfg) else null)
+            if (council != null) OracleCouncil.market(f, i, inp.closed, cfg) else null, rev?.stage?.ordinal ?: 0, rev?.dir ?: 0)
         val said = step(t) { d, strong -> Oracle.project(inst.symbol, f, i, d, strong, cfg) { why = it } }
         // what the window shows as projection: the operation's own, else the indicative one of the side being read
         val o = op; val look = if (o != null) 0 else if (formDir != 0) formDir else cons.dir
@@ -564,7 +576,24 @@ class OracleDesk(val inst: Instrument, var level: OracleLevel = OracleLevel.AGRE
             else if (look == 0) "Sem direção predominante: consenso em ${String.format(java.util.Locale.US, "%+.2f", cons.score)}" else "Projeção indisponível" + (if (why.isNotEmpty()) ": $why" else "")
         val cv = council?.let { cn -> val side = o?.dir ?: look; val p = o?.projection ?: shown
             cn.read(councilInput(t, side, o?.kind ?: (if (readDir == side) readKind else ""), o, o?.entry ?: (if (side != 0 && formDir == side) formPrice else Double.NaN), o?.target ?: shown?.target ?: Double.NaN, o?.stop ?: shown?.invalidation ?: Double.NaN, p)) }
-        return view(sig, cons, shown, path, un, audit(panel, cons, shown), block, now, cv) to said
+        val v0 = view(sig, cons, shown, path, un, audit(panel, cons, shown), block, now, cv)
+        val intel = if (ic > 20) runCatching { OracleIntel.read(inst.symbol, f, ic, v0, cfg) }.getOrNull() else null
+        // 4.0 dynamic management: warnings of the intelligence layer about the operation in progress, once per cause; never an order
+        val extra = ArrayList<OracleMessage>(); val cur = op
+        if (cur != null && intel != null && said.isEmpty()) {
+            fun once(key: String, st: OracleState, text: String) { if (saidOnce.add(key)) extra += say(st, OracleCommand.ATENCAO, text, cur.dir, cur.time) }
+            val r = intel.reversal
+            if (r != null && r.dir == -cur.dir && r.stage != ReversalStage.NONE) { val m = r.measured
+                val meas = if (m == null) "" else " No teste, neste estágio o preço andou 1 ATR contra primeiro em ${(m[1] * 100).roundToInt()}% dos casos (base ${(r.base * 100).roundToInt()}%)."
+                when (r.stage) {
+                    ReversalStage.CONFIRMED -> once("rev3", OracleState.REVERSAO, "$name: REVERSÃO CONFIRMADA contra a ${side(cur.dir)}: ${r.evidence.take(3).joinToString(", ") { it.name.lowercase() }}.$meas A decisão de sair é sua.")
+                    ReversalStage.DEVELOPING -> once("rev2", OracleState.REVERSAO, "$name: POSSÍVEL REVERSÃO em desenvolvimento contra a ${side(cur.dir)}: ${r.evidence.take(3).joinToString(", ") { it.name.lowercase() }}.$meas")
+                    else -> once("rev1", OracleState.ENFRAQUECENDO, "$name: MOMENTUM PERDENDO FORÇA: primeiros sinais de reversão (${r.evidence.joinToString(", ") { it.name.lowercase() }}).")
+                } }
+            val rem = intel.remaining; val t0 = intel.targets.firstOrNull { it.name == "ALVO 2" }?.time
+            if (rem != null && t0 != null && inp.closed && v0.opBars + rem.likely >= t0.slow + 2) once("time", OracleState.ATUALIZADA, "$name: TEMPO ESTIMADO REVISADO. Faltam de ${rem.fast} a ${rem.slow} min para o alvo (provável ${rem.likely}); a estimativa inicial ia até ${t0.slow} min. O tempo é projeção, não prazo de saída.")
+        }
+        return (if (intel == null && extra.isEmpty()) v0 else view(sig, cons, shown, path, un, v0.audit, block, now, cv).copy(intel = intel)) to (said + extra)
     }
 
     /** Decision auditor: what is questionable about the specialists' reading right now. */
