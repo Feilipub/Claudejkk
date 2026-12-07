@@ -45,17 +45,25 @@ class BoardTest {
     @Test fun `a pack survives text and back, and the fusion is the weighted sum of the specialists' log-odds`() {
         val p = HorizonPack.parse(pack(2, 0.55).text()); assertEquals(2, p.expiry); assertEquals(Board.N, p.tables.size); assertEquals(5, p.models.size)
         val c = candles(400); val f = BoardEngine("X", listOf(p), null).forecast(c, 399, 1.0, c[399].openTime + 60_000, 0, NcStage.FINAL, 0, 0.83)!!
-        val z = f.active * 0.05 * ncLogit(0.55); assertEquals(ncSigmoid(z), f.up, 1e-9); assertEquals(f.active, f.reports.count { it.side > 0 }); assertTrue(f.active in 60..100)
+        // the measured specialists speak through their tables (0.55 here); the five trained models speak with their own chance, unbinned
+        val pm = (ncSigmoid(0.3).toFloat().toDouble() - 0.5).toFloat().toDouble() + 0.5; val models = Board.specs.count { it.kind == 1 }; assertEquals(5, models)
+        assertTrue(f.reports.filter { it.spec.kind == 1 }.all { abs(it.p - pm) < 1e-12 })
+        val z = (f.active - models) * 0.05 * ncLogit(0.55) + models * 0.05 * ncLogit(pm); assertEquals(ncSigmoid(z), f.up, 1e-9); assertEquals(f.active, f.reports.count { it.side > 0 }); assertTrue(f.active in 60..100)
         assertEquals(100, f.agreement); assertTrue(f.reports.filter { it.side == 0 }.all { it.reading.isNaN() })
     }
 
-    @Test fun `it recommends only when the calibrated chance beats what the payout requires`() {
+    @Test fun `it always concludes a side and grades it, and the payout only marks whether it pays`() {
         val c = candles(400); fun call(p: Double, payout: Double) = BoardEngine("X", listOf(pack(1, p, 0.01)), null).forecast(c, 399, 1.0, 0, 0, NcStage.FINAL, 0, payout)!!
-        val weak = call(0.52, 0.83); assertTrue(weak.up > 0.5 && weak.up < 1 / 1.83 + BoardEngine.MARGIN); assertEquals(0, weak.call); assertEquals("AGUARDAR", weak.callLabel)
-        val strong = call(0.60, 0.83); assertTrue(strong.up > 1 / 1.83 + BoardEngine.MARGIN); assertEquals(1, strong.call)
-        val sell = call(0.40, 0.83); assertEquals(-1, sell.call); assertEquals("VENDA", sell.callLabel)
-        // the same forecast stops being a recommendation when the payout falls
-        val f = call(0.55, 0.95); val g = call(0.55, 0.70); assertTrue(f.up == g.up); assertTrue(f.call == 1 && g.call == 0, "${f.up}")
+        // a weak edge is still a conclusion: green, graded FRACA, marked as not paying the payout
+        val weak = call(0.52, 0.83); assertTrue(weak.up > 0.5 && weak.up < 1 / 1.83 + BoardEngine.MARGIN); assertEquals(1, weak.side); assertEquals("COMPRA", weak.callLabel); assertEquals("VERDE", weak.candleLabel)
+        assertEquals(0, weak.call); assertFalse(weak.pays); assertEquals(BoardForecast.STRENGTH[weak.level], weak.strength)
+        val strong = call(0.60, 0.83); assertTrue(strong.up > 1 / 1.83 + BoardEngine.MARGIN); assertEquals(1, strong.side); assertEquals(1, strong.call); assertTrue(strong.pays); assertTrue(strong.level >= weak.level)
+        val sell = call(0.40, 0.83); assertEquals(-1, sell.side); assertEquals(-1, sell.call); assertEquals("VENDA", sell.callLabel); assertEquals("VERMELHA", sell.candleLabel)
+        val weakSell = call(0.48, 0.83); assertEquals(-1, weakSell.side); assertEquals("VENDA", weakSell.callLabel); assertEquals(0, weakSell.call)
+        // the same forecast keeps its side and stops paying when the payout falls
+        val f = call(0.55, 0.95); val g = call(0.55, 0.70); assertTrue(f.up == g.up); assertTrue(f.call == 1 && g.call == 0, "${f.up}"); assertEquals(f.side, g.side)
+        // specialists and departments in favour are counted against the concluded side
+        assertTrue(strong.inFavour in 0..strong.active); assertTrue(strong.deptsInFavour in 0..4)
     }
 
     @Test fun `the forecast in force when the candle opens is frozen and settled against that open at each expiry`() {
@@ -77,8 +85,8 @@ class BoardTest {
     @Test fun `the station blocks the recommendation and says why when the data is late, broken or short`() {
         val c = candles(400); fun st() = BoardStation("X", "teste", object : BoardLabStats { override val symbol = "X"; override val train = ""; override val tables = ""; override val fusion = ""; override val test = ""; override val check = ""; override val hz = emptyList<BoardHz>(); override val packs = listOf(pack(1, 0.6)); override val regN = emptyList<IntArray>(); override val regHit = emptyList<IntArray>() }, null)
         val now = c.last().openTime + 30_000
-        val ok = st().update(c, false, now, true, false, 100, 0.83); assertNull(ok.block); assertEquals(1, ok.call(0)); assertEquals(30, ok.secondsLeft)
-        val stale = st().update(c, false, now, true, true, 100, 0.83); assertNotNull(stale.block); assertEquals(0, stale.call(0)); assertTrue("atrasados" in stale.block!!)
+        val ok = st().update(c, false, now, true, false, 100, 0.83); assertNull(ok.block); assertEquals(1, ok.call(0)); assertEquals(1, ok.side(0)); assertEquals(0, ok.strongest); assertEquals(30, ok.secondsLeft)
+        val stale = st().update(c, false, now, true, true, 100, 0.83); assertNotNull(stale.block); assertEquals(0, stale.call(0)); assertEquals(0, stale.side(0)); assertEquals(-1, stale.strongest); assertTrue("atrasados" in stale.block!!)
         assertNotNull(st().update(c, false, now, false, false, 100, 0.83).block); assertNotNull(st().update(c.takeLast(50), false, now, true, false, 100, 0.83).block)
         assertTrue("lacuna" in st().update(c.subList(0, 300) + c.subList(302, 400), false, now, true, false, 100, 0.83).block!!); assertTrue("latência" in st().update(c, false, now, true, false, 9_000, 0.83).block!!)
     }

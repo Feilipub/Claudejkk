@@ -1,9 +1,61 @@
-# Oráculo Binary Intelligence 6.0
+# Oráculo Binary Intelligence 6.0 e 6.1
 
 O aplicativo `:oraculo` (`oraculo.app`) deixou de ser uma mesa de scalping. A partir da 6.0.0 ele faz uma coisa: prever a
 próxima vela M1 para opções binárias, com 100 especialistas em quatro departamentos, para BTCUSDT e XAUUSD.
 
 Tudo o que está escrito aqui foi medido ou está marcado como não medido. Desempenho passado não garante resultado futuro.
+
+## 0. Versão 6.1.0 — o Oráculo sempre conclui um lado
+
+**O que mudou na regra.** Até a 6.0.0 o aplicativo dizia AGUARDAR quando a chance calibrada não cobria o payout. A partir
+da 6.1.0 ele **sempre conclui COMPRA ou VENDA** (o lado para o qual a chance calibrada pende) e classifica a conclusão
+por **força**: FRACA, MÉDIA, FORTE, MUITO FORTE, EXTREMA — a faixa em que a distância de 50% cai entre as vistas no
+período C (abaixo da mediana, até o percentil 85, 95, 99 e acima dele). A tela mostra o acerto que cada força teve no
+teste, e se esse acerto cobre o equilíbrio do payout informado. O payout não muda mais o lado: só diz quais forças pagam.
+O alerta sonoro sai a partir da força escolhida em AJUSTES (padrão: FORTE). Com dados ruins continua bloqueado — uma
+conclusão sobre dados ruins seria inventada.
+
+**O que mudou na análise.** A fusão da 6.0.0 achatava as conclusões mais convictas: cada modelo treinado passava por uma
+tabela de 10 faixas, e os 5% de casos em que ele mais acerta eram misturados à média da faixa. Medido no teste do BTC,
+1 minuto, os 5% mais convictos: Boosting regularizado sozinho 61,2%, fusão da 6.0.0 56,8%. Três correções:
+
+1. os cinco modelos treinados entram na fusão com a própria chance, sem tabela;
+2. as tabelas dos outros especialistas ganharam faixas finas nas duas caudas (0,5%, 1%, 2,5%, 5% e os simétricos);
+3. na fusão, os modelos treinados quase não são encolhidos pela regularização e os demais são: a fusão parte dos
+   modelos e cada um dos outros precisa merecer o peso (regularização escolhida em ordem de tempo, dentro de C).
+
+**Resultado no teste do BTC (jul–dez/2026, entrada ideal), expiração de 1 minuto**
+
+| Força | Por dia | Acerto na 6.1.0 |
+|---|---|---|
+| FRACA | 672 | 51,6% ± 0,2% |
+| MÉDIA | 478 | 54,2% ± 0,2% |
+| FORTE | 145 | 57,0% ± 0,3% |
+| MUITO FORTE | 65 | 59,5% ± 0,5% |
+| EXTREMA | 19 | 61,5% ± 0,9% |
+
+| Medida (1 minuto) | 6.0.0 | 6.1.0 |
+|---|---|---|
+| Todas as velas | 53,4% ± 0,1% · log loss 0,6903 | 53,6% ± 0,1% · log loss 0,6895 |
+| Os 15% mais convictos | 56,2% | 58,1% ± 0,3% (228/dia) |
+| Os 5% mais convictos | 56,8% ± 0,5% | 60,0% ± 0,4% (83/dia) |
+| Chance calibrada ≥ 55,5% | 56,2% ± 0,4% (132/dia) | 59,1% ± 0,3% (162/dia) |
+| As que cobrem o payout de 83%, entrando 2 s atrasado (43 dias) | 54,5% ± 0,8% | 57,5% ± 0,8% |
+| Idem, 5 s atrasado | 53,9% ± 0,8% | 56,4% ± 0,8% |
+| Idem, com a previsão emitida aos 57 s da vela | 54,2% ± 0,8% | 56,8% ± 0,8% |
+
+Nas expirações de 2, 3 e 5 minutos o ganho foi pequeno (FORTE 55,0% / 54,6% / 54,5%; MUITO FORTE 55,5% / 54,7% / 55,7%).
+Por isso o aplicativo novo abre em 1 minuto. No ouro (PAXG/USDT, não é o XAUUSD da corretora; 29% de empates), 1 minuto:
+FORTE 56,2% ± 0,4%, MUITO FORTE 60,3% ± 0,6%, EXTREMA 68,0% ± 1,4% (7,5 por dia); atraso de entrada não medido.
+
+**Limites desta medição.** A fusão ainda fica abaixo do melhor modelo sozinho nos 5% e 1% mais convictos (60,0% contra
+61,2%; 61,5% contra 64,7%) e acima dele em todas as velas. O período de teste foi mais previsível que o de ajuste. As
+linhas de atraso e dos 57 s vêm de 43 dias. As conclusões fortes de 1 minuto se concentram em momentos calmos: no teste,
+uma pesquisa paralela mediu 13% de empates entre os 5% mais convictos, contra 4% no geral — se a corretora conta empate
+como perda, o resultado é pior do que o mostrado. Nada foi validado em aparelho físico nem na cotação da corretora.
+
+> As seções 1 a 8 descrevem a 6.0.0. Onde elas citam números do teste, valem os da seção 0 e os relatórios
+> `docs/board-lab-btcusdt.md` e `docs/board-lab-xauusd.md`, gerados de novo para a 6.1.0.
 
 ## 1. Auditoria: o que foi reaproveitado e o que saiu
 
@@ -51,9 +103,7 @@ O painel mostra também o COLLECTIVE AGREEMENT SCORE e o PREDICTION QUALITY SCOR
 probabilidade é a chance calibrada, a que foi comparada com o que aconteceu.
 
 **Recomendação.** COMPRA ou VENDA só quando a chance calibrada do lado passa do ponto de equilíbrio do payout informado,
-com 1 ponto de folga: `chance ≥ 1 ÷ (1 + payout) + 0,01`. Caso contrário, AGUARDAR — com o lado mais provável e a chance
-sempre à vista. Dados atrasados, com lacuna, com OHLC inconsistente, relógio fora de sincronia ou latência acima de 5 s
-bloqueiam a recomendação e o motivo aparece na tela.
+com 1 ponto de folga: `chance ≥ 1 ÷ (1 + payout) + 0,01`. Na 6.0.0, caso contrário, a tela dizia AGUARDAR; desde a 6.1.0 o lado é sempre concluído e esta regra só marca se a conclusão cobre o payout (seção 0).
 
 **Previsão congelada.** A previsão é recalculada a cada segundo (ANTECIPADA até 30 s, AO VIVO, FINAL a partir de 55 s). A
 que estiver valendo quando a vela abre é congelada, gravada com horário, preço de abertura, fonte e payout, e liquidada no

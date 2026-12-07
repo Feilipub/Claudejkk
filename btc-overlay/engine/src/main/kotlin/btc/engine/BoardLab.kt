@@ -25,6 +25,8 @@ fun boardLab(args: Array<String>) {
     val d = NcData(candles); val n = d.n; val us = Locale.US; val rnd = Random(11); val PURGE = 60; val H = Board.HORIZONS; val N = Board.N
     fun idx(date: String) = candles.indexOfFirst { it.openTime >= Instant.parse("${date}T00:00:00Z").toEpochMilli() }.let { if (it < 0) n else it }
     fun day(i: Int) = Instant.ofEpochMilli(candles[min(max(i, 0), n - 1)].openTime).toString().take(10)
+    /** Table bins: deciles in the middle and finer cuts in the two tails, where the readings that matter most are. */
+    val TAILS = doubleArrayOf(0.005, 0.01, 0.025, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 0.975, 0.99, 0.995)
     val sb = StringBuilder(); fun out(s: String = "") { sb.appendLine(s); println(s) }
     fun fm(v: Double, k: Int = 2) = if (v.isNaN()) "–" else String.format(us, "%.${k}f", v)
     fun pc(v: Double, k: Int = 1) = if (v.isNaN()) "–" else String.format(us, "%.${k}f%%", 100 * v)
@@ -56,7 +58,7 @@ fun boardLab(args: Array<String>) {
      * Ridge logistic regression by Newton's method on standardised inputs; returns weights and bias on the raw inputs. Exact where
      * gradient descent stalls or diverges on a hundred correlated inputs. [fitRows] is fitted; mean and deviation come from it too.
      */
-    fun ridge(fitRows: IntArray, k: Int, feat: (Int) -> DoubleArray, y: (Int) -> Boolean, l2: Double): Pair<DoubleArray, Double> { val m = fitRows.size.toDouble(); val mean = DoubleArray(k); val sd = DoubleArray(k)
+    fun ridge(fitRows: IntArray, k: Int, feat: (Int) -> DoubleArray, y: (Int) -> Boolean, l2: Double, pen: DoubleArray? = null): Pair<DoubleArray, Double> { val m = fitRows.size.toDouble(); val mean = DoubleArray(k); val sd = DoubleArray(k)
         for (r in fitRows) { val f = feat(r); for (j in 0 until k) mean[j] += f[j] }; for (j in 0 until k) mean[j] /= m
         for (r in fitRows) { val f = feat(r); for (j in 0 until k) { val v = f[j] - mean[j]; sd[j] += v * v } }; for (j in 0 until k) sd[j] = sqrt(sd[j] / m).let { if (it > 1e-9) it else 1.0 }
         val w = DoubleArray(k + 1); val chunks = 32; val q = k + 1
@@ -65,7 +67,7 @@ fun boardLab(args: Array<String>) {
                 while (r < fitRows.size) { val f = feat(fitRows[r]); var z = w[k]; for (j in 0 until k) { x[j] = (f[j] - mean[j]) / sd[j]; z += w[j] * x[j] }; val p = ncSigmoid(z); val e = p - (if (y(fitRows[r])) 1.0 else 0.0); val c = max(p * (1 - p), 1e-6)
                     for (a in 0 until q) { g[a] += e * x[a]; val ca = c * x[a]; val o = a * q; for (b in a until q) hm[o + b] += ca * x[b] }; r += chunks } }
             val hm = Array(q) { DoubleArray(q + 1) }; for (a in 0 until q) { for (b in a until q) { var v = 0.0; for (ch in 0 until chunks) v += hs[ch][a * q + b]; hm[a][b] = v / m; hm[b][a] = v / m }; var g = 0.0; for (ch in 0 until chunks) g += gs[ch][a]
-                hm[a][q] = g / m + (if (a < k) l2 * w[a] else 0.0); if (a < k) hm[a][a] += l2 else hm[a][a] += 1e-9 }
+                val la = if (a < k) l2 * (pen?.get(a) ?: 1.0) else 0.0; hm[a][q] = g / m + la * w[a]; hm[a][a] += if (a < k) la else 1e-9 }
             // Gaussian elimination with partial pivoting: solve H d = g
             for (c in 0 until q) { var pv = c; for (r2 in c + 1 until q) if (abs(hm[r2][c]) > abs(hm[pv][c])) pv = r2; val t = hm[c]; hm[c] = hm[pv]; hm[pv] = t; val dg = hm[c][c]; if (abs(dg) < 1e-14) continue
                 for (r2 in c + 1 until q) { val fct = hm[r2][c] / dg; if (fct == 0.0) continue; for (b in c..q) hm[r2][b] -= fct * hm[c][b] } }
@@ -73,10 +75,10 @@ fun boardLab(args: Array<String>) {
             var step = 0.0; for (a in 0 until q) { w[a] -= dlt[a]; step += abs(dlt[a]) }; if (step < 1e-9) return@repeat }
         val rw = DoubleArray(k) { w[it] / sd[it] }; var b = w[k]; for (j in 0 until k) b -= rw[j] * mean[j]; return rw to b }
     /** The ridge strength is chosen in time order: fit on the first two thirds of [rws], keep the strength with the lowest log loss on the last third, refit on all of it. */
-    fun ridgeCv(rws: IntArray, k: Int, feat: (Int) -> DoubleArray, y: (Int) -> Boolean): Triple<DoubleArray, Double, Double> { val cut = rws.size * 2 / 3; val a = rws.copyOfRange(0, cut - PURGE); val v = rws.copyOfRange(cut, rws.size); var best = 1e-2; var bl = Double.MAX_VALUE
-        for (l2 in doubleArrayOf(1e-4, 1e-3, 1e-2, 3e-2, 1e-1, 3e-1, 1.0, 3.0)) { val (w, b) = ridge(a, k, feat, y, l2); var ll = 0.0; for (r in v) { val f = feat(r); var z = b; for (j in 0 until k) z += w[j] * f[j]; val p = ncSigmoid(z); ll -= ln((if (y(r)) p else 1 - p).coerceIn(1e-6, 1.0)) }; ll /= v.size
+    fun ridgeCv(rws: IntArray, k: Int, feat: (Int) -> DoubleArray, y: (Int) -> Boolean, pen: DoubleArray? = null): Triple<DoubleArray, Double, Double> { val cut = rws.size * 2 / 3; val a = rws.copyOfRange(0, cut - PURGE); val v = rws.copyOfRange(cut, rws.size); var best = 1e-2; var bl = Double.MAX_VALUE
+        for (l2 in doubleArrayOf(1e-4, 1e-3, 1e-2, 3e-2, 1e-1, 3e-1, 1.0, 3.0, 10.0, 30.0, 100.0)) { val (w, b) = ridge(a, k, feat, y, l2, pen); var ll = 0.0; for (r in v) { val f = feat(r); var z = b; for (j in 0 until k) z += w[j] * f[j]; val p = ncSigmoid(z); ll -= ln((if (y(r)) p else 1 - p).coerceIn(1e-6, 1.0)) }; ll /= v.size
             if (ll < bl - 1e-7) { bl = ll; best = l2 } }
-        val (w, b) = ridge(rws, k, feat, y, best); return Triple(w, b, best) }
+        val (w, b) = ridge(rws, k, feat, y, best, pen); return Triple(w, b, best) }
     class Fit(val hp: HorizonPack, val tp: Array<FloatArray?>, val ens: NcLogit, val bestSpec: Int, val llStat: Double, val llDyn: Double, val ridge: Double)
     fun fit(h: Int): Fit { val up: (Int) -> Boolean = { yh[h][it] > 0 }
         val tr = rows(first, iA - PURGE, h) { big[h][it] }; val bins = NcTrain.Bins(d, tr, rnd); val nb = NcPack.BAYES_IDX.size * (NcPack.BAYES_EDGES.size + 1)
@@ -91,7 +93,7 @@ fun boardLab(args: Array<String>) {
         // B: what each reading has meant
         val t0 = rows(first, iB - PURGE, h); val t1 = rows(iA, iB - PURGE, h); val tables = arrayOfNulls<SpecTable>(N)
         IntStream.range(0, N).parallel().forEach { k -> val s = Board.specs[k]; val rs = if (s.kind == 0) t0 else t1; val vals = DoubleArray(rs.size) { rv(rs[it], k, tp) }
-            val edges = if (s.cats > 0) DoubleArray(0) else { val v = vals.filter { !it.isNaN() }.sorted(); if (v.size < 300) DoubleArray(0) else (1..9).map { v[(v.size - 1) * it / 10] }.distinct().toDoubleArray() }
+            val edges = if (s.cats > 0) DoubleArray(0) else { val v = vals.filter { !it.isNaN() }.sorted(); if (v.size < 300) DoubleArray(0) else TAILS.map { v[((v.size - 1) * it).toInt()] }.distinct().toDoubleArray() }
             val t = SpecTable(edges, Array(3) { DoubleArray(if (s.cats > 0) s.cats else edges.size + 1) }, IntArray(if (s.cats > 0) s.cats else edges.size + 1)); val u = Array(3) { IntArray(t.n.size) }; val c = Array(3) { IntArray(t.n.size) }
             for (q in rs.indices) { val v = vals[q]; if (v.isNaN()) continue; val b = t.bin(v); val g = vr[rs[q]].toInt(); c[g][b]++; if (up(rs[q])) u[g][b]++ }
             for (b in t.n.indices) { val cu = u[0][b] + u[1][b] + u[2][b]; t.n[b] = c[0][b] + c[1][b] + c[2][b]; val pa = (cu + 10.0) / (t.n[b] + 20.0); for (g in 0..2) t.p[g][b] = (u[g][b] + 100 * pa) / (c[g][b] + 100.0) }
@@ -100,8 +102,10 @@ fun boardLab(args: Array<String>) {
         // C: fusion
         val cR = rows(iB, iC - PURGE, h); val ps = arrayOfNulls<DoubleArray>(n); val lg = arrayOfNulls<DoubleArray>(n)
         IntStream.range(0, cR.size).parallel().forEach { val i = cR[it]; val p = blank.probs(reading(i, tp), vr[i].toInt()); ps[i] = p; lg[i] = DoubleArray(N) { k -> if (p[k].isNaN()) 0.0 else ncLogit(p[k]) } }
-        val (stW, stB, stL2) = ridgeCv(cR, N, { lg[it]!! }, up)
-        val dw = Array(4) { dd -> ridgeCv(cR, 25, { r -> lg[r]!!.copyOfRange(dd * 25, dd * 25 + 25) }, up) }
+        // the trained models are barely shrunk and the other specialists are: the fusion starts from the models and each of the rest has to earn its weight
+        val pen = DoubleArray(N) { if (Board.specs[it].kind == 1) 0.02 else 1.0 }
+        val (stW, stB, stL2) = ridgeCv(cR, N, { lg[it]!! }, up, pen)
+        val dw = Array(4) { dd -> ridgeCv(cR, 25, { r -> lg[r]!!.copyOfRange(dd * 25, dd * 25 + 25) }, up, pen.copyOfRange(dd * 25, dd * 25 + 25)) }
         val fused = HorizonPack(Board.EXPIRY[h], tb, ms, stW, stB, 1.0, 0.0, false, Array(4) { dw[it].first }, DoubleArray(4) { dw[it].second }, 0.0, 0.0, 0.0)
         val dzz = arrayOfNulls<DoubleArray>(n); for (i in cR) dzz[i] = DoubleArray(4) { fused.deptZ(ps[i]!!, it) }
         val ens = ridgeCv(cR, 4, { dzz[it]!! }, up).let { NcLogit("", "", IntArray(4) { q -> q }, DoubleArray(4), DoubleArray(4) { 1.0 }, it.first, it.second) }
@@ -115,7 +119,7 @@ fun boardLab(args: Array<String>) {
         // best single specialist, chosen on C
         var best = 0; var bestA = 0.0; for (k in 0 until N) { var c = 0; var hh = 0; for (i in cR) { val p = ps[i]!![k]; if (p.isNaN() || p == 0.5) continue; c++; if ((p > 0.5) == up(i)) hh++ }; if (c >= cR.size / 5 && hh.toDouble() / c > bestA) { bestA = hh.toDouble() / c; best = k } }
         lap("h$h fusion (${cR.size} rows, dyn=$dyn, ridge=$stL2)")
-        return Fit(HorizonPack(Board.EXPIRY[h], tb, ms, stW, stB, calA, calB, dyn, fused.deptW, fused.deptB, q(0.50), q(0.85), q(0.95)), tp, ens, best, llS, llD, stL2) }
+        return Fit(HorizonPack(Board.EXPIRY[h], tb, ms, stW, stB, calA, calB, dyn, fused.deptW, fused.deptB, q(0.50), q(0.85), q(0.95), q(0.99)), tp, ens, best, llS, llD, stL2) }
     val fits = List(H) { fit(it) }; val packs = fits.map { it.hp }
     // the packs go through text and back, so the test runs on exactly what the app will parse
     val shipped = packs.map { HorizonPack.parse(it.text()) }
@@ -161,7 +165,7 @@ fun boardLab(args: Array<String>) {
     out("# ORÁCULO BINARY INTELLIGENCE — laboratório dos 100 especialistas — $symbol"); out()
     out("Gerado por `Backtest board` a partir de velas M1 reais e fechadas. Tudo abaixo vem do período de teste, que nenhum modelo, tabela ou peso viu. Desempenho passado não garante resultado futuro.")
     out(); out("| Etapa | Período | Para quê |"); out("|---|---|---|")
-    out("| A | ${day(first)} a ${day(iA - 1)} | treino dos cinco modelos |"); out("| B | ${day(iA)} a ${day(iB - 1)} | tabela de cada especialista (os medidos nas velas usam A e B) |"); out("| C | ${day(iB)} a ${day(iC - 1)} | pesos da fusão, departamentos, calibração e faixas de confiança |"); out("| D | ${day(iC)} a ${day(n - 1)} | **teste** |")
+    out("| A | ${day(first)} a ${day(iA - 1)} | treino dos cinco modelos |"); out("| B | ${day(iA)} a ${day(iB - 1)} | tabela de cada especialista (os medidos nas velas usam A e B) |"); out("| C | ${day(iB)} a ${day(iC - 1)} | pesos da fusão, departamentos, calibração e faixas de força |"); out("| D | ${day(iC)} a ${day(n - 1)} | **teste** |")
     out(); out("Entre as etapas, 60 velas são descartadas. Resultado de uma previsão feita no fechamento da vela *i*: fechamento da vela *i + expiração* contra a abertura da vela *i + 1*. Igual = empate (devolvido).")
     out(); out("Conferência do motor: $check."); out()
     val hzCode = ArrayList<String>()
@@ -174,7 +178,7 @@ fun boardLab(args: Array<String>) {
         val brier = nt.sumOf { i -> (r.up[i] - (if (y(i)) 1.0 else 0.0)).let { it * it } } / m; val brierRef = base * (1 - base); val logloss = ll { r.up[it] }; val llRef = -(base * ln(base) + (1 - base) * ln(1 - base))
         val srt = nt.sortedBy { r.up[it] }; val calib = (0 until 10).map { q -> val l = srt.subList(m * q / 10, m * (q + 1) / 10); doubleArrayOf(l.sumOf { r.up[it] } / l.size, l.count { y(it) }.toDouble() / l.size, l.size.toDouble()) }; val ece = calib.sumOf { it[2] / m * abs(it[0] - it[1]) }
         val thr = thrT.map { t -> var c = 0; var w = 0; var tie = 0; for (i in all) { val u = r.up[i]; if (max(u, 1 - u) < t) continue; c++; val yy = yh[h][i].toInt(); if (yy == 0) tie++ else if ((u >= 0.5) == (yy > 0)) w++ }; doubleArrayOf(t, c.toDouble(), w.toDouble(), tie.toDouble()) }
-        val bands = (0..3).map { b -> var c = 0; var w = 0; for (i in nt) { val eg = abs(r.up[i] - 0.5); val bb = if (eg >= hp.confTop) 3 else if (eg >= hp.confHigh) 2 else if (eg >= hp.confMid) 1 else 0; if (bb != b) continue; c++; if ((r.up[i] >= 0.5) == y(i)) w++ }; doubleArrayOf(c.toDouble(), w.toDouble()) }
+        val bands = (0..4).map { b -> var c = 0; var w = 0; for (i in nt) { val eg = abs(r.up[i] - 0.5); val bb = if (eg >= hp.confMax) 4 else if (eg >= hp.confTop) 3 else if (eg >= hp.confHigh) 2 else if (eg >= hp.confMid) 1 else 0; if (bb != b) continue; c++; if ((r.up[i] >= 0.5) == y(i)) w++ }; doubleArrayOf(c.toDouble(), w.toDouble()) }
         fun cell(sel: (Int) -> Boolean): DoubleArray { var c = 0; var hh = 0; var k = 0; var w = 0; for (i in nt) { if (!sel(i)) continue; c++; val ok = (r.up[i] >= 0.5) == y(i); if (ok) hh++; if (max(r.up[i], 1 - r.up[i]) >= NEED83) { k++; if (ok) w++ } }; return doubleArrayOf(c.toDouble(), hh.toDouble(), k.toDouble(), w.toDouble()) }
         val byHour = (0 until 6).map { b -> cell { ((candles[it].openTime / 3_600_000) % 24 / 4).toInt() == b } }
         val vn = listOf("volatilidade baixa", "volatilidade normal", "volatilidade alta"); val tn = listOf("tendência de baixa", "sem tendência", "tendência de alta")
@@ -198,14 +202,21 @@ fun boardLab(args: Array<String>) {
         out("| Chance mínima | Entradas | Por dia | Acerto (± EP) | Resultado por entrada a 80% | a 83% | a 87% | a 90% |"); out("|---|---|---|---|---|---|---|---|")
         for (t in thr) { if ((t[0] * 1000).toInt() % 10 != 0 && t[0] > 0.56) continue; val c = t[1] - t[3]; if (c < 30) continue; val w = t[2] / c; fun ev(p: Double) = String.format(us, "%+.3f", w * p - (1 - w))
         out("| ${pc(t[0])} | ${t[1].toInt()} | ${fm(t[1] / days, 1)} | ${pc(w)} ± ${pc(se(w, c.toInt()))} | ${ev(0.80)} | ${ev(0.83)} | ${ev(0.87)} | ${ev(0.90)} |") }
-        out(); out("| Confiança | Velas | Acerto |"); out("|---|---|---|"); listOf("BAIXA", "MODERADA", "ALTA", "MUITO ALTA").forEachIndexed { b, nm -> out("| $nm | ${bands[b][0].toInt()} | ${pc(bands[b][1] / max(1.0, bands[b][0]))} ± ${pc(se(bands[b][1] / max(1.0, bands[b][0]), bands[b][0].toInt()))} |") }
+        out(); out("**Força da conclusão** (o aplicativo conclui um lado em todas as velas; a força é a faixa da distância de 50%, com limites fixados em C)"); out()
+        out("| Força | Velas | Por dia | Acerto (± EP) |"); out("|---|---|---|---|"); BoardForecast.STRENGTH.forEachIndexed { b, nm -> out("| $nm | ${bands[b][0].toInt()} | ${fm(bands[b][0] / days, 1)} | ${pc(bands[b][1] / max(1.0, bands[b][0]))} ± ${pc(se(bands[b][1] / max(1.0, bands[b][0]), bands[b][0].toInt()))} |") }
+        // the same cut for each trained model alone: its own most convinced candles, thresholds from C
+        val cRows = rows(iB, iC - PURGE, h); fun top(p: (Int) -> Double): List<DoubleArray> { val eg = cRows.map { abs(p(it) - 0.5) }.sorted(); return listOf(0.85, 0.95, 0.99).map { qq -> val t = eg[((eg.size - 1) * qq).toInt()]; var c = 0; var w = 0; for (i in nt) { if (abs(p(i) - 0.5) < t) continue; c++; if ((p(i) >= 0.5) == y(i)) w++ }; doubleArrayOf(c.toDouble(), w.toDouble()) } }
+        out(); out("**As velas de maior convicção** (os 15%, 5% e 1% mais convictos de cada previsor, limites fixados em C)"); out(); out("| Previsor | 15% mais convictos | 5% | 1% |"); out("|---|---|---|---|")
+        fun rowTop(nm: String, t: List<DoubleArray>) = out("| $nm | " + t.joinToString(" | ") { "${pc(it[1] / max(1.0, it[0]))} ± ${pc(se(it[1] / max(1.0, it[0]), it[0].toInt()))} (${fm(it[0] / days, 0)}/dia)" } + " |")
+        for (q in Board.TRAINED.indices) rowTop("Modelo: ${Board.TRAINED[q]}", top { tp[it]!![q].toDouble() })
+        run { val f = listOf(bands[2][0] + bands[3][0] + bands[4][0] to bands[2][1] + bands[3][1] + bands[4][1], bands[3][0] + bands[4][0] to bands[3][1] + bands[4][1], bands[4][0] to bands[4][1]).map { doubleArrayOf(it.first, it.second) }; rowTop("Fusão dos 100", f) }
         out(); out("| Horário (UTC) | Velas | Acerto | Entradas a 83% | Acerto das entradas |"); out("|---|---|---|---|---|"); byHour.forEachIndexed { b, v -> out("| ${b * 4}h–${b * 4 + 4}h | ${v[0].toInt()} | ${pc(v[1] / max(1.0, v[0]))} | ${v[2].toInt()} | ${pc(v[3] / max(1.0, v[2]))} |") }
         out(); out("| Regime | Velas | Acerto | Entradas a 83% | Acerto das entradas |"); out("|---|---|---|---|---|"); for ((nm, v) in byReg) out("| $nm | ${v[0].toInt()} | ${pc(v[1] / max(1.0, v[0]))} | ${v[2].toInt()} | ${pc(v[3] / max(1.0, v[2]))} |")
         // confusion of the 83% rule
         val cf = Array(2) { IntArray(3) }; for (i in nt) { val u = r.up[i]; val c = if (max(u, 1 - u) < NEED83) 1 else if (u >= 0.5) 2 else 0; cf[if (y(i)) 1 else 0][c]++ }
         val pB = cf[1][2].toDouble() / max(1, cf[0][2] + cf[1][2]); val pS = cf[0][0].toDouble() / max(1, cf[0][0] + cf[1][0]); val rB = cf[1][2].toDouble() / max(1, cf[1].sum()); val rS = cf[0][0].toDouble() / max(1, cf[0].sum())
         fun f1(p: Double, rr: Double) = if (p + rr == 0.0) 0.0 else 2 * p * rr / (p + rr)
-        out(); out("Matriz de confusão da regra a 83% de payout (linhas = real, colunas = VENDA / AGUARDAR / COMPRA): vermelha ${cf[0].joinToString(" / ")}; verde ${cf[1].joinToString(" / ")}. Precision COMPRA ${pc(pB)}, VENDA ${pc(pS)}; recall COMPRA ${pc(rB)}, VENDA ${pc(rS)}; F1 COMPRA ${fm(f1(pB, rB), 3)}, VENDA ${fm(f1(pS, rS), 3)}; balanced accuracy das entradas ${pc((pB + pS) / 2)}.")
+        out(); out("Matriz de confusão da regra a 83% de payout (linhas = real, colunas = VENDA / não cobre o payout / COMPRA): vermelha ${cf[0].joinToString(" / ")}; verde ${cf[1].joinToString(" / ")}. Precision COMPRA ${pc(pB)}, VENDA ${pc(pS)}; recall COMPRA ${pc(rB)}, VENDA ${pc(rS)}; F1 COMPRA ${fm(f1(pB, rB), 3)}, VENDA ${fm(f1(pS, rS), 3)}; balanced accuracy das entradas ${pc((pB + pS) / 2)}.")
         if (secDays > 0) { out(); out("**Atraso da entrada** (dados de 1 segundo, ${fm(secDays, 0)} dias; entradas a 83%; o preço de referência passa a ser o do segundo da entrada)"); out(); out("| Segundos depois da abertura | Entradas | Acerto (± EP) |"); out("|---|---|---|")
             delays.forEachIndexed { q, s -> val g = delay[h][q]; val c = g[0] - g[2]; out("| $s | ${g[0]} | ${pc(g[1].toDouble() / max(1, c))} ± ${pc(se(g[1].toDouble() / max(1, c), c))} |") }
             out(); out("**Momento da previsão** (vela atual ainda aberta; motor sem memória recente)"); out(); out("| Segundo da vela atual | Velas | Acerto | Entradas a 83% | Acerto das entradas |"); out("|---|---|---|---|---|")

@@ -234,16 +234,17 @@ class SpecTable(val edges: DoubleArray, val p: Array<DoubleArray>, val n: IntArr
 
 /** Everything trained for one asset and one expiry: the 100 tables, the five models, the fusion of the 100, the four department fusions and the calibration. */
 class HorizonPack(val expiry: Int, val tables: List<SpecTable>, val models: List<NcModel>, val w: DoubleArray, val b: Double, val calA: Double, val calB: Double, val dynamic: Boolean,
-                  val deptW: Array<DoubleArray>, val deptB: DoubleArray, val confMid: Double, val confHigh: Double, val confTop: Double) {
+                  val deptW: Array<DoubleArray>, val deptB: DoubleArray, val confMid: Double, val confHigh: Double, val confTop: Double, val confMax: Double = Double.MAX_VALUE) {
     /** Chance of green of each specialist from its reading [r] in volatility regime [vr]; NaN = no evidence (no reading, or a bin seen under [SpecTable.MIN] times). */
     /** Readings are compared in single precision, the precision the lab stored them in, so a reading on a bin edge falls on the same side here and there. */
-    fun probs(r: DoubleArray, vr: Int): DoubleArray = DoubleArray(Board.N) { k -> val v = r[k].toFloat().toDouble(); if (v.isNaN()) Double.NaN else { val t = tables[k]; val b = t.bin(v); if (t.n[b] < SpecTable.MIN) Double.NaN else t.p[vr][b] } }
+    /** A trained model speaks with its own chance, unbinned: a table would average away its rare, most convinced calls, which are the ones that hit most. */
+    fun probs(r: DoubleArray, vr: Int): DoubleArray = DoubleArray(Board.N) { k -> val v = r[k].toFloat().toDouble(); if (v.isNaN()) Double.NaN else if (Board.specs[k].kind == 1) (v + 0.5).coerceIn(0.02, 0.98) else { val t = tables[k]; val b = t.bin(v); if (t.n[b] < SpecTable.MIN) Double.NaN else t.p[vr][b] } }
     /** Log-odds of the fusion of the 100: correlated specialists share weight because the weights were fit together. [f] = optional recent-performance factors. */
     fun z(ps: DoubleArray, f: DoubleArray? = null): Double { var z = b; for (k in ps.indices) if (!ps[k].isNaN()) z += w[k] * (f?.get(k) ?: 1.0) * ncLogit(ps[k]); return z }
     fun deptZ(ps: DoubleArray, d: Int): Double { var z = deptB[d]; for (q in 0 until 25) { val p = ps[d * 25 + q]; if (!p.isNaN()) z += deptW[d][q] * ncLogit(p) }; return z }
     fun calibrated(z: Double) = ncSigmoid(calA * z + calB)
     fun text(): String = buildString { fun da(a: DoubleArray) = a.joinToString(",") { String.format(java.util.Locale.US, "%.5g", it) }
-        append("K|$expiry|$b|$calA|$calB|$dynamic|$confMid|$confHigh|$confTop\nW|${da(w)}\n"); for (d in 0..3) append("D|${deptB[d]}|${da(deptW[d])}\n")
+        append("K|$expiry|$b|$calA|$calB|$dynamic|$confMid|$confHigh|$confTop|$confMax\nW|${da(w)}\n"); for (d in 0..3) append("D|${deptB[d]}|${da(deptW[d])}\n")
         for (t in tables) append("E|${da(t.edges)}|${t.p.joinToString(";") { da(it) }}|${t.n.joinToString(",")}\n")
         for (m in models) append(NcPack("", "", listOf(m), NcLogit("", "", IntArray(0), DoubleArray(0), DoubleArray(0), DoubleArray(0), 0.0), DoubleArray(1), 0.0, 1.0, 0.0, false, 0.0, NcMagnitude(Array(NcMagnitude.CELLS) { DoubleArray(7) }), true).text().lineSequence().first { it.length > 2 && it[0] in "LTCB" && it[1] == '|' } + "\n") }
     companion object {
@@ -253,7 +254,7 @@ class HorizonPack(val expiry: Int, val tables: List<SpecTable>, val models: List
                 "E" -> ts += SpecTable(da(p[1]), p[2].split(';').map { da(it) }.toTypedArray(), p[3].split(',').map { it.toInt() }.toIntArray()); "L", "T", "C", "B" -> ml.append(ln).append('\n') } }
             // NcPack.parse takes the last model line as the neutral model: a dummy line keeps the five real ones
             ml.append("L|x|x|0||||\n"); val ms = NcPack.parse(ml.toString()).models
-            return HorizonPack(k[1].toInt(), ts, ms, w, k[2].toDouble(), k[3].toDouble(), k[4].toDouble(), k[5].toBoolean(), dw.toTypedArray(), db.toDoubleArray(), k[6].toDouble(), k[7].toDouble(), k[8].toDouble()) }
+            return HorizonPack(k[1].toInt(), ts, ms, w, k[2].toDouble(), k[3].toDouble(), k[4].toDouble(), k[5].toBoolean(), dw.toTypedArray(), db.toDoubleArray(), k[6].toDouble(), k[7].toDouble(), k[8].toDouble(), k.getOrNull(9)?.toDouble() ?: Double.MAX_VALUE) }
     }
 }
 
@@ -267,8 +268,20 @@ class DeptReport(val name: String, val active: Int, val up: Int, val down: Int, 
 class BoardForecast(val symbol: String, val expiry: Int, val target: Long, val made: Long, val stage: NcStage, val raw: Double, val up: Double, val neutral: Double, val call: Int, val confidence: String,
                       val reports: List<SpecReport>, val depts: List<DeptReport>, val agreement: Int, val quality: Int, val deptSplit: Boolean, val regime: String, val volReg: Int, val trend: Int, val price: Double, val micros: Long) {
     val down get() = 1 - up
-    val callLabel get() = if (call > 0) "COMPRA" else if (call < 0) "VENDA" else "AGUARDAR"
+    /** The conclusion of the board: the side its fused chance favours. Always one of the two; a forecast never ends in "wait". */
+    val side get() = if (up >= 0.5) 1 else -1
+    /** How strong the conclusion is, 0..4 ([STRENGTH]): where its edge sits among the edges seen when the fusion was fitted (below the median, to the 85th, 95th and 99th percentile, above it). */
+    val level get() = max(0, LEVELS.indexOf(confidence))
+    val strength get() = STRENGTH[level]
+    /** True when the calibrated chance of [side] also covers the payout in use ([call] = [side]); it grades the conclusion, it does not withhold it. */
+    val pays get() = call != 0
+    val callLabel get() = if (side > 0) "COMPRA" else "VENDA"
+    val candleLabel get() = if (side > 0) "VERDE" else "VERMELHA"
     val active get() = reports.count { it.side != 0 }
+    /** Specialists with evidence that point to [side], and departments whose own fusion does. */
+    val inFavour get() = reports.count { it.side == side }
+    val deptsInFavour get() = depts.count { it.side == side }
+    companion object { val LEVELS = listOf("BAIXA", "MODERADA", "ALTA", "MUITO ALTA", "EXTREMA"); val STRENGTH = listOf("FRACA", "MÉDIA", "FORTE", "MUITO FORTE", "EXTREMA") }
 }
 class BoardSettled(val f: BoardForecast, val outcome: Int, val open: Double, val close: Double)
 
@@ -306,8 +319,8 @@ class BoardEngine(val symbol: String, val packs: List<HorizonPack>, private val 
         val depts = (0..3).map { d -> val l = reps.subList(d * 25, d * 25 + 25); val pu = ncSigmoid(dz[d]); val u = l.count { it.side > 0 }; val dn = l.count { it.side < 0 }
             DeptReport(Board.DEPT[d], u + dn, u, dn, pu, if (pu >= 0.5) 1 else -1, (min(1.0, abs(pu - 0.5) / max(hp.confTop, 1e-6)) * 100).toInt(), if (u + dn == 0) 0 else 100 * min(u, dn) / (u + dn)) }
         val act = reps.count { it.side != 0 }; val agree = if (act == 0) 0 else 100 * reps.count { it.side == side } / act
-        val conf = if (edge >= hp.confTop) "MUITO ALTA" else if (edge >= hp.confHigh) "ALTA" else if (edge >= hp.confMid) "MODERADA" else "BAIXA"
-        // the call: only when the calibrated chance of the side pays the payout, with one point of margin
+        val conf = if (edge >= hp.confMax) "EXTREMA" else if (edge >= hp.confTop) "MUITO ALTA" else if (edge >= hp.confHigh) "ALTA" else if (edge >= hp.confMid) "MODERADA" else "BAIXA"
+        // the side is always concluded; [call] repeats it only when the calibrated chance also pays the payout, with one point of margin
         val need = 1 / (1 + payout) + MARGIN; val call = if (max(up, 1 - up) >= need) side else 0
         val quality = (100 * (0.6 * min(1.0, edge / max(hp.confTop, 1e-6)) + 0.25 * agree / 100.0 + 0.15 * act / Board.N.toDouble())).toInt()
         val regime = (if (cx.trend > 0) "tendência de alta" else if (cx.trend < 0) "tendência de baixa" else if (cx.squeeze < 0.2) "consolidação" else "lateral") + " · volatilidade " + listOf("baixa", "normal", "alta")[cx.volReg] +
@@ -347,7 +360,7 @@ class BoardEngine(val symbol: String, val packs: List<HorizonPack>, private val 
 
 /**
  * Out-of-sample results of one expiry, written by the lab (`Backtest board`). Counts, not rates, so the app derives every number it shows.
- * [thr]: [minimum calibrated chance of the side, calls, wins, ties]. [bands]: BAIXA, MODERADA, ALTA, MUITO ALTA as [calls, wins].
+ * [thr]: [minimum calibrated chance of the side, calls, wins, ties]. [bands]: one per strength level ([BoardForecast.LEVELS]) as [candles, hits].
  * [calib]: [mean predicted chance of green, realised share, candles]. [bench]: name to [direction accuracy, log loss or NaN, coverage].
  * [byHour] (6 blocks of 4 h UTC) and [byRegime]: [candles, hits, calls at 83% payout, wins].
  */

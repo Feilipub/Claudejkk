@@ -74,17 +74,19 @@ class OracleService : Service() {
             Hub.computeMicros[sym] = (System.nanoTime() - t0) / 1000; Hub.views = Hub.views + (sym to v)
             Hub.conn = Hub.conn + (sym to (l.conn?.let { c -> when (c.state) { ConnStatus.State.AO_VIVO -> "ao vivo" + (c.latencyMs?.let { " · $it ms" } ?: ""); ConnStatus.State.ATRASADO -> "atrasado"; ConnStatus.State.RECONECTANDO -> "reconectando"; else -> "conectando" } + (if (c.note.isNotEmpty()) " · " + c.note else "") } ?: "conectando"))
             val done = st.drain(); for (s in done) store.addBin(s, payout, l.asset.source); if (done.isNotEmpty()) store.saveMem(sym, st.engine.memory)
-            if (v.block != l.block) { l.block = v.block; store.addLog(now, sym, if (v.block == null) "DADOS" else "BLOQUEIO", v.block ?: "dados válidos: recomendações liberadas") }
-            val h = prefs.expiry; val fc = v.forecasts.getOrNull(h); val shown = prefs.bothAssets || prefs.asset == sym; val call = v.call(h)
+            if (v.block != l.block) { l.block = v.block; store.addLog(now, sym, if (v.block == null) "DADOS" else "BLOQUEIO", v.block ?: "dados válidos: previsões liberadas") }
+            val h = prefs.expiry; val fc = v.forecasts.getOrNull(h); val shown = prefs.bothAssets || prefs.asset == sym; val call = v.side(h) * 10 + (if (v.block == null) fc?.level ?: 0 else 0)
             if (call != l.call) { l.call = call; main.post { if (!destroyed) floats?.update() } }
+            // every final forecast concludes a side; the alert sounds from the strength the user chose
             if (fc != null && v.block == null && fc.stage == NcStage.FINAL && fc.target != l.alertedTarget) { l.alertedTarget = fc.target
-                if (fc.call != 0) { store.addLog(now, sym, fc.callLabel, "exp. ${fc.expiry} min · chance " + Ui.pct(maxOf(fc.up, fc.down), 1) + " · precisa de " + Ui.pct(v.need, 1) + " · " + fc.active + " especialistas")
-                    if (prefs.alert && shown) alert(l.asset, fc.callLabel + " " + Ui.pct(maxOf(fc.up, fc.down), 1) + " · exp. ${fc.expiry} min", fc.call, "previsão, não ordem · entra na abertura da próxima vela") } }
+                if (fc.level >= prefs.alertLevel) { val hit = st.lab.hz.getOrNull(h)?.bands?.getOrNull(fc.level)?.takeIf { it[0] > 0 }?.let { it[1] / it[0] }
+                    store.addLog(now, sym, fc.callLabel, "exp. ${fc.expiry} min · força ${fc.strength}" + (hit?.let { " (no teste " + Ui.pct(it, 1) + ")" } ?: "") + " · ${fc.inFavour} de ${fc.active} especialistas a favor" + (if (fc.pays) " · cobre o payout" else ""))
+                    if (prefs.alert && shown) alert(l.asset, Ui.arrow(fc.side) + fc.callLabel + " · força ${fc.strength} · exp. ${fc.expiry} min", fc.side, (hit?.let { "no teste esta força acertou " + Ui.pct(it, 1) + " · " } ?: "") + "previsão, não ordem") } }
         }.onFailure { l.note = it.javaClass.simpleName + ": " + (it.message ?: "") }
     }
 
     private var lastLine = ""
-    private fun status() { val v = Hub.views[prefs.asset]; val h = prefs.expiry; val line = if (v == null) "Conectando…" else if (v.block != null) prefs.asset + " · bloqueado: dados" else prefs.asset + " · exp. ${btc.engine.Board.EXPIRY[h]} min · " + Ui.callLabel(v.call(h))
+    private fun status() { val v = Hub.views[prefs.asset]; val h = prefs.expiry; val line = if (v == null) "Conectando…" else if (v.block != null) prefs.asset + " · bloqueado: dados" else prefs.asset + " · exp. ${btc.engine.Board.EXPIRY[h]} min · " + (v.forecasts.getOrNull(h)?.let { Ui.arrow(it.side) + it.callLabel + " · força " + it.strength } ?: "aquecendo")
         if (line != lastLine) { lastLine = line; foreground(line) } }
 
     private fun alert(a: Assets.Asset, title: String, dir: Int, detail: String) { main.post { if (destroyed) return@post

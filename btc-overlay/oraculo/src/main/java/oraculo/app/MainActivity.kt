@@ -117,27 +117,30 @@ class MainActivity : Activity() {
             addView(button(if (Hub.running) "DESLIGAR OS MOTORES" else "LIGAR OS MOTORES", if (Hub.running) Ui.MUTED else Ui.GOLD, !Hub.running) { toggleEngine() }, lp(12)) }, 4)
         windowCard()
         if (off() || waiting()) { about(); return }
-        val v = view!!; val f = v.forecasts.getOrNull(h); val call = v.call(h); val z = lab.hz[h]; val last = v.candles.lastOrNull()
+        val v = view!!; val f = v.forecasts.getOrNull(h); val side = v.side(h); val z = lab.hz[h]; val last = v.candles.lastOrNull(); val be = 1 / (1 + v.payout)
         add(expiryChips())
-        if (v.block != null) section("RECOMENDAÇÃO BLOQUEADA", Ui.WARN, Ui.WARN) { p(v.block!!, 13f, Ui.INK); note("Com dados atrasados, com lacunas ou inconsistentes o Oráculo não recomenda nada. A previsão volta sozinha quando a fonte normalizar.") }
+        if (v.block != null) section("PREVISÃO BLOQUEADA", Ui.WARN, Ui.WARN) { p(v.block!!, 13f, Ui.INK); note("Com dados atrasados, com lacunas ou inconsistentes o Oráculo não conclui nada: uma conclusão sobre dados ruins seria inventada. A previsão volta sozinha quando a fonte normalizar.") }
         else if (f == null) section("AQUECENDO", Ui.CYAN) { p("Os especialistas precisam de ${btc.engine.Cx.L + 2} velas seguidas. Recebidas: ${v.candles.size}.", color = Ui.MUTED) }
-        else { add(card(if (call != 0) Ui.callColor(call) else Ui.LINE, Ui.PANEL2).apply {
-                addView(cap("PRÓXIMA VELA · EXPIRAÇÃO DE ${f.expiry} MIN · ${Assets.of(sym).label}", Ui.CYAN))
-                addView(tv(Ui.callLabel(call), 34f, Ui.callColor(call), Ui.DISPLAY).apply { letterSpacing = 0.06f }, lp(8))
-                if (call == 0) addView(tv("lado mais provável: " + (if (f.up >= 0.5) "COMPRA" else "VENDA") + " · " + pc(maxOf(f.up, f.down)), 15f, Ui.callColor(if (f.up >= 0.5) 1 else -1), Ui.BOLD), lp(4))
-                addView(tv(if (call != 0) "a chance calibrada (${pc(maxOf(f.up, f.down))}) supera o que o payout de ${prefs.payout}% exige (${pc(v.need)})" else "a chance do lado mais provável (${pc(maxOf(f.up, f.down))}) não alcança o que o payout de ${prefs.payout}% exige (${pc(v.need)})", 12f, Ui.INK), lp(4))
-                addView(bars(Bars.Bar("COMPRA · vela verde", f.up, pc(f.up), Ui.UP), Bars.Bar("VENDA · vela vermelha", f.down, pc(f.down), Ui.DOWN), Bars.Bar("NEUTRA · corpo menor que ${Ui.px(v.neutralBody, "XAUUSD")}", if (f.neutral.isNaN()) 0.0 else f.neutral, if (f.neutral.isNaN()) "só em 1 min" else pc(f.neutral), Ui.MUTED)), lp(12))
-                addView(row(f.stage.label, "abre às " + Ui.hm(f.target) + " · em ${v.secondsLeft}s", if (f.stage == NcStage.FINAL) Ui.GOLD else Ui.MUTED), lp(8))
+        else { val bd = z.bands.getOrNull(f.level)?.takeIf { it[0] > 0 }; val hit = bd?.let { it[1] / it[0] }
+            add(card(Ui.callColor(side), Ui.PANEL2).apply {
+                addView(cap("CONCLUSÃO DOS 100 · EXPIRAÇÃO DE ${f.expiry} MIN · ${Assets.of(sym).label}", Ui.CYAN))
+                addView(tv(Ui.arrow(side) + f.callLabel, 40f, Ui.callColor(side), Ui.DISPLAY).apply { letterSpacing = 0.06f }, lp(8))
+                addView(tv(if (f.expiry == 1) "a próxima vela fecha ${f.candleLabel}" else "em ${f.expiry} min o preço fecha ${if (side > 0) "ACIMA" else "ABAIXO"} da abertura da próxima vela", 14f, Ui.callColor(side), Ui.BOLD), lp(2))
+                addView(tv("FORÇA ${f.strength}", 17f, Ui.levelColor(f.level), Ui.BOLD).apply { letterSpacing = 0.08f }, lp(12))
+                if (bd != null && hit != null) addView(tv("No teste, as conclusões com esta força acertaram ${pc(hit)} ± ${pc(se(hit, bd[0]))} (${bd[0].toInt()} velas). " + (if (hit - 2 * se(hit, bd[0]) > be) "Fica acima do equilíbrio do payout de ${prefs.payout}% (${pc(be)})." else if (hit > be) "Fica no limite do equilíbrio do payout de ${prefs.payout}% (${pc(be)})." else "Fica abaixo do equilíbrio do payout de ${prefs.payout}% (${pc(be)})."), 12f, Ui.INK), lp(4))
+                addView(bars(Bars.Bar("A FAVOR · especialistas com evidência", if (f.active == 0) 0.0 else f.inFavour.toDouble() / f.active, "${f.inFavour}", Ui.callColor(side)), Bars.Bar("CONTRA", if (f.active == 0) 0.0 else (f.active - f.inFavour).toDouble() / f.active, "${f.active - f.inFavour}", Ui.callColor(-side)), Bars.Bar("SEM EVIDÊNCIA AGORA", (Board.N - f.active) / Board.N.toDouble(), "${Board.N - f.active}", Ui.MUTED)), lp(12))
+                addView(row("Departamentos a favor", "${f.deptsInFavour} de 4", if (f.deptsInFavour >= 3) Ui.callColor(side) else Ui.MUTED), lp(8))
+                addView(row(f.stage.label, "abre às " + Ui.hm(f.target) + " · em ${v.secondsLeft}s", if (f.stage == NcStage.FINAL) Ui.GOLD else Ui.MUTED))
                 addView(row("Previsão calculada às", Ui.clock(f.made) + " · " + ms(f.micros))); addView(row("Preço de referência", Ui.px(v.price, sym) + " · " + v.source))
                 if (last != null) addView(row("Vela atual" + (if (v.forming) " (aberta)" else ""), "A ${Ui.px(last.open, sym)} · M ${Ui.px(last.high, sym)} · m ${Ui.px(last.low, sym)} · F ${Ui.px(last.close, sym)}"))
-                addView(tv("COMPRA e VENDA somam 100%: são as chances de a vela de expiração fechar acima ou abaixo da abertura. NEUTRA é outra medida — a chance de o corpo ser tão pequeno que qualquer atraso decide o resultado. É previsão, não confirmação; o aplicativo não envia ordens.", 11f, Ui.DIM), lp(8)) })
+                addView(tv("O Oráculo sempre conclui um lado: a fusão pesa cada especialista pelo que ele acertou, não conta votos. A força diz quanto essa conclusão valeu no teste. É previsão, não confirmação; o aplicativo não envia ordens.", 11f, Ui.DIM), lp(8)) })
             section("QUALIDADE DA PREVISÃO", Ui.GOLD) {
-                val band = listOf("BAIXA", "MODERADA", "ALTA", "MUITO ALTA").indexOf(f.confidence); val bd = z.bands.getOrNull(band)
-                kv("Confiança", f.confidence + (bd?.let { " · no teste esta faixa acertou ${pc(it[1] / maxOf(1.0, it[0]))} (${it[0].toInt()} velas)" } ?: ""), when (f.confidence) { "MUITO ALTA", "ALTA" -> Ui.GOLD; "MODERADA" -> Ui.CYAN; else -> Ui.MUTED })
-                kv("Chance calibrada · bruta", pc(maxOf(f.up, f.down)) + " · " + pc(if (f.up >= 0.5) f.raw else 1 - f.raw)); kv("Incerteza", "distância de 50%: ${String.format(Ui.BR, "%.1f", Math.abs(f.up - 0.5) * 100)} pp · ${100 - f.agreement}% dos especialistas contra")
+                kv("Força da conclusão", f.strength + (bd?.let { " · no teste acertou ${pc(it[1] / it[0])}" } ?: ""), Ui.levelColor(f.level))
+                kv("Chance calibrada do lado · bruta", pc(maxOf(f.up, f.down)) + " · " + pc(if (f.up >= 0.5) f.raw else 1 - f.raw)); kv("Cobre o payout de ${prefs.payout}%", if (f.pays) "sim · precisa de ${pc(v.need)}" else "não · precisa de ${pc(v.need)}", if (f.pays) Ui.UP else Ui.MUTED)
+                kv("Chance de vela neutra (corpo menor que ${Ui.px(v.neutralBody, "XAUUSD")})", if (f.neutral.isNaN()) "só em 1 min" else pc(f.neutral)); kv("Especialistas contra", "${100 - f.agreement}% dos que têm evidência")
                 kv("Prediction quality score", "${f.quality} de 100"); kv("Collective agreement score", "${f.agreement}% de ${f.active} com evidência"); kv("Sem evidência agora", "${Board.N - f.active} especialistas"); kv("Regime", f.regime)
                 kv("Dados", v.data.label + (if (v.data.problems.isNotEmpty()) " · " + v.data.problems.joinToString(" · ") else ""), if (v.data.grade == 2) Ui.UP else Ui.WARN)
-                note("Score não é probabilidade: os scores resumem força e concordância; a chance calibrada é a única que foi comparada com o que aconteceu no teste.") }
+                note("Score não é probabilidade: os scores resumem força e concordância; a chance calibrada é a única que foi comparada com o que aconteceu no teste. Ela fica perto de 50% porque uma vela de 1 minuto é quase imprevisível — a conclusão é o lado para o qual ela pende.") }
             section("OS QUATRO DEPARTAMENTOS", Ui.CYAN, if (f.deptSplit) Ui.WARN else Ui.LINE) {
                 val names = listOf("PRICE ACTION SCORE", "TECHNICAL SCORE", "STATISTICAL SCORE", "PATTERN SCORE")
                 for ((d, x) in f.depts.withIndex()) addView(LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; isClickable = true; setOnClickListener { dept = d; go(1) }
@@ -145,16 +148,19 @@ class MainActivity : Activity() {
                     addView(tv("chance de verde ${pc(x.p)} · ${x.up} compram · ${x.down} vendem · ${25 - x.active} sem evidência · divergência interna ${x.divergence}%", 10.5f, Ui.MUTED), lp(0)) }, lp(8))
                 if (f.deptSplit) p("Os departamentos discordam entre si: " + f.depts.joinToString(" · ") { it.name.lowercase() + " " + (if (it.side > 0) "compra" else "venda") }, 12f, Ui.WARN, 10, true)
                 addView(button("ABRIR OS 100 ESPECIALISTAS", Ui.GOLD, true) { go(1) }, lp(12)) }
-            section("ESTA EXIGÊNCIA NO TESTE", Ui.GOLD) { val (t, col, txt) = verdict(z, v.need, v.payout); p(t + " · ENTRADA IDEAL", 16f, col, 6, true); p(txt, 12f, Ui.INK); p("Entrada ideal = previsão com a vela já fechada e entrada exatamente no preço de abertura.", 11f, Ui.DIM, 4)
+            section("CADA FORÇA NO TESTE · PAYOUT DE ${prefs.payout}%", Ui.GOLD) {
+                for (b in z.bands.indices.reversed()) { val x = z.bands.getOrNull(b)?.takeIf { it[0] > 0 } ?: continue; val a = x[1] / x[0]; val e = se(a, x[0])
+                    kv(btc.engine.BoardForecast.STRENGTH[b] + (if (b == f.level) "  ◄ agora" else ""), "${pc(a)} ± ${pc(e)} · ${String.format(Ui.BR, "%.0f", x[0] / z.days)} por dia", if (a - 2 * e > be) Ui.UP else if (a > be) Ui.WARN else Ui.MUTED) }
+                note("Verde = ficou acima do equilíbrio do payout (${pc(be)}) com folga; amarelo = no limite; cinza = abaixo. Medido com entrada ideal: previsão com a vela já fechada e entrada exatamente no preço de abertura.")
                 practical(z)?.let { (tx, c) -> p(tx, 12.5f, c, 8, true) }
-                payoutStepper(this); note("O payout muda o que é exigido: ponto de equilíbrio = 1 ÷ (1 + payout). Acertar a direção não basta — só há recomendação quando a chance calibrada passa do equilíbrio com 1 ponto de folga. Veja o payout na corretora antes de cada entrada.") } }
+                payoutStepper(this); note("O payout não muda o lado concluído: muda quais forças pagam. Ponto de equilíbrio = 1 ÷ (1 + payout). Veja o payout na corretora antes de cada entrada.") } }
         section("ÚLTIMA PREVISÃO E RESULTADO", Ui.MUTED) { val s = v.lastSettled.getOrNull(h); val r = v.record[h]
             if (s == null) p("Nenhuma previsão desta expiração foi liquidada desde que os motores ligaram.", color = Ui.MUTED)
-            else { val side = if (s.f.up >= 0.5) 1 else -1; kv("Vela das " + Ui.hm(s.f.target), (if (s.f.call == 0) "aguardar" else s.f.callLabel) + " · verde ${pc(s.f.up)}", Ui.callColor(s.f.call)); kv("Resultado", (if (s.outcome > 0) "VERDE" else if (s.outcome < 0) "VERMELHA" else "EMPATE") + " · ${Ui.px(s.open, sym)} → ${Ui.px(s.close, sym)}", Ui.callColor(s.outcome))
-                kv("Lado mais provável", if (s.outcome == 0) "empate" else if (side == s.outcome) "acertou" else "errou", if (s.outcome == 0) Ui.MUTED else if (side == s.outcome) Ui.UP else Ui.DOWN) }
-            kv("Nesta sessão · recomendações", "${r[0]} · ${r[1]} certas · ${r[2]} empates"); kv("Nesta sessão · lado em todas as velas", if (r[3] == 0) "–" else "${r[4]} de ${r[3]} (${pc(r[4].toDouble() / r[3])})") }
-        section("OS DOIS ATIVOS", Ui.MUTED) { for (a in Assets.all) { val w = Hub.views[a.symbol]; val c = w?.call(h) ?: 0
-            kv(a.label + " · " + a.source, if (w == null) "conectando" else if (w.block != null) "bloqueado" else Ui.callLabel(c) + (w.forecasts.getOrNull(h)?.let { " · " + pc(maxOf(it.up, it.down)) } ?: ""), if (w?.block != null) Ui.WARN else Ui.callColor(c)) }
+            else { kv("Vela das " + Ui.hm(s.f.target), Ui.arrow(s.f.side) + s.f.callLabel + " · força " + s.f.strength, Ui.callColor(s.f.side)); kv("Resultado", (if (s.outcome > 0) "VERDE" else if (s.outcome < 0) "VERMELHA" else "EMPATE") + " · ${Ui.px(s.open, sym)} → ${Ui.px(s.close, sym)}", Ui.callColor(s.outcome))
+                kv("A conclusão", if (s.outcome == 0) "empate" else if (s.f.side == s.outcome) "acertou" else "errou", if (s.outcome == 0) Ui.MUTED else if (s.f.side == s.outcome) Ui.UP else Ui.DOWN) }
+            kv("Nesta sessão · conclusões certas", if (r[3] == 0) "–" else "${r[4]} de ${r[3]} (${pc(r[4].toDouble() / r[3])})"); kv("Nesta sessão · as que cobriam o payout", "${r[0]} · ${r[1]} certas · ${r[2]} empates") }
+        section("OS DOIS ATIVOS", Ui.MUTED) { for (a in Assets.all) { val w = Hub.views[a.symbol]; val c = w?.side(h) ?: 0
+            kv(a.label + " · " + a.source, if (w == null) "conectando" else if (w.block != null) "bloqueado" else w.forecasts.getOrNull(h)?.let { Ui.arrow(c) + it.callLabel + " · força " + it.strength } ?: "aquecendo", if (w?.block != null) Ui.WARN else Ui.callColor(c)) }
             note("Cada ativo tem os seus próprios modelos, tabelas e métricas. Outros ativos só entram depois de um laboratório próprio; ativos OTC não são simulados.") }
         about()
     }
@@ -217,14 +223,15 @@ class MainActivity : Activity() {
 
     // ---- 3. BINARY OPTIONS EXPIRY INTELLIGENCE ----
     private fun expiry() { val v = view; val payout = prefs.payout / 100.0; val need = 1 / (1 + payout) + btc.engine.BoardEngine.MARGIN
-        section("PAYOUT E PONTO DE EQUILÍBRIO", Ui.GOLD) { payoutStepper(this); kv("Ponto de equilíbrio", pc(1 / (1 + payout), 2) + " de acerto"); kv("Exigido para recomendar", pc(need, 2) + " de chance calibrada")
+        section("PAYOUT E PONTO DE EQUILÍBRIO", Ui.GOLD) { payoutStepper(this); kv("Ponto de equilíbrio", pc(1 / (1 + payout), 2) + " de acerto"); kv("Para a conclusão cobrir o payout", pc(need, 2) + " de chance calibrada")
             note("A cada 1,00 arriscado: ganha ${String.format(Ui.BR, "%.2f", payout)} se acertar, perde 1,00 se errar, recebe de volta no empate. Abaixo do ponto de equilíbrio o valor esperado é negativo, mesmo acertando mais da metade.") }
         section("AS QUATRO EXPIRAÇÕES AGORA", Ui.CYAN) {
             if (v == null) p(if (Hub.running) "conectando…" else "motores desligados", color = Ui.MUTED) else if (v.block != null) p("Bloqueado: " + v.block, color = Ui.WARN)
-            else for ((q, f) in v.forecasts.withIndex()) { if (f == null) { kv("${Board.EXPIRY[q]} min", "aquecendo", Ui.MUTED); continue }; val c = v.call(q); val pm = maxOf(f.up, f.down)
-                kv("${f.expiry} min · " + Ui.callLabel(c), "${if (f.up >= 0.5) "verde" else "vermelha"} ${pc(pm)} · valor esperado ${num(pm * payout - (1 - pm))}", Ui.callColor(c)) }
-            note("Cada expiração tem modelos, tabelas e fusão próprios. Entrada na abertura da próxima vela; resultado no fechamento da vela de expiração contra essa abertura. O valor esperado usa a chance calibrada — é estimativa, não medição.") }
-        for (z in lab.hz) section("EXPIRAÇÃO DE ${z.expiry} MIN · MEDIDO NO TESTE", Ui.GOLD) { val (t, col, txt) = verdict(z, need, payout); p(t + " · ENTRADA IDEAL", 15f, col, 6, true); p(txt, 12f); practical(z)?.let { (tx, c) -> p(tx, 12.5f, c, 8, true) }
+            else { val best = v.strongest; for ((q, f) in v.forecasts.withIndex()) { if (f == null) { kv("${Board.EXPIRY[q]} min", "aquecendo", Ui.MUTED); continue }; val x = lab.hz[q].bands.getOrNull(f.level)?.takeIf { it[0] > 0 }
+                kv("${f.expiry} min · " + Ui.arrow(f.side) + f.callLabel + (if (q == best) "  ◄ mais forte" else ""), "força ${f.strength}" + (x?.let { " · no teste ${pc(it[1] / it[0])}" } ?: ""), Ui.callColor(f.side)) }
+                if (best >= 0 && best != h) addView(button("USAR A EXPIRAÇÃO DE ${Board.EXPIRY[best]} MIN", Ui.GOLD, false) { prefs.expiry = best; Hub.service?.applySettings(); render() }, lp(10)) }
+            note("Cada expiração tem modelos, tabelas e fusão próprios, e todas concluem um lado. Entrada na abertura da próxima vela; resultado no fechamento da vela de expiração contra essa abertura. \"Mais forte\" compara a força e depois a chance calibrada; o acerto é o que cada força mediu no teste.") }
+        for (z in lab.hz) section("EXPIRAÇÃO DE ${z.expiry} MIN · MEDIDO NO TESTE", Ui.GOLD) { val (t, col, txt) = verdict(z, need, payout); p("ENTRADAS QUE COBREM O PAYOUT: " + t + " · ENTRADA IDEAL", 13.5f, col, 6, true); p(txt, 12f); practical(z)?.let { (tx, c) -> p(tx, 12.5f, c, 8, true) }
             kv("Acerto do lado em todas as velas", "${pc(z.acc)} ± ${pc(z.se)} · ${z.n} velas · ${z.ties} empates"); kv("Classe majoritária · persistência", "${pc(z.majority)} · ${pc(z.persistence)}")
             if (z.delay.isNotEmpty()) { p("ATRASO DA ENTRADA (entradas a 83% de payout)", 10.5f, Ui.CYAN, 10, true)
                 for (dl in z.delay) { val c = dl[1] - dl[3]; if (c < 30) continue; val w = dl[2] / c; kv("${dl[0].toInt()} s depois da abertura", "${pc(w)} ± ${pc(se(w, c))} · ${dl[1].toInt()} entradas", if (w - 2 * se(w, c) > 1 / 1.83) Ui.UP else Ui.MUTED) } }
@@ -234,10 +241,10 @@ class MainActivity : Activity() {
     }
 
     // ---- 4. GRÁFICO ----
-    private fun chart() { if (off() || waiting()) return; val v = view!!; val f = v.forecasts.getOrNull(h); val c = v.call(h)
+    private fun chart() { if (off() || waiting()) return; val v = view!!; val f = v.forecasts.getOrNull(h); val c = v.side(h)
         section("GRÁFICO AO VIVO · M1 · ${Assets.of(sym).label}", Ui.GOLD) {
-            addView(CandleChart(context).apply { set(sym, v.candles, v.forming, emptyList(), if (f == null || v.block != null) 0 else if (f.up >= 0.5) 1 else -1, Double.NaN, Double.NaN, if (f == null || v.block != null) "" else Ui.callLabel(c) + " " + pc(maxOf(f.up, f.down))) }, lp(8, 300))
-            kv("Preço de referência", Ui.px(v.price, sym) + " · " + Ui.clock(v.now)); kv("Fonte", v.source); kv("Próxima vela · exp. ${Board.EXPIRY[h]} min", if (v.block != null) "bloqueado" else f?.let { Ui.callLabel(c) + " · " + it.stage.label.lowercase() } ?: "aquecendo", Ui.callColor(c))
+            addView(CandleChart(context).apply { set(sym, v.candles, v.forming, emptyList(), if (f == null || v.block != null) 0 else if (f.up >= 0.5) 1 else -1, Double.NaN, Double.NaN, if (f == null || v.block != null) "" else f.callLabel + " · " + f.strength) }, lp(8, 300))
+            kv("Preço de referência", Ui.px(v.price, sym) + " · " + Ui.clock(v.now)); kv("Fonte", v.source); kv("Próxima vela · exp. ${Board.EXPIRY[h]} min", if (v.block != null) "bloqueado" else f?.let { Ui.arrow(c) + it.callLabel + " · força " + it.strength + " · " + it.stage.label.lowercase() } ?: "aquecendo", Ui.callColor(c))
             note("Velas fechadas preenchidas; a vela em formação é só contorno. O gráfico é o da Binance — compare com o da corretora: se as velas forem diferentes, a previsão não vale para ela.") }
         add(expiryChips())
     }
@@ -247,14 +254,15 @@ class MainActivity : Activity() {
         add(expiryChips(), 4)
         section("REGISTRO DESTE APARELHO · ${Assets.of(sym).label} · ${Board.EXPIRY[h]} MIN", Ui.GOLD) {
             if (mine.isEmpty()) { p("Nenhuma previsão liquidada ainda. Cada previsão é congelada quando a vela abre e gravada quando a vela de expiração fecha — nunca é alterada depois.", color = Ui.MUTED); return@section }
-            kv("Previsões liquidadas", "${st.n}"); kv("Lado certo em todas as velas", "${pc(st.dirAcc)} ± ${pc(st.dirSe)} (${st.dirN})"); kv("Recomendações (COMPRA ou VENDA)", "${st.calls} · ${st.wins} certas · ${st.ties} empates")
-            kv("Acerto das recomendações", if (st.decided == 0) "–" else "${pc(st.hit)} ± ${pc(st.hitSe)}", if (st.decided < 30) Ui.MUTED else Ui.INK); kv("Resultado por 1,00 arriscado", num(st.perCall), if (st.perCall.isNaN() || st.decided < 30) Ui.MUTED else if (st.perCall > 0) Ui.UP else Ui.DOWN)
+            kv("Previsões liquidadas", "${st.n}"); kv("Conclusões certas (todas as velas)", "${pc(st.dirAcc)} ± ${pc(st.dirSe)} (${st.dirN})", if (st.dirN < 100) Ui.MUTED else Ui.INK); kv("As que cobriam o payout", "${st.calls} · ${st.wins} certas · ${st.ties} empates")
+            kv("Acerto das que cobriam o payout", if (st.decided == 0) "–" else "${pc(st.hit)} ± ${pc(st.hitSe)}", if (st.decided < 30) Ui.MUTED else Ui.INK); kv("Resultado por 1,00 arriscado nelas", num(st.perCall), if (st.perCall.isNaN() || st.decided < 30) Ui.MUTED else if (st.perCall > 0) Ui.UP else Ui.DOWN)
             kv("Brier · log loss", String.format(Ui.BR, "%.4f · %.4f", st.brier, st.logloss) + " (referência 0,2500 · 0,6931)")
-            if (st.decided < 30) note("Menos de 30 recomendações decididas: os números acima ainda não dizem nada sobre o motor.") }
-        if (mine.isNotEmpty()) { section("POR CONFIANÇA", Ui.CYAN) { for (b in listOf("MUITO ALTA", "ALTA", "MODERADA", "BAIXA")) { val s = BinStats(mine.filter { it.conf == b }); kv(b, if (s.dirN == 0) "–" else "${pc(s.dirAcc)} em ${s.dirN}") } }
+            if (st.dirN < 100) note("Menos de 100 previsões decididas: os números acima ainda não dizem nada sobre o motor.") }
+        if (mine.isNotEmpty()) { section("POR FORÇA · NESTE APARELHO E NO TESTE", Ui.CYAN) { val z = lab.hz[h]; for (b in btc.engine.BoardForecast.LEVELS.indices.reversed()) { val s = BinStats(mine.filter { it.conf == btc.engine.BoardForecast.LEVELS[b] }); val x = z.bands.getOrNull(b)?.takeIf { it[0] > 0 }
+                kv(btc.engine.BoardForecast.STRENGTH[b], (if (s.dirN == 0) "–" else "${pc(s.dirAcc)} em ${s.dirN}") + (x?.let { " · teste ${pc(it[1] / it[0])}" } ?: ""), if (s.dirN < 30) Ui.MUTED else Ui.INK) } }
             section("ÚLTIMAS PREVISÕES", Ui.MUTED) { for (r in mine.take(40)) { val side = if (r.up >= 0.5) 1 else -1
-                kv(Ui.hm(r.target) + " · " + (if (r.call == 0) "aguardar" else Ui.callLabel(r.call)) + " · verde ${pc(r.up)}", (if (r.outcome > 0) "verde" else if (r.outcome < 0) "vermelha" else "empate") + (if (r.outcome == 0) "" else if (side == r.outcome) " ✓" else " ✗"), if (r.outcome == 0) Ui.MUTED else if (side == r.outcome) Ui.UP else Ui.DOWN) }
-                note("✓ e ✗ marcam o lado mais provável, mesmo quando a recomendação foi aguardar. Cada linha guarda a abertura, o fechamento, a fonte e o payout em uso.") } }
+                kv(Ui.hm(r.target) + " · " + Ui.arrow(side) + Ui.callLabel(side) + " · " + Ui.strength(r.conf).lowercase(), (if (r.outcome > 0) "verde" else if (r.outcome < 0) "vermelha" else "empate") + (if (r.outcome == 0) "" else if (side == r.outcome) " ✓" else " ✗"), if (r.outcome == 0) Ui.MUTED else if (side == r.outcome) Ui.UP else Ui.DOWN) }
+                note("✓ e ✗ marcam se a conclusão acertou. Cada linha guarda a abertura, o fechamento, a fonte e o payout em uso.") } }
     }
 
     // ---- 6. BACKTESTING & VALIDATION LAB ----
@@ -282,7 +290,7 @@ class MainActivity : Activity() {
     private fun system() { db(); val v = view
         section("DADOS E FONTE", Ui.CYAN) { kv("Fonte", Assets.of(sym).source); kv("Conexão", if (Hub.running) Hub.conn[sym] ?: "conectando" else "motores desligados"); kv("Qualidade", v?.data?.label ?: "–", if (v?.data?.grade == 2) Ui.UP else Ui.WARN)
             v?.data?.problems?.forEach { p("• $it", 12f, Ui.WARN, 4) }; kv("Latência do último evento", v?.let { if (it.latencyMs < 0) "não medida" else "${it.latencyMs} ms" } ?: "–"); kv("Velas em memória", "${v?.candles?.size ?: 0}"); kv("Atualizações recebidas", "${Hub.updates[sym] ?: 0}"); kv("Último ciclo dos 100 × 4 expirações", Hub.computeMicros[sym]?.let { ms(it) } ?: "–")
-            note("WebSocket da Binance com reconexão automática e relógio sincronizado com o servidor. Lacuna, OHLC inconsistente, fonte parada, relógio fora de sincronia ou latência acima de 5 s bloqueiam a recomendação. Velas de fontes diferentes nunca são misturadas.") }
+            note("WebSocket da Binance com reconexão automática e relógio sincronizado com o servidor. Lacuna, OHLC inconsistente, fonte parada, relógio fora de sincronia ou latência acima de 5 s bloqueiam a previsão. Velas de fontes diferentes nunca são misturadas.") }
         section("O QUE ESTÁ ATIVO", Ui.GOLD) { val z = lab.hz[0]; val silent = (0 until Board.N).count { z.specN[it] == 0 }
             kv("Especialistas implementados", "${Board.N} (4 departamentos × 25)"); kv("Opinaram no teste de 1 min", "${Board.N - silent} de ${Board.N}"); kv("Expirações com modelos próprios", Board.EXPIRY.joinToString(", ") + " min"); kv("Ativos com laboratório próprio", "BTCUSDT e XAUUSD (via PAXG)")
             kv("Peso por desempenho recente", lab.packs.mapIndexed { q, p -> "${Board.EXPIRY[q]} min: " + (if (p.dynamic) "ligado" else "desligado") }.joinToString(" · ")); kv("Versão dos modelos", "6.0 · treino até " + lab.fusion.takeLast(10))
@@ -299,14 +307,14 @@ class MainActivity : Activity() {
     // ---- 8. AJUSTES ----
     private fun settings() {
         section("OPÇÕES BINÁRIAS", Ui.GOLD) { payoutStepper(this); stepper(this, "Expiração na tela e nos alertas", { "${Board.EXPIRY[h]} min" }, { prefs.expiry = prefs.expiry - 1 }, { prefs.expiry = prefs.expiry + 1 })
-            note("O payout decide quando há recomendação. Confira o da corretora: ele muda por ativo e por horário.") }
-        section("ALERTAS", Ui.CYAN) { toggle(this, "Alertar quando a previsão final recomendar um lado", { prefs.alert }) { prefs.alert = it }; toggle(this, "Som", { prefs.sound }) { prefs.sound = it }; toggle(this, "Vibração", { prefs.vibrate }) { prefs.vibrate = it }; toggle(this, "Alertar também o ativo que não está na tela", { prefs.bothAssets }) { prefs.bothAssets = it }
+            note("O payout não muda o lado concluído; ele diz quais forças pagam. Confira o da corretora: ele muda por ativo e por horário.") }
+        section("ALERTAS", Ui.CYAN) { toggle(this, "Alertar na previsão final de cada vela", { prefs.alert }) { prefs.alert = it }; stepper(this, "Força mínima do alerta", { listOf("todas", "MÉDIA +", "FORTE +", "MUITO FORTE +", "EXTREMA")[prefs.alertLevel] }, { prefs.alertLevel = prefs.alertLevel - 1 }, { prefs.alertLevel = prefs.alertLevel + 1 }); toggle(this, "Som", { prefs.sound }) { prefs.sound = it }; toggle(this, "Vibração", { prefs.vibrate }) { prefs.vibrate = it }; toggle(this, "Alertar também o ativo que não está na tela", { prefs.bothAssets }) { prefs.bothAssets = it }
             note("O alerta sai nos últimos 5 segundos da vela atual. Um toque para COMPRA, dois para VENDA.") }
         windowCard()
         section("HISTÓRICO · ${Assets.of(sym).label}", Ui.EXIT) { addView(button("APAGAR AS PREVISÕES DESTE ATIVO", Ui.EXIT, false) { store.clear("bin", sym); dbAt = 0; render() }, lp(8)); addView(button("APAGAR A MEMÓRIA DOS ESPECIALISTAS DESTE ATIVO", Ui.EXIT, false) { store.clear("mem", sym); render() }, lp(8)); note("Cada ativo tem o seu histórico. A memória apagada volta a zero na próxima vez que os motores ligarem.") }
         section("TEMA", Ui.GOLD) { for ((k, t) in Ui.themes.withIndex()) addView(LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; isClickable = true; setPadding(0, dpi(8), 0, dpi(8)); setOnClickListener { if (prefs.theme != k) { prefs.theme = k; Ui.apply(k); Hub.service?.syncWindows(); intent = Intent(this@MainActivity, MainActivity::class.java).putExtra("screen", 7); recreate() } }
                 for (col in listOf(t.bg, t.gold, t.accent, t.skyBottom)) addView(View(context).apply { background = GradientDrawable().apply { cornerRadius = dp(3f); setColor(Color.parseColor(col)); setStroke(1, Ui.LINE) } }, LinearLayout.LayoutParams(dpi(16), dpi(16)).apply { rightMargin = dpi(4) })
                 addView(tv(t.name, 13f, Ui.INK), LinearLayout.LayoutParams(0, Ui.WRAP, 1f).apply { leftMargin = dpi(8) }); addView(chip(if (prefs.theme == k) "EM USO" else "USAR", if (prefs.theme == k) Ui.GOLD else Ui.DIM)) }) }
-        section("SOBRE", Ui.MUTED) { kv("Oráculo Binary Intelligence", "6.0.0"); kv("Timeframe", "M1 · expirações de 1, 2, 3 e 5 min"); kv("Ordens automáticas", "não existem"); kv("Credenciais", "nenhuma: só dados públicos de mercado") }
+        section("SOBRE", Ui.MUTED) { kv("Oráculo Binary Intelligence", "6.1.0"); kv("Timeframe", "M1 · expirações de 1, 2, 3 e 5 min"); kv("Ordens automáticas", "não existem"); kv("Credenciais", "nenhuma: só dados públicos de mercado") }
     }
 }

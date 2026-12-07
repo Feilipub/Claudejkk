@@ -64,10 +64,10 @@ class Floats(private val ctx: Context, private val prefs: Prefs) {
     companion object {
         /** Builds the content of the window inside [root]. Pure layout over the published view, so it can be rendered without a device. */
         fun fill(c: Context, root: LinearLayout, prefs: Prefs, v: BoardView?, running: Boolean, onAsset: () -> Unit, onExpiry: () -> Unit, onSmall: () -> Unit, onClose: () -> Unit) { with(c) {
-            val sym = prefs.asset; val small = prefs.windowSmall; val h = prefs.expiry; val f = v?.forecasts?.getOrNull(h); val call = v?.call(h) ?: 0; val wd = dpi(if (small) 178 else 214)
-            val edge = if (v == null) Ui.GOLD else if (v.block != null) Ui.WARN else if (call != 0) Ui.callColor(call) else Ui.GOLD
+            val sym = prefs.asset; val small = prefs.windowSmall; val h = prefs.expiry; val f = v?.forecasts?.getOrNull(h); val side = v?.side(h) ?: 0; val wd = dpi(if (small) 178 else 214)
+            val edge = if (v == null) Ui.GOLD else if (v.block != null) Ui.WARN else if (side != 0) Ui.callColor(side) else Ui.GOLD; val strong = side != 0 && f != null && f.level >= 2
             root.removeAllViews(); root.orientation = LinearLayout.VERTICAL; root.setPadding(dpi(10), dpi(7), dpi(8), dpi(if (small) 7 else 9))
-            root.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf((Ui.PANEL2 and 0xFFFFFF) or (0xF2 shl 24), (Ui.BG and 0xFFFFFF) or (0xF2 shl 24))).apply { cornerRadius = dp(7f); setStroke(dpi(if (call != 0) 2 else 1), edge) }
+            root.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf((Ui.PANEL2 and 0xFFFFFF) or (0xF2 shl 24), (Ui.BG and 0xFFFFFF) or (0xF2 shl 24))).apply { cornerRadius = dp(7f); setStroke(dpi(if (strong) 3 else if (side != 0) 2 else 1), edge) }
             fun key(t: String, color: Int, on: () -> Unit) = tv(t, 12f, color, Ui.BOLD).apply { gravity = Gravity.CENTER; minWidth = dpi(30); setPadding(dpi(7), dpi(5), dpi(7), dpi(5)); isClickable = true; setOnClickListener { on() }
                 background = GradientDrawable().apply { cornerRadius = dp(8f); setColor((color and 0xFFFFFF) or (0x24 shl 24)) } }
             val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -80,13 +80,15 @@ class Floats(private val ctx: Context, private val prefs: Prefs) {
             if (v == null) { line(if (running) "conectando…" else "motores desligados", 12f, Ui.MUTED, true, 5); return }
             if (v.block != null) { line("BLOQUEADO", if (small) 14f else 17f, Ui.WARN, true, 5); line(v.block!!, 10f, Ui.MUTED, false, 3, if (small) 1 else 3); return }
             if (f == null) { line("sem previsão ainda", 13f, Ui.MUTED, true, 5); return }
-            root.addView(tv(Ui.callLabel(call), if (small) 15f else 19f, Ui.callColor(call), Ui.DISPLAY).apply { maxLines = 1 }, LinearLayout.LayoutParams(wd, Ui.WRAP).apply { topMargin = dpi(5) })
-            line("verde ${Ui.pct(f.up, 1)} · vermelha ${Ui.pct(f.down, 1)}", if (small) 10.5f else 11.5f, Ui.INK, true)
-            if (small) { line("abre em ${v.secondsLeft}s · precisa ${Ui.pct(v.need, 1)}", 10f, Ui.MUTED); return }
-            line("precisa de ${Ui.pct(v.need, 1)} (payout ${prefs.payout}%)", 10.5f, if (call != 0) Ui.GOLD else Ui.MUTED, true, 5)
+            // the conclusion is always one of the two sides; its strength and what that strength hit in the test grade it
+            val bd = Assets.lab(sym).hz.getOrNull(h)?.bands?.getOrNull(f.level); val hit = bd?.takeIf { it[0] > 0 }?.let { it[1] / it[0] }; val be = 1 / (1 + v.payout)
+            root.addView(tv(Ui.arrow(side) + f.callLabel, if (small) 17f else 22f, Ui.callColor(side), Ui.DISPLAY).apply { maxLines = 1 }, LinearLayout.LayoutParams(wd, Ui.WRAP).apply { topMargin = dpi(5) })
+            line((if (f.expiry == 1) "vela ${f.candleLabel}" else "${if (side > 0) "acima" else "abaixo"} em ${f.expiry} min") + " · força ${f.strength}", if (small) 10.5f else 12f, if (f.level >= 2) Ui.GOLD else Ui.INK, true)
+            if (small) { line("abre em ${v.secondsLeft}s" + (hit?.let { " · teste " + Ui.pct(it, 1) } ?: ""), 10f, Ui.MUTED); return }
+            if (hit != null) line("acerto medido ${Ui.pct(hit, 1)} · equilíbrio ${Ui.pct(be, 1)}", 10.5f, if (hit > be) Ui.GOLD else Ui.MUTED, hit > be, 5)
             line(when (f.stage) { NcStage.FINAL -> "PREVISÃO FINAL"; NcStage.LIVE -> "ao vivo"; else -> "antecipada" } + " · abre " + Ui.hm(f.target) + " em ${v.secondsLeft}s", 10.5f, if (f.stage == NcStage.FINAL) Ui.CYAN else Ui.MUTED, f.stage == NcStage.FINAL)
-            line("${f.reports.count { it.side == (if (f.up >= 0.5) 1 else -1) }} de ${f.active} especialistas · ${f.depts.count { it.side == (if (f.up >= 0.5) 1 else -1) }} de 4 dept.", 10f, Ui.MUTED)
-            v.lastSettled.getOrNull(h)?.let { s -> val side = if (s.f.up >= 0.5) 1 else -1; line("anterior: " + (if (s.f.call == 0) "aguardar" else s.f.callLabel.lowercase()) + " · veio " + (if (s.outcome > 0) "verde" else if (s.outcome < 0) "vermelha" else "empate") + (if (s.outcome == 0) "" else if (side == s.outcome) " ✓" else " ✗"), 10f, if (s.outcome == 0) Ui.MUTED else if (side == s.outcome) Ui.UP else Ui.DOWN) }
+            line("${f.inFavour} de ${f.active} especialistas a favor · ${f.deptsInFavour} de 4 dept.", 10f, Ui.MUTED)
+            v.lastSettled.getOrNull(h)?.let { s -> line("anterior: " + s.f.callLabel.lowercase() + " · veio " + (if (s.outcome > 0) "verde" else if (s.outcome < 0) "vermelha" else "empate") + (if (s.outcome == 0) "" else if (s.f.side == s.outcome) " ✓" else " ✗"), 10f, if (s.outcome == 0) Ui.MUTED else if (s.f.side == s.outcome) Ui.UP else Ui.DOWN) }
             line("previsão sobre velas da Binance · não é ordem", 9.5f, Ui.DIM, false, 4)
         } }
     }

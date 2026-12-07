@@ -67,7 +67,12 @@ object Ui {
     fun clock(t: Long): String = java.text.SimpleDateFormat("HH:mm:ss", Locale.US).format(java.util.Date(t))
     fun hm(t: Long): String = java.text.SimpleDateFormat("HH:mm", Locale.US).format(java.util.Date(t))
     fun callColor(c: Int) = if (c > 0) UP else if (c < 0) DOWN else MUTED
-    fun callLabel(c: Int) = if (c > 0) "COMPRA" else if (c < 0) "VENDA" else "AGUARDAR"
+    fun callLabel(c: Int) = if (c > 0) "COMPRA" else if (c < 0) "VENDA" else "—"
+    fun arrow(c: Int) = if (c > 0) "▲ " else if (c < 0) "▼ " else ""
+    /** Colour of a strength level (0 FRACA .. 4 EXTREMA). */
+    fun levelColor(l: Int) = if (l >= 2) GOLD else if (l == 1) CYAN else MUTED
+    /** The strength name of a stored confidence band. */
+    fun strength(conf: String) = btc.engine.BoardForecast.STRENGTH[maxOf(0, btc.engine.BoardForecast.LEVELS.indexOf(conf))]
 }
 
 /** The two assets. Gold has no public exchange feed: the reference is PAX Gold (one token = one troy ounce in a London vault) on Binance, which follows the ounce but is not the broker's XAUUSD quote. More assets need their own lab before they can be switched on. */
@@ -89,14 +94,16 @@ class Prefs(ctx: Context) {
     var asset: String get() = p.getString("asset", "BTCUSDT") ?: "BTCUSDT"; set(v) { p.edit().putString("asset", v).apply() }
     var sound: Boolean get() = p.getBoolean("sound", true); set(v) { p.edit().putBoolean("sound", v).apply() }
     var vibrate: Boolean get() = p.getBoolean("vibrate", true); set(v) { p.edit().putBoolean("vibrate", v).apply() }
-    /** Alert when the final forecast of the chosen expiry recommends a side. */
+    /** Alert on the final forecast of the chosen expiry, from [alertLevel] up. */
     var alert: Boolean get() = p.getBoolean("binAlert", true); set(v) { p.edit().putBoolean("binAlert", v).apply() }
+    /** Weakest strength that still alerts: 0 every candle, 1 MÉDIA, 2 FORTE (default), 3 MUITO FORTE, 4 only EXTREMA. */
+    var alertLevel: Int get() = p.getInt("alertLevel", 2).coerceIn(0, 4); set(v) { p.edit().putInt("alertLevel", v.coerceIn(0, 4)).apply() }
     /** Alerts for the asset that is not on screen too. */
     var bothAssets: Boolean get() = p.getBoolean("both", false); set(v) { p.edit().putBoolean("both", v).apply() }
-    /** The broker's payout for a win, in percent of the stake. The recommendation depends on it. */
+    /** The broker's payout for a win, in percent of the stake. It decides which conclusions pay, not which side is concluded. */
     var payout: Int get() = p.getInt("payout", 83).coerceIn(50, 100); set(v) { p.edit().putInt("payout", v.coerceIn(50, 100)).apply() }
-    /** Expiry on screen: slot of 1, 2, 3 or 5 minutes. Starts on 5 minutes, the one whose test result survived a late entry. */
-    var expiry: Int get() = p.getInt("expiry", 3).coerceIn(0, 3); set(v) { p.edit().putInt("expiry", v.coerceIn(0, 3)).apply() }
+    /** Expiry on screen: slot of 1, 2, 3 or 5 minutes. Starts on 1 minute, the expiry whose strong conclusions hit most in the test, also with a late entry. */
+    var expiry: Int get() = p.getInt("expiry", 0).coerceIn(0, 3); set(v) { p.edit().putInt("expiry", v.coerceIn(0, 3)).apply() }
     /** The floating window over other apps: its switch, its size and where it was left. */
     var window: Boolean get() = p.getBoolean("binWin", true); set(v) { p.edit().putBoolean("binWin", v).apply() }
     var windowSmall: Boolean get() = p.getBoolean("binWinSmall", false); set(v) { p.edit().putBoolean("binWinSmall", v).apply() }
@@ -143,7 +150,7 @@ class Store(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "oraculo.db
     fun clear(table: String, symbol: String) { runCatching { writableDatabase.delete(table, "symbol=?", arrayOf(symbol)) } }
 }
 
-/** Statistics of settled forecasts on this device. A recommendation = a forecast that said COMPRA or VENDA at the payout in force. */
+/** Statistics of settled forecasts on this device. Every forecast concludes a side; a "call" here = one whose chance also covered the payout in force. */
 class BinStats(rows: List<BinRow>) {
     val n = rows.size; var calls = 0; var wins = 0; var ties = 0; var units = 0.0; var dirN = 0; var dirHit = 0; var brier = 0.0; var logloss = 0.0
     init { for (r in rows) { if (r.outcome != 0) { dirN++; if ((r.up >= 0.5) == (r.outcome > 0)) dirHit++; val y = if (r.outcome > 0) 1.0 else 0.0; brier += (r.up - y) * (r.up - y); logloss -= Math.log((if (r.outcome > 0) r.up else 1 - r.up).coerceIn(1e-6, 1.0)) }
@@ -152,7 +159,7 @@ class BinStats(rows: List<BinRow>) {
     val decided get() = calls - ties
     val hit get() = if (decided == 0) Double.NaN else wins.toDouble() / decided
     val hitSe get() = if (decided == 0) Double.NaN else Math.sqrt(hit * (1 - hit) / decided)
-    /** Result per unit staked, over the recommendations, at the payout each one was made with. */
+    /** Result per unit staked, over the forecasts that covered the payout, at the payout each one was made with. */
     val perCall get() = if (calls == 0) Double.NaN else units / calls
     val dirAcc get() = if (dirN == 0) Double.NaN else dirHit.toDouble() / dirN
     val dirSe get() = if (dirN == 0) Double.NaN else Math.sqrt(dirAcc * (1 - dirAcc) / dirN)
