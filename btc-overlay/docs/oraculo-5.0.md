@@ -80,3 +80,41 @@ Cada uma pode ser arrastada, encolhida, trocada de ativo (BTC/OURO) e fechada; u
 aplicativo na tela do motor. Só aparecem com os motores ligados e depois que o usuário libera
 "Sobrepor a outros apps" nas configurações do Android (HOME → JANELAS FLUTUANTES). Desenho conferido
 fora do aparelho; a sobreposição em si não foi testada em aparelho físico.
+
+## 7. Versão 5.2.0 — Next Candle 2.0 e scalping guiado pela previsão
+
+**Next Candle 2.0.** 18 variáveis novas (retornos de 2, 30 e 60 velas, fluxo comprador de 10 e 30
+velas, delta de volume, VWAP de 20, tamanho médio do negócio, posição na faixa de 60 velas, relógio
+dentro dos blocos de 5/15/60 minutos, fim de semana), Gradient Boosting de 300 árvores de
+profundidade 4, Random Forest de 80 árvores, e uma faixa nova de confiança, MUITO ALTA (95º
+percentil). Os números da seção 4 foram substituídos por estes (mesmo período de teste):
+
+| | BTCUSDT antes → agora | Ouro (PAXG) antes → agora |
+|---|---|---|
+| Acerto da direção | 53,5% → 53,7% | 53,1% → 53,3% |
+| Log loss | 1,0187 → 1,0182 | 1,0647 → 1,0645 |
+| Confiança ALTA | 57,9% → 56,8% (a faixa foi dividida) | 57,1% → 55,3% |
+| Confiança MUITO ALTA (nova) | 61,6% | 63,0% |
+
+O ganho na direção é pequeno. Com candles de 1 minuto (preço, volume, negócios, agressão) não foi
+possível ir além disso; livro de ofertas e negócio a negócio históricos não estão disponíveis aqui.
+
+**Seguir a previsão por 1 a 3 velas** (relatórios, seção 8): nenhum recorte por confiança e
+volatilidade pagou o custo — o bruto fica em torno de +2,4 por vela no BTC (custo 6,40).
+
+**Scalping guiado pela previsão** (`GuidedScalp`, relatórios seção 9): entra na abertura da vela
+seguinte a uma previsão forte e fica enquanto a previsão mantém o lado, no máximo 30 velas.
+
+| | Oráculo clássico (BTC) | Guiado (BTC) | Guiado (ouro, PAXG) |
+|---|---|---|---|
+| Bruto por operação | −0,07 | +4,64 | +0,24 |
+| Líquido por operação | −6,47 | −1,76 (custo 6,40) | +0,04 (custo 0,20) |
+| Operações no teste | 40.386 | 13.238 | 21.216 |
+
+- No BTC a regra **ainda não paga o custo**; pagaria com custo abaixo de 4,64. Filtros de ATR mínimo
+  não se sustentaram na fusão e no teste ao mesmo tempo.
+- No ouro a regra ficou acima do custo na fusão e no teste, mas em preços do PAXG/USDT: último preço
+  de um mercado pouco negociado, que oscila entre compra e venda e pode inflar o resultado. No XAUUSD
+  da corretora não foi medido.
+- A regra não tem stop nem alvo: foi testada assim. O aplicativo mostra isso.
+- O motor guiado é o padrão; o clássico continua disponível em AJUSTES → Motor.

@@ -85,7 +85,8 @@ class Floats(private val ctx: Context, private val prefs: Prefs) {
                 if (small) { line(Ui.px(v.price, sym) + " · score " + s.score, 10.5f, Ui.INK); return }
                 line(Ui.px(v.price, sym) + " · score " + s.score + (if (v.forming) " · vela aberta" else ""), 11f, Ui.INK)
                 if (v.opportunity != Opportunity.NONE) line(v.opportunity.label, 9.5f, if (v.opportunity == Opportunity.INVALID) Ui.EXIT else Ui.CYAN, true)
-                if (s.dir != 0) { if (!s.stop.isNaN()) line("stop " + Ui.px(s.stop, sym), 11f, Ui.EXIT, true, 5)
+                if (v.guided != null) { if (s.dir != 0) { line("entrada " + Ui.px(v.guided!!.entry, sym) + " · " + Ui.sg(v.guided!!.pnl, sym), 11f, if (v.guided!!.pnl >= 0) Ui.UP else Ui.DOWN, true, 5); line("sai quando a previsão virar", 10f, Ui.MUTED) } }
+                else if (s.dir != 0) { if (!s.stop.isNaN()) line("stop " + Ui.px(s.stop, sym), 11f, Ui.EXIT, true, 5)
                     if (s.targets.isNotEmpty()) line("alvos " + s.targets.joinToString(" · ") { Ui.px(it.price, sym) }, 11f, Ui.UP, true) else line("sem espaço para alvo", 10.5f, Ui.MUTED)
                     if (s.timeText.isNotEmpty()) line("tempo " + s.timeText, 10f, Ui.MUTED) }
                 if (s.reason.isNotEmpty()) line(s.reason, 10f, Ui.MUTED, false, 5, 2)
@@ -96,7 +97,7 @@ class Floats(private val ctx: Context, private val prefs: Prefs) {
                 line("PRÓXIMA: " + f.callLabel, if (small) 14f else 17f, Ui.dirColor(f.call), true, 5)
                 line("C ${Ui.pct(f.up)} · V ${Ui.pct(f.down)} · N ${Ui.pct(f.neutral)}", if (small) 10.5f else 11.5f, Ui.INK, true)
                 if (small) return
-                line("confiança " + f.confidence.lowercase() + (if (f.uncertain) " · modelos divergem" else ""), 10.5f, when (f.confidence) { "ALTA" -> Ui.GOLD; "MODERADA" -> Ui.CYAN; else -> Ui.MUTED }, true, 5)
+                line("confiança " + f.confidence.lowercase() + (if (f.uncertain) " · modelos divergem" else ""), 10.5f, when (f.confidence) { "MUITO ALTA", "ALTA" -> Ui.GOLD; "MODERADA" -> Ui.CYAN; else -> Ui.MUTED }, true, 5)
                 line(when (f.stage) { NcStage.FINAL -> "final"; NcStage.LIVE -> "ao vivo"; else -> "antecipada" } + " · abre " + Ui.hm(f.target) + " em ${left}s", 10.5f, Ui.MUTED)
                 line("corpo provável " + Ui.px(f.bodyLow, sym) + " a " + Ui.px(f.bodyHigh, sym), 10f, Ui.MUTED)
                 if (v.quality.grade < 2) line("dados " + v.quality.label.lowercase(), 10f, Ui.WARN, true)

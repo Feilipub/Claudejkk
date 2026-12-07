@@ -81,6 +81,8 @@ class Prefs(ctx: Context) {
     fun window(k: Int) = p.getBoolean("win$k", true); fun setWindow(k: Int, v: Boolean) { p.edit().putBoolean("win$k", v).apply() }
     fun windowSmall(k: Int) = p.getBoolean("winSmall$k", false); fun setWindowSmall(k: Int, v: Boolean) { p.edit().putBoolean("winSmall$k", v).apply() }
     fun windowX(k: Int) = p.getInt("winX$k", -1); fun windowY(k: Int) = p.getInt("winY$k", -1); fun setWindowPos(k: Int, x: Int, y: Int) { p.edit().putInt("winX$k", x).putInt("winY$k", y).apply() }
+    /** Scalping engine in use: 0 = guided by the next-candle forecast (the one with the better measured result), 1 = the classic Oráculo desk. */
+    var scalpEngine: Int get() = p.getInt("scalpEngine", 0).coerceIn(0, 1); set(v) { p.edit().putInt("scalpEngine", v).apply() }
     var askedNotif: Boolean get() = p.getBoolean("askedNotif", false); set(v) { p.edit().putBoolean("askedNotif", v).apply() }
 }
 
@@ -153,7 +155,7 @@ class TradeStats(rows: List<TradeRow>) {
 
 /** The lab's out-of-sample statistics of the next-candle pack of one asset, read from the generated object. */
 class NcLab(val period: String, val useful: Boolean, val divergenceHurts: Boolean, val dirAcc: Double, val dirSe: Double, val dirN: Int, val bench: Double, val gross: Double, val cost: Double, val confusion: List<IntArray>, val calibration: List<DoubleArray>,
-            val lines: List<Pair<String, String>>, val byConfidence: List<String>, val byDivergence: List<String>, val byRegime: List<String>, val byHour: List<String>, val byModel: List<String>, val byHorizon: List<String>) {
-    companion object { fun of(symbol: String) = if (symbol == "BTCUSDT") NextCandleBtc.run { NcLab(period, useful, divergenceHurts, dirAcc, dirSe, dirN, bench, grossPerCall, cost, confusion, calibration, lines, byConfidence, byDivergence, byRegime, byHour, byModel, byHorizon) }
-        else NextCandleGold.run { NcLab(period, useful, divergenceHurts, dirAcc, dirSe, dirN, bench, grossPerCall, cost, confusion, calibration, lines, byConfidence, byDivergence, byRegime, byHour, byModel, byHorizon) } }
+            val lines: List<Pair<String, String>>, val byConfidence: List<String>, val byDivergence: List<String>, val byRegime: List<String>, val byHour: List<String>, val byModel: List<String>, val byHorizon: List<String>, val byPay: List<String>, val byRide: List<String>, val ridePays: Boolean, val rideRule: DoubleArray) {
+    companion object { fun of(symbol: String) = if (symbol == "BTCUSDT") NextCandleBtc.run { NcLab(period, useful, divergenceHurts, dirAcc, dirSe, dirN, bench, grossPerCall, cost, confusion, calibration, lines, byConfidence, byDivergence, byRegime, byHour, byModel, byHorizon, byPay, byRide, ridePays, rideRule) }
+        else NextCandleGold.run { NcLab(period, useful, divergenceHurts, dirAcc, dirSe, dirN, bench, grossPerCall, cost, confusion, calibration, lines, byConfidence, byDivergence, byRegime, byHour, byModel, byHorizon, byPay, byRide, ridePays, rideRule) } }
 }

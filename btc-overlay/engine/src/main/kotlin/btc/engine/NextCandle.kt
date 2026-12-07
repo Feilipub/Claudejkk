@@ -18,7 +18,10 @@ object NcFeatures {
     const val NEUTRAL = 0.10
     val names = listOf("corpo", "corpo-1", "corpo-2", "retorno 5", "retorno 15", "aceleração", "amplitude", "pavio sup.", "pavio inf.", "posição do fechamento", "corpo/amplitude",
         "distância da média 20", "RSI 14", "sequência", "volume relativo", "fluxo comprador", "fluxo 3 velas", "regime de volatilidade", "autocorrelação", "até a máxima 20", "até a mínima 20",
-        "negócios relativos", "hora (sen)", "hora (cos)", "inside bar", "outside bar", "engolfo", "pin bar", "doji", "preço × volume")
+        "negócios relativos", "hora (sen)", "hora (cos)", "inside bar", "outside bar", "engolfo", "pin bar", "doji", "preço × volume",
+        // 2.0: longer context, order flow over more candles, volume-weighted price, trade size and the clock inside the 5/15/60-minute blocks
+        "retorno 2", "retorno 30", "retorno 60", "fluxo 10 velas", "fluxo 30 velas", "delta de volume 5", "tendência do volume", "posição na faixa 60", "volatilidade 5/14", "distância do VWAP 20",
+        "tamanho médio do negócio", "fluxo × corpo", "pavio sup. anterior", "pavio inf. anterior", "minuto no bloco de 5", "minuto no bloco de 15", "minuto da hora", "fim de semana")
     val N = names.size
 
     /** Mean true range of the 14 candles ending at [i]. */
@@ -55,6 +58,16 @@ object NcFeatures {
         x[26] = if (bk > 0 && bp < 0 && k.close >= p.open && k.open <= p.close) 1.0 else if (bk < 0 && bp > 0 && k.close <= p.open && k.open >= p.close) -1.0 else 0.0
         x[27] = if (rng > 0 && abs(bk) <= 0.35 * rng) (if (x[8] >= 0.55) 1.0 else if (x[7] >= 0.55) -1.0 else 0.0) else 0.0
         x[28] = if (rng > 0 && abs(bk) <= 0.1 * rng) 1.0 else 0.0; x[29] = x[0] * x[14]
+        x[30] = (k.close - p2.close) / a; x[31] = (k.close - c[i - 30].close) / a / 5.5; x[32] = (k.close - c[i - 60].close) / a / 7.7
+        var f10 = 0.0; var f30 = 0.0; for (q in i - 29..i) { val fl = flow(c[q]); f30 += fl; if (q > i - 10) f10 += fl }; x[33] = f10 / 10; x[34] = f30 / 30
+        var d5 = 0.0; var v5 = 0.0; for (q in i - 4..i) { val sc = if (q == i) 1 / e else 1.0; v5 += c[q].volume * sc; if (!c[q].takerBuy.isNaN()) d5 += (2 * c[q].takerBuy - c[q].volume) * sc }
+        x[35] = if (mv > 0) (d5 / (5 * mv)).coerceIn(-5.0, 5.0) else 0.0; x[36] = if (mv > 0 && v5 > 0) ln(v5 / 5 / mv).coerceIn(-3.0, 3.0) else 0.0
+        var h60 = -Double.MAX_VALUE; var l60 = Double.MAX_VALUE; for (q in i - 59..i) { h60 = max(h60, c[q].high); l60 = min(l60, c[q].low) }; x[37] = if (h60 > l60) (k.close - l60) / (h60 - l60) - 0.5 else 0.0
+        var t5 = 0.0; for (q in i - 4..i) { val pc = c[q - 1].close; t5 += max(c[q].high - c[q].low, max(abs(c[q].high - pc), abs(c[q].low - pc))) }; x[38] = ln((t5 / 5 / a).coerceIn(0.05, 20.0))
+        var pv = 0.0; var vv = 0.0; for (q in i - 19..i) { pv += (c[q].high + c[q].low + c[q].close) / 3 * c[q].volume; vv += c[q].volume }; x[39] = if (vv > 0) ((k.close - pv / vv) / a).coerceIn(-10.0, 10.0) else 0.0
+        x[40] = if (nt > 0 && mt > 0 && mv > 0 && !k.trades.isNaN() && k.trades > 0 && k.volume > 0) ln((k.volume / k.trades) / (mv / (mt / nt))).coerceIn(-3.0, 3.0) else 0.0
+        x[41] = x[15] * x[0]; val pr = p.high - p.low; if (pr > 0) { x[42] = (p.high - max(p.open, p.close)) / pr; x[43] = (min(p.open, p.close) - p.low) / pr }
+        val mn = k.openTime / 60_000; x[44] = (mn % 5) / 4.0; x[45] = (mn % 15) / 14.0; x[46] = (mn % 60) / 59.0; x[47] = ((k.openTime / 86_400_000 + 4) % 7).let { if (it == 0L || it == 6L) 1.0 else 0.0 }
         for (q in 0 until N) if (x[q].isNaN() || x[q].isInfinite()) return null
         return x
     }
@@ -127,12 +140,14 @@ class NcMagnitude(val cells: Array<DoubleArray>) { fun row(x: DoubleArray) = cel
 class NcPack(val symbol: String, val version: String, val models: List<NcModel>, val neutral: NcLogit, val stackW: DoubleArray, val stackB: Double, val calA: Double, val calB: Double,
              val dynamic: Boolean, val disagree: Double, val magnitude: NcMagnitude, val trained: Boolean,
              /** Distance of the fused chance from one half that separates LOW / MODERATE / HIGH confidence (median and 85th percentile of the fusion period). */
-             val confMid: Double = 0.01, val confHigh: Double = 0.03) {
+             val confMid: Double = 0.01, val confHigh: Double = 0.03,
+             /** Distance that marks VERY HIGH confidence (95th percentile of the fusion period); infinite = the pack has no such band. */
+             val confTop: Double = Double.POSITIVE_INFINITY) {
     /** Text form, one record per line; the lab writes it and [parse] reads it back. */
     fun text(): String = buildString {
         fun da(a: DoubleArray) = a.joinToString(",") { if (it == it.toLong().toDouble() && abs(it) < 1e9) it.toLong().toString() else String.format(java.util.Locale.US, "%.6g", it) }
         fun ia(a: IntArray) = a.joinToString(",")
-        append("H|$symbol|$version|$stackB|$calA|$calB|$dynamic|$disagree|$confMid|$confHigh\n"); append("S|${da(stackW)}\n")
+        append("H|$symbol|$version|$stackB|$calA|$calB|$dynamic|$disagree|$confMid|$confHigh|$confTop\n"); append("S|${da(stackW)}\n")
         for (m in models + neutral) when (m) {
             is NcLogit -> append("L|${m.name}|${m.kind}|${m.b}|${ia(m.idx)}|${da(m.mean)}|${da(m.sd)}|${da(m.w)}\n")
             is NcTrees -> append("T|${m.name}|${m.kind}|${m.depth}|${m.boost}|${m.base}|${ia(m.feat)}|${da(m.thr)}|${da(m.leaf)}\n")
@@ -151,7 +166,7 @@ class NcPack(val symbol: String, val version: String, val models: List<NcModel>,
                 "B" -> ms += NcBayes(p[1], ia(p[2]), da(p[3]), ia(p[4]), ia(p[5]))
                 "M" -> mag = NcMagnitude(p[1].split(';').map { da(it) }.toTypedArray()) } }
             val neutral = ms.removeAt(ms.size - 1) as NcLogit
-            return NcPack(h[1], h[2], ms, neutral, sw, h[3].toDouble(), h[4].toDouble(), h[5].toDouble(), h[6].toBoolean(), h[7].toDouble(), mag, true, h[8].toDouble(), h[9].toDouble()) }
+            return NcPack(h[1], h[2], ms, neutral, sw, h[3].toDouble(), h[4].toDouble(), h[5].toDouble(), h[6].toBoolean(), h[7].toDouble(), mag, true, h[8].toDouble(), h[9].toDouble(), h.getOrNull(10)?.toDoubleOrNull() ?: Double.POSITIVE_INFINITY) }
         /** Untrained pack for an asset with no lab: only the count models, empty, which learn from the candles the device receives. */
         fun blank(symbol: String): NcPack { val tabs = listOf("Markov", "Momentum", "Reversão à média", "Regime de volatilidade", "Sequência de velas")
             val ms = ArrayList<NcModel>(); for (k in tabs.indices) ms += NcTable(tabs[k], tabs[k], k, IntArray(NcTable.sizes[k]), IntArray(NcTable.sizes[k]))
@@ -196,7 +211,7 @@ class NextCandle(val pack: NcPack, private val recent: Int = 300) {
         val pn = if (pack.trained) pack.neutral.p(x) else ncSigmoid(pack.neutral.b); val up = (1 - pn) * p; val dn = (1 - pn) * (1 - p)
         val uncertain = sd > pack.disagree; val edge = abs(p - 0.5)
         val call = if (pn >= max(up, dn)) 0 else if (edge < MIN_EDGE) 0 else if (p > 0.5) 1 else -1
-        val conf = if (!pack.trained && pack.models.minOf { it.samples } < MIN_LEARN) "CALIBRANDO" else if (edge >= pack.confHigh) "ALTA" else if (edge >= pack.confMid) "MODERADA" else "BAIXA"
+        val conf = if (!pack.trained && pack.models.minOf { it.samples } < MIN_LEARN) "CALIBRANDO" else if (edge >= pack.confTop) "MUITO ALTA" else if (edge >= pack.confHigh) "ALTA" else if (edge >= pack.confMid) "MODERADA" else "BAIXA"
         val side = if (p >= 0.5) 1 else -1; val agree = ps.count { (it - 0.5) * side > 0 }; val mg = pack.magnitude.row(x); val has = mg[0] >= 200
         val votes = pack.models.mapIndexed { k, m -> NcVote(m.name, m.kind, ps[k], pack.stackW[k] * factor(k), recentLoss(k), loss[k].size) }
         return NcForecast(pack.symbol, target, now, stage, up, dn, pn, call, conf, uncertain, sd, agree, votes,

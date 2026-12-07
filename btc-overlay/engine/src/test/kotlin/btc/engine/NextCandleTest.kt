@@ -110,3 +110,25 @@ class OracleStationTest {
         assertEquals("forte evidência", ReversalScore.band(70)); assertEquals("evidência muito elevada", ReversalScore.band(85))
     }
 }
+
+class GuidedScalpTest {
+    private fun candles(n: Int): List<Candle> { val l = ArrayList<Candle>(); var px = 1000.0; for (i in 0 until n) { val o = px; px += if (i % 7 < 4) 2.0 else -1.5; l += Candle(i * 60_000L, o, maxOf(o, px) + 1, minOf(o, px) - 1, px, 10.0, 100.0, 5.0) }; return l }
+    private fun fc(up: Double, target: Long) = NcForecast("T", target, 0, NcStage.FINAL, up * 0.9, (1 - up) * 0.9, 0.1, if (up > 0.5) 1 else -1, "ALTA", false, 0.0, 5, emptyList(), 0.0, 0.0, 0.0, 0.0, 0.0, "", "", "", "", DoubleArray(0), true, "")
+    private val pack = NextCandleBtc.pack
+
+    @Test fun `enters on a strong forecast and leaves when the forecast turns, paying the cost once`() {
+        val c = candles(80); val g = GuidedScalp(pack, 0.05, 0, 0.0, 1.0)
+        g.onClose(c.subList(0, 70), fc(0.52, c[70].openTime), OracleLevel.AGRESSIVO); assertEquals(0, g.view(0.0).dir)
+        g.onClose(c.subList(0, 71), fc(0.60, c[71].openTime), OracleLevel.AGRESSIVO); assertEquals(1, g.event); assertEquals(c[70].close, g.view(0.0).entry)
+        g.onClose(c.subList(0, 72), fc(0.51, c[72].openTime), OracleLevel.AGRESSIVO); assertEquals(1, g.view(0.0).dir)
+        g.onClose(c.subList(0, 73), fc(0.49, c[73].openTime), OracleLevel.AGRESSIVO); assertEquals(-1, g.event)
+        val t = g.drain().single(); assertEquals(c[72].close - c[70].close - 1.0, t.net, 1e-9); assertEquals(2, t.bars); assertEquals("PREVISAO", t.why)
+    }
+    @Test fun `the same closed candle is read once and a missing forecast closes the operation`() {
+        val c = candles(80); val g = GuidedScalp(pack, 0.05, 1, 0.0, 0.0)
+        g.onClose(c.subList(0, 71), fc(0.30, c[71].openTime), OracleLevel.AGRESSIVO); g.onClose(c.subList(0, 71), fc(0.30, c[71].openTime), OracleLevel.AGRESSIVO)
+        assertEquals(-1, g.view(0.0).dir); assertEquals(0, g.view(0.0).bars)
+        g.onClose(c.subList(0, 72), fc(0.502, c[72].openTime), OracleLevel.AGRESSIVO); assertEquals(-1, g.view(0.0).dir)          // rule B: a weak opposite forecast does not close
+        g.onClose(c.subList(0, 73), null, OracleLevel.AGRESSIVO); assertEquals(0, g.view(0.0).dir); assertEquals("SEM PREVISÃO", g.drain().single().why)
+    }
+}

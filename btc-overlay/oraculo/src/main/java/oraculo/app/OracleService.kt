@@ -55,9 +55,9 @@ class OracleService : Service() {
     override fun onDestroy() { destroyed = true; worker?.removeCallbacksAndMessages(null); for (l in lines) runCatching { l.feed?.stop() }; thread?.quitSafely()
         runCatching { floats?.close() }; main.post { runCatching { tone?.release() } }; Hub.clear(); super.onDestroy() }
 
-    private fun station(a: Assets.Asset) = OracleStation(if (a.symbol == "BTCUSDT") Instrument.BTCUSDT else Instrument.XAUUSD, a.source, Assets.pack(a.symbol), OracleLevel.entries[prefs.level]).also { it.oracle.cost = prefs.cost(a.symbol) }
+    private fun station(a: Assets.Asset) = OracleStation(if (a.symbol == "BTCUSDT") Instrument.BTCUSDT else Instrument.XAUUSD, a.source, Assets.pack(a.symbol), OracleLevel.entries[prefs.level], rideRule = NcLab.of(a.symbol).rideRule).also { it.oracle.cost = prefs.cost(a.symbol); it.useGuided = prefs.scalpEngine == 0 && it.guided != null }
     /** Settings changed: the scalping brain restarts with the new level; the next-candle brain and both histories are untouched. */
-    fun applySettings() { worker?.post { for (l in lines) l.station?.oracle?.let { it.level = OracleLevel.entries[prefs.level]; it.cost = prefs.cost(l.asset.symbol) } }; syncWindows() }
+    fun applySettings() { worker?.post { for (l in lines) { l.station?.oracle?.let { it.level = OracleLevel.entries[prefs.level]; it.cost = prefs.cost(l.asset.symbol) }; l.station?.let { it.useGuided = prefs.scalpEngine == 0 && it.guided != null } } }; syncWindows() }
     /** Opens or closes the floating windows to match the settings and the permission. */
     fun syncWindows() { main.post { if (!destroyed) floats?.sync() } }
 
@@ -83,7 +83,7 @@ class OracleService : Service() {
                 else if (was.startsWith("ENTRAR") && a.startsWith("MANTER")) { /* same operation, no new alert */ } }
             val nc = v.next
             if (nc != null && nc.stage == NcStage.FINAL && nc.target != l.alertedTarget) { l.alertedTarget = nc.target
-                val rank = when (nc.confidence) { "ALTA" -> 2; "MODERADA" -> 1; else -> 0 }
+                val rank = when (nc.confidence) { "MUITO ALTA", "ALTA" -> 2; "MODERADA" -> 1; else -> 0 }
                 if (prefs.nextAlert && shown && nc.call != 0 && rank >= prefs.nextMinConf && nc.trained) alert(l.asset, "PRÓXIMA VELA: " + nc.callLabel + " " + Ui.pct(maxOf(nc.up, nc.down)), nc.call, "previsão, não confirmação", soft = true) }
             for (m in said) if (m.command == btc.engine.OracleCommand.ATENCAO) store.addSignal(now, l.asset.symbol, "ATENÇÃO", m.text, v.price)
         }.onFailure { l.note = it.javaClass.simpleName + ": " + (it.message ?: "") }

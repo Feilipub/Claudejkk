@@ -65,14 +65,51 @@ object ReversalScore { fun band(s: Int) = if (s >= 85) "evidência muito elevada
 /** The operational message in force, with everything a signal must carry. Prices are the reference source's. */
 class SupremeSignal(val time: Long, val symbol: String, val action: String, val dir: Int, val price: Double, val score: Int, val reason: String, val stop: Double, val targets: List<TargetLevel>, val timeText: String, val invalidation: String)
 
+/** State of the forecast-guided scalp for the screen: the open operation (dir 0 = none), its result so far and the session's record. */
+class GuidedView(val dir: Int, val entry: Double, val entryTime: Long, val bars: Int, val pnl: Double, val ops: Int, val wins: Int, val net: Double, val lastWhy: String, val edge: Double, val need: Double, val rule: Int, val minAtr: Double)
+
+/**
+ * FORECAST-GUIDED SCALP: the operation measured in the next-candle lab (report, section 9). When a candle closes and the forecast of
+ * the next one is at least [need] away from one half, it enters at the open of that candle; at every close it stays while the new
+ * forecast keeps the side (rule A) or while no opposite forecast of moderate confidence appears (rule B); it leaves at the close,
+ * at most [MAX_BARS] candles later. One operation at a time, one [cost] per operation. It only reads closed candles.
+ */
+class GuidedScalp(private val pack: NcPack, val need: Double, val rule: Int, val minAtr: Double, var cost: Double) {
+    private var dir = 0; private var entry = 0.0; private var entryTime = 0L; private var bars = 0; private var lastDone = Long.MIN_VALUE
+    private var ops = 0; private var wins = 0; private var net = 0.0; private var lastWhy = ""; private var edge = 0.0
+    private val out = ArrayList<OracleTrade>()
+    /** 1 = an operation was opened at this close, -1 = one was closed, 0 = nothing changed. */
+    var event = 0; private set
+    /** [c] closed candles only, the last one just closed; [f] the forecast of the candle that opens next (null = no forecast: an open operation is closed). */
+    fun onClose(c: List<Candle>, f: NcForecast?, level: OracleLevel) { val k = c.last(); event = 0; if (k.openTime <= lastDone) return
+        val gap = lastDone != Long.MIN_VALUE && k.openTime - lastDone != 60_000L; lastDone = k.openTime
+        val p = if (f == null) Double.NaN else f.up / (f.up + f.down); val side = if (p.isNaN()) 0 else if (p > 0.5) 1 else -1; edge = if (p.isNaN()) 0.0 else abs(p - 0.5)
+        if (dir != 0) { bars++
+            val leave = when { f == null || gap -> "SEM PREVISÃO"; bars >= MAX_BARS -> "TEMPO"; rule == 0 && side != dir -> "PREVISAO"; rule == 1 && side != dir && edge >= pack.confMid -> "PREVISAO"; else -> "" }
+            if (leave.isNotEmpty()) { val n = dir * (k.close - entry) - cost; ops++; if (n > 0) wins++; net += n; lastWhy = leave
+                out += OracleTrade(dir, entryTime, k.openTime + 60_000L, entry, k.close, n, bars, leave, 0, level, "GUIADO"); dir = 0; event = -1 } }
+        if (dir == 0 && event == 0 && f != null && pack.trained && edge >= need && NcFeatures.atr(c, c.size - 1) >= minAtr) { dir = side; entry = k.close; entryTime = k.openTime + 60_000L; bars = 0; event = 1 } }
+    fun view(price: Double) = GuidedView(dir, entry, entryTime, bars, if (dir == 0) 0.0 else dir * (price - entry), ops, wins, net, lastWhy, edge, need, rule, minAtr)
+    fun drain(): List<OracleTrade> { val l = out.toList(); out.clear(); return l }
+    companion object { const val MAX_BARS = 30 }
+}
+
 class StationView(val symbol: String, val source: String, val time: Long, val price: Double, val forming: Boolean, val quality: DataReport, val scalp: OracleView?, val opportunity: Opportunity, val signal: SupremeSignal,
-                  val events: List<ScalpEvent>, val reversalScore: Int, val reversalBand: String, val next: NcForecast?, val nextNote: String, val candles: List<Candle>, val latencyMs: Long)
+                  val events: List<ScalpEvent>, val reversalScore: Int, val reversalBand: String, val next: NcForecast?, val nextNote: String, val candles: List<Candle>, val latencyMs: Long,
+                  /** The forecast-guided scalp; null when the classic engine is the one in use. */
+                  val guided: GuidedView? = null)
 
 /**
  * One asset of the standalone Oráculo: the continuous scalping brain ([OracleDesk] with the 4.0 intelligence layer and the event scan)
  * and the next-candle brain ([NextCandle]) over the same candles. The two keep separate state, history and statistics.
  */
-class OracleStation(val inst: Instrument, val source: String, pack: NcPack, level: OracleLevel = OracleLevel.AGRESSIVO, private val cfg: EngineConfig = EngineConfig(), clock: () -> Long = System::currentTimeMillis) {
+class OracleStation(val inst: Instrument, val source: String, pack: NcPack, level: OracleLevel = OracleLevel.AGRESSIVO, private val cfg: EngineConfig = EngineConfig(),
+                    /** [entry distance, exit rule, minimum ATR] of the forecast-guided scalp, from the lab; null = the pack has none and only the classic engine runs. */
+                    rideRule: DoubleArray? = null, clock: () -> Long = System::currentTimeMillis) {
+    val guided: GuidedScalp? = rideRule?.takeIf { pack.trained }?.let { GuidedScalp(pack, it[0], it[1].toInt(), it[2], 0.0) }
+    /** True = the operational message comes from the forecast-guided scalp; false = from the classic Oráculo desk. Both keep running and recording. */
+    var useGuided = guided != null
+    private var gAt = 0L; private var gExitAt = 0L
     private val sp = ScalpProfile.AGRESSIVO
     private val desk = ScalpDesk(inst, cfg, ScalpProfiles.config(sp, ScalpProfiles.defaults(sp)))
     val oracle = OracleDesk(inst, level, clock) { cfg }
@@ -91,6 +128,11 @@ class OracleStation(val inst: Instrument, val source: String, pack: NcPack, leve
         f?.let { ff -> runCatching { events = ScalpEvents.detect(ff, ff.n - 1, !closed, v, rev) } }
         val nc = if (q.grade == 0) null else runCatching { next.update(candles, closed, now) }.getOrNull()
         val note = if (q.grade == 0) "Previsão suspensa: " + q.problems.joinToString("; ") else if (nc == null) "Aguardando ${NcFeatures.WINDOW + 2} velas" else nc.note
+        // ---- the forecast-guided scalp reads each closed candle once ----
+        val g = guided; if (g != null && candles.size > NcFeatures.WINDOW + 2) runCatching { val done = if (closed) candles else candles.subList(0, candles.size - 1)
+            val fc = if (q.grade == 0) null else if (closed) nc else next.forecast(done, done.size - 1, 1.0, done.last().openTime + 60_000L, now, NcStage.FINAL)
+            g.cost = oracle.cost; g.onClose(done, fc, oracle.level); if (g.event > 0) gAt = now else if (g.event < 0) gExitAt = now }
+        val gv = g?.view(px)
         // ---- the operational message ----
         val o = v?.op; if (o != null && o !== lastOp && o.time != lastOp?.time) entryAt = now
         if (o == null && lastOp != null) { exitAt = now; exitStop = said.any { it.state == OracleState.INVALIDADA } }; lastOp = o
@@ -117,10 +159,25 @@ class OracleStation(val inst: Instrument, val source: String, pack: NcPack, leve
             o?.stop ?: x?.scenarios?.firstOrNull()?.invalidation ?: Double.NaN, x?.targets ?: emptyList(), if (t2 != null) "${t2.fast} a ${t2.slow} min (provável ${t2.likely})" else "não medido",
             if (o != null) "preço no stop, leitura virar contra ou alvo não alcançado no tempo do motor" else if (dir != 0) "a leitura perder o lado antes da confirmação" else "—")
         val rs = rev?.score ?: 0
+        if (useGuided && gv != null && g != null) { val fcall = nc
+            val ga = when { q.grade == 0 -> "AGUARDAR"; gv.dir != 0 && now - gAt < 20_000 -> if (gv.dir > 0) "ENTRAR NA COMPRA" else "ENTRAR NA VENDA"
+                gv.dir != 0 && fcall != null && fcall.call == -gv.dir && fcall.stage != NcStage.EARLY -> "POSSÍVEL REVERSÃO"
+                gv.dir != 0 -> if (gv.dir > 0) "MANTER A COMPRA" else "MANTER A VENDA"; now - gExitAt < 30_000 && gExitAt > 0 -> "SAIR DA OPERAÇÃO"; else -> "AGUARDAR" }
+            val pct = { e: Double -> String.format(java.util.Locale("pt", "BR"), "%.1f%%", 100 * (0.5 + e)) }
+            val why = when { q.grade == 0 -> q.problems.joinToString("; ")
+                gv.dir != 0 -> "Previsão de ${if (gv.dir > 0) "compra" else "venda"} forte na entrada. Fica enquanto a previsão da vela seguinte ${if (gv.rule == 0) "mantiver o lado" else "não virar com confiança moderada"}; ${gv.bars} de ${GuidedScalp.MAX_BARS} velas."
+                now - gExitAt < 30_000 && gExitAt > 0 -> if (gv.lastWhy == "TEMPO") "Limite de ${GuidedScalp.MAX_BARS} velas." else if (gv.lastWhy == "PREVISAO") "A previsão da vela seguinte virou de lado." else "Sem previsão confiável: operação encerrada."
+                else -> "Previsão em ${pct(gv.edge)} para o lado mais provável; a entrada exige ${pct(gv.need)}" + (if (gv.minAtr > 0) " e ATR de pelo menos ${String.format(java.util.Locale.US, "%.2f", gv.minAtr)}" else "") + "." }
+            val gs = SupremeSignal(now, inst.symbol, ga, gv.dir, px, (100 * (gv.edge / gv.need).coerceIn(0.0, 1.0)).toInt(), why, Double.NaN, emptyList(), "até a previsão virar, no máximo ${GuidedScalp.MAX_BARS} min",
+                if (gv.dir != 0) "a previsão da vela seguinte virar de lado" else "—")
+            val gopp = if (q.grade == 0) Opportunity.NONE else if (gv.dir != 0) (if (fcall != null && fcall.call == -gv.dir) Opportunity.INVALID else Opportunity.ACTIVE) else if (gv.edge >= gv.need * 0.8) Opportunity.EARLY else Opportunity.NONE
+            val sv = StationView(inst.symbol, source, now, px, !closed, q, v, gopp, gs, events, rs, ReversalScore.band(rs), nc, note, candles.takeLast(90), latencyMs, gv); view = sv
+            return sv to said }
         val sv = StationView(inst.symbol, source, now, px, !closed, q, v, opp, sig, events, rs, ReversalScore.band(rs), nc, note, candles.takeLast(90), latencyMs); view = sv
         return sv to said
     }
-    fun drainTrades() = oracle.drainTrades()
+    /** Closed virtual operations of the engine in use (the other engine's are discarded so the history stays one engine's at a time). */
+    fun drainTrades(): List<OracleTrade> { val a = oracle.drainTrades(); val b = guided?.drain() ?: emptyList(); return if (useGuided) b else a }
     companion object {
         /** Opportunity score from which an opportunity is called HIGH QUALITY: the cut of the top band of real operations in the 4.0 lab's validation. */
         const val HIGH_SCORE = 68
