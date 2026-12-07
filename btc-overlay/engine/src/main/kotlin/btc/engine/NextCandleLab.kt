@@ -17,12 +17,12 @@ import kotlin.math.sqrt
  * none of them saw. 60 candles are purged between periods (the features look 64 candles back). Three walk-forward folds; the pack of
  * the last fold is the one shipped. Writes the pack and every statistic the app shows into a generated Kotlin object.
  */
-private class NcData(val c: List<Candle>) { val n = c.size; val x = arrayOfNulls<DoubleArray>(n); val y = ByteArray(n) { 9 }; val atr = DoubleArray(n)
+internal class NcData(val c: List<Candle>) { val n = c.size; val x = arrayOfNulls<DoubleArray>(n); val y = ByteArray(n) { 9 }; val atr = DoubleArray(n)
     init { IntStream.range(NcFeatures.WINDOW, n - 1).parallel().forEach { i -> if (c[i + 1].openTime - c[i].openTime != 60_000L) return@forEach; val f = NcFeatures.of(c, i) ?: return@forEach
         x[i] = f; atr[i] = NcFeatures.atr(c, i); y[i] = NcFeatures.label(c[i + 1], atr[i]).toByte() } }
     fun rows(a: Int, b: Int, dirOnly: Boolean) = (a until b).filter { x[it] != null && (!dirOnly || y[it].toInt() != 0) }.toIntArray() }
 
-private object NcTrain {
+internal object NcTrain {
     val TREES = System.getProperty("nc.trees")?.toInt() ?: 300
     fun logit(name: String, kind: String, d: NcData, rows: IntArray, idx: IntArray, target: (Int) -> Boolean, feat: (Int) -> DoubleArray = { d.x[it]!! }, std: Boolean = true, iters: Int = 150, l2: Double = 1e-4): NcLogit {
         val k = idx.size; val mean = DoubleArray(k); val sd = DoubleArray(k) { 1.0 }; val m = rows.size.toDouble()
@@ -57,18 +57,18 @@ private object NcTrain {
         for (q in 0 until nl) leaf[leafOff + q] = -G[q] / (H[q] + lambda) * scale }
     private fun binOf(b: Bins, f: Int, t: Double): Int { val e = b.edges[f]; for (q in e.indices) if (e[q] == t) return q; return e.size }
 
-    fun boosting(d: NcData, rows: IntArray, bins: Bins, rnd: Random, trees: Int = TREES, depth: Int = 4, lr: Double = 0.05, up: (Int) -> Boolean = { d.y[it] > 0 }): NcTrees { val inner = (1 shl depth) - 1; val nl = 1 shl depth
+    fun boosting(d: NcData, rows: IntArray, bins: Bins, rnd: Random, trees: Int = TREES, depth: Int = 4, lr: Double = 0.05, lambda: Double = 10.0, minH: Double = 75.0, up: (Int) -> Boolean = { d.y[it] > 0 }): NcTrees { val inner = (1 shl depth) - 1; val nl = 1 shl depth
         val feat = IntArray(trees * inner); val thr = DoubleArray(trees * inner); val leaf = DoubleArray(trees * nl); val z = DoubleArray(d.n); val g = DoubleArray(d.n); val h = DoubleArray(d.n); val node = IntArray(d.n)
         val base = rows.count { up(it) }.toDouble() / rows.size; val b0 = ln(base / (1 - base)); val all = IntArray(NcFeatures.N) { it }
         for (t in 0 until trees) { for (r in rows) { val p = ncSigmoid(b0 + z[r]); g[r] = p - (if (up(r)) 1.0 else 0.0); h[r] = max(p * (1 - p), 1e-6) }
-            val sub = rows.filter { rnd.nextBoolean() }.toIntArray(); tree(bins, sub, g, h, depth, all, 10.0, 300.0 * 0.25, lr, feat, thr, leaf, t * inner, t * nl, node)
+            val sub = rows.filter { rnd.nextBoolean() }.toIntArray(); tree(bins, sub, g, h, depth, all, lambda, minH, lr, feat, thr, leaf, t * inner, t * nl, node)
             val one = NcTrees("", "", depth, feat.copyOfRange(t * inner, (t + 1) * inner), thr.copyOfRange(t * inner, (t + 1) * inner), leaf.copyOfRange(t * nl, (t + 1) * nl), false, 0.0)
             IntStream.range(0, rows.size).parallel().forEach { z[rows[it]] += one.p(d.x[rows[it]]!!) } }
         return NcTrees("Gradient Boosting", "Árvores em sequência", depth, feat, thr, leaf, true, b0) }
-    fun forest(d: NcData, rows: IntArray, bins: Bins, rnd: Random, trees: Int = 80, depth: Int = 7): NcTrees { val inner = (1 shl depth) - 1; val nl = 1 shl depth
+    fun forest(d: NcData, rows: IntArray, bins: Bins, rnd: Random, trees: Int = 80, depth: Int = 7, up: (Int) -> Boolean = { d.y[it] > 0 }): NcTrees { val inner = (1 shl depth) - 1; val nl = 1 shl depth
         val feat = IntArray(trees * inner); val thr = DoubleArray(trees * inner); val leaf = DoubleArray(trees * nl); val g = DoubleArray(d.n); val h = DoubleArray(d.n); val node = IntArray(d.n)
         for (t in 0 until trees) { java.util.Arrays.fill(g, 0.0); java.util.Arrays.fill(h, 0.0); val pick = HashSet<Int>()
-            repeat(min(200_000, rows.size)) { val r = rows[rnd.nextInt(rows.size)]; g[r] -= if (d.y[r] > 0) 1.0 else 0.0; h[r] += 1.0; pick += r }
+            repeat(min(200_000, rows.size)) { val r = rows[rnd.nextInt(rows.size)]; g[r] -= if (up(r)) 1.0 else 0.0; h[r] += 1.0; pick += r }
             val fs = (0 until NcFeatures.N).shuffled(rnd).take(16).toIntArray(); tree(bins, pick.toIntArray(), g, h, depth, fs, 20.0, 400.0, 1.0, feat, thr, leaf, t * inner, t * nl, node)
             for (q in 0 until nl) if (leaf[t * nl + q] == 0.0) leaf[t * nl + q] = 0.5 }          // an empty leaf says one half
         return NcTrees("Random Forest", "Floresta de árvores", depth, feat, thr, leaf, false, 0.0) }

@@ -6,7 +6,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- The two floating windows over the broker's app. Granted by the user in the system settings; never requested silently. -->
+    <!-- The floating window over the broker's app. Granted by the user in the system settings; never requested silently. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <application
@@ -22,14 +22,14 @@
             </intent-filter>
         </activity>
 
-        <!-- Keeps the price connections and the two engines running while the user is in the broker's app. It sends no order. -->
+        <!-- Keeps the price connections and the forecast engines running while the user is in the broker's app. It sends no order. -->
         <service
             android:name=".OracleService"
             android:exported="false"
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Continuous real-time market analysis that alerts the user to scalping opportunities and next-candle forecasts while another app is in front" />
+                android:value="Continuous real-time market analysis that shows the user next-candle forecasts while another app is in front" />
         </service>
     </application>
 </manifest>

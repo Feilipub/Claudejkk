@@ -10,13 +10,15 @@ import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.TextView
-import btc.engine.NcPack
-import btc.engine.NcSettled
+import btc.engine.BoardBtc
+import btc.engine.BoardGold
+import btc.engine.BoardLabStats
+import btc.engine.BoardSettled
+import btc.engine.BoardView
+import btc.engine.NcLogit
 import btc.engine.NextCandleBtc
 import btc.engine.NextCandleGold
-import btc.engine.OracleLevel
-import btc.engine.OracleTrade
-import btc.engine.StationView
+import btc.engine.SpecMemory
 import java.util.Locale
 
 /** The Oráculo's own look: near-black blue, gold for the brand, cyan for analysis, green and red for sides, yellow for attention, grey for nothing to do. */
@@ -64,43 +66,41 @@ object Ui {
     fun dirColor(d: Int) = if (d > 0) UP else if (d < 0) DOWN else MUTED
     fun clock(t: Long): String = java.text.SimpleDateFormat("HH:mm:ss", Locale.US).format(java.util.Date(t))
     fun hm(t: Long): String = java.text.SimpleDateFormat("HH:mm", Locale.US).format(java.util.Date(t))
-    fun actionColor(a: String) = when { "COMPRA" in a -> UP; "VENDA" in a -> DOWN; a == "POSSÍVEL REVERSÃO" || a == "PROTEGER RESULTADO" -> WARN; a == "SAIR DA OPERAÇÃO" || a == "OPERAÇÃO INVALIDADA" -> EXIT; a == "MOMENTUM FORTE" -> CYAN; else -> MUTED }
+    fun callColor(c: Int) = if (c > 0) UP else if (c < 0) DOWN else MUTED
+    fun callLabel(c: Int) = if (c > 0) "COMPRA" else if (c < 0) "VENDA" else "AGUARDAR"
 }
 
-/** The two assets. Gold has no public exchange feed: the reference is PAX Gold (one token = one troy ounce in a London vault) on Binance, which follows the ounce but is not the broker's XAUUSD quote. */
+/** The two assets. Gold has no public exchange feed: the reference is PAX Gold (one token = one troy ounce in a London vault) on Binance, which follows the ounce but is not the broker's XAUUSD quote. More assets need their own lab before they can be switched on. */
 object Assets {
-    class Asset(val symbol: String, val feed: String, val label: String, val source: String, val unit: String)
-    val BTC = Asset("BTCUSDT", "BTCUSDT", "BTCUSDT", "Binance BTC/USDT", "1 BTC")
-    val GOLD = Asset("XAUUSD", "PAXGUSDT", "XAUUSD", "ouro via PAXG/USDT (Binance)", "1 onça")
+    class Asset(val symbol: String, val feed: String, val label: String, val source: String)
+    val BTC = Asset("BTCUSDT", "BTCUSDT", "BTCUSDT", "Binance BTC/USDT")
+    val GOLD = Asset("XAUUSD", "PAXGUSDT", "XAUUSD", "ouro via PAXG/USDT (Binance)")
     val all = listOf(BTC, GOLD)
     fun of(symbol: String) = all.firstOrNull { it.symbol == symbol } ?: BTC
-    fun pack(symbol: String): NcPack = if (symbol == "BTCUSDT") NextCandleBtc.pack else NextCandleGold.pack
+    /** The board of 100 specialists of the asset, with the lab's out-of-sample results. */
+    fun lab(symbol: String): BoardLabStats = if (symbol == "BTCUSDT") BoardBtc else BoardGold
+    /** Chance that the next candle is neutral (body under a tenth of the ATR): a model of its own, trained in the next-candle lab. */
+    fun neutral(symbol: String): NcLogit = if (symbol == "BTCUSDT") NextCandleBtc.pack.neutral else NextCandleGold.pack.neutral
 }
 
-/** The user's settings. Nothing here is a credential: the app has none. Each brain has its own switches. */
+/** The user's settings. Nothing here is a credential: the app has none. */
 class Prefs(ctx: Context) {
     private val p = ctx.applicationContext.getSharedPreferences("oraculo", Context.MODE_PRIVATE)
     var asset: String get() = p.getString("asset", "BTCUSDT") ?: "BTCUSDT"; set(v) { p.edit().putString("asset", v).apply() }
     var sound: Boolean get() = p.getBoolean("sound", true); set(v) { p.edit().putBoolean("sound", v).apply() }
     var vibrate: Boolean get() = p.getBoolean("vibrate", true); set(v) { p.edit().putBoolean("vibrate", v).apply() }
-    /** Scalping brain: alerts on and how early the entry is taken. */
-    var scalpAlert: Boolean get() = p.getBoolean("scalpAlert", true); set(v) { p.edit().putBoolean("scalpAlert", v).apply() }
-    var level: Int get() = p.getInt("level", OracleLevel.AGRESSIVO.ordinal).coerceIn(0, OracleLevel.entries.size - 1); set(v) { p.edit().putInt("level", v).apply() }
-    /** Next-candle brain: alert on the final forecast, and only from this confidence up (0 any, 1 moderate, 2 high). */
-    var nextAlert: Boolean get() = p.getBoolean("nextAlert", false); set(v) { p.edit().putBoolean("nextAlert", v).apply() }
-    var nextMinConf: Int get() = p.getInt("nextConf", 2).coerceIn(0, 2); set(v) { p.edit().putInt("nextConf", v).apply() }
+    /** Alert when the final forecast of the chosen expiry recommends a side. */
+    var alert: Boolean get() = p.getBoolean("binAlert", true); set(v) { p.edit().putBoolean("binAlert", v).apply() }
     /** Alerts for the asset that is not on screen too. */
     var bothAssets: Boolean get() = p.getBoolean("both", false); set(v) { p.edit().putBoolean("both", v).apply() }
-    /** Round-trip cost (spread + commission) per unit, in tenths of the price unit for BTC and hundredths for gold. */
-    var costBtc: Int get() = p.getInt("costBtc", 64).coerceIn(0, 500); set(v) { p.edit().putInt("costBtc", v).apply() }
-    var costGold: Int get() = p.getInt("costGold", 20).coerceIn(0, 500); set(v) { p.edit().putInt("costGold", v).apply() }
-    fun cost(symbol: String) = if (symbol == "BTCUSDT") costBtc / 10.0 else costGold / 100.0
-    /** Floating windows over other apps: 0 = scalping, 1 = next candle. Each keeps its switch, its size and where it was left. */
-    fun window(k: Int) = p.getBoolean("win$k", true); fun setWindow(k: Int, v: Boolean) { p.edit().putBoolean("win$k", v).apply() }
-    fun windowSmall(k: Int) = p.getBoolean("winSmall$k", false); fun setWindowSmall(k: Int, v: Boolean) { p.edit().putBoolean("winSmall$k", v).apply() }
-    fun windowX(k: Int) = p.getInt("winX$k", -1); fun windowY(k: Int) = p.getInt("winY$k", -1); fun setWindowPos(k: Int, x: Int, y: Int) { p.edit().putInt("winX$k", x).putInt("winY$k", y).apply() }
-    /** Scalping engine in use: 0 = guided by the next-candle forecast (the one with the better measured result), 1 = the classic Oráculo desk. */
-    var scalpEngine: Int get() = p.getInt("scalpEngine", 0).coerceIn(0, 1); set(v) { p.edit().putInt("scalpEngine", v).apply() }
+    /** The broker's payout for a win, in percent of the stake. The recommendation depends on it. */
+    var payout: Int get() = p.getInt("payout", 83).coerceIn(50, 100); set(v) { p.edit().putInt("payout", v.coerceIn(50, 100)).apply() }
+    /** Expiry on screen: slot of 1, 2, 3 or 5 minutes. Starts on 5 minutes, the one whose test result survived a late entry. */
+    var expiry: Int get() = p.getInt("expiry", 3).coerceIn(0, 3); set(v) { p.edit().putInt("expiry", v.coerceIn(0, 3)).apply() }
+    /** The floating window over other apps: its switch, its size and where it was left. */
+    var window: Boolean get() = p.getBoolean("binWin", true); set(v) { p.edit().putBoolean("binWin", v).apply() }
+    var windowSmall: Boolean get() = p.getBoolean("binWinSmall", false); set(v) { p.edit().putBoolean("binWinSmall", v).apply() }
+    val windowX get() = p.getInt("binWinX", -1); val windowY get() = p.getInt("binWinY", -1); fun setWindowPos(x: Int, y: Int) { p.edit().putInt("binWinX", x).putInt("binWinY", y).apply() }
     /** Look of the app: index into [Ui.themes]. */
     var theme: Int get() = p.getInt("theme", 0).coerceIn(0, Ui.themes.size - 1); set(v) { p.edit().putInt("theme", v).apply() }
     var askedNotif: Boolean get() = p.getBoolean("askedNotif", false); set(v) { p.edit().putBoolean("askedNotif", v).apply() }
@@ -109,78 +109,51 @@ class Prefs(ctx: Context) {
 /** In-process state shared by the service (writer) and the screens (readers). Each published view is immutable. */
 object Hub {
     @Volatile var running = false
-    @Volatile var views: Map<String, StationView> = emptyMap()
+    @Volatile var views: Map<String, BoardView> = emptyMap()
     @Volatile var conn: Map<String, String> = emptyMap()
     @Volatile var service: OracleService? = null
-    /** Cycle counters for the Intelligence Center: updates received, decisions computed, last compute time in microseconds, per asset. */
+    /** Cycle counters: updates received and last compute time in microseconds, per asset. */
     val updates = java.util.concurrent.ConcurrentHashMap<String, Long>(); val computeMicros = java.util.concurrent.ConcurrentHashMap<String, Long>()
     @Volatile var startedAt = 0L
     fun clear() { running = false; views = emptyMap(); conn = emptyMap(); service = null; updates.clear(); computeMicros.clear() }
 }
 
-class PredRow(val symbol: String, val target: Long, val stage: String, val up: Double, val down: Double, val neutral: Double, val call: Int, val conf: String, val diverge: Boolean, val outcome: Int, val open: Double, val close: Double, val vol: String, val prev: Int)
-class TradeRow(val symbol: String, val dir: Int, val entryTime: Long, val exitTime: Long, val entry: Double, val exit: Double, val net: Double, val bars: Int, val why: String, val level: String)
-class SignalRow(val time: Long, val symbol: String, val action: String, val text: String, val price: Double)
+class BinRow(val symbol: String, val target: Long, val expiry: Int, val made: Long, val stage: String, val up: Double, val raw: Double, val call: Int, val conf: String, val quality: Int, val agree: Int, val regime: String, val payout: Double, val outcome: Int, val open: Double, val close: Double, val source: String)
+class LogRow(val time: Long, val symbol: String, val kind: String, val text: String)
 
-/** The app's database: settled forecasts, the scalping brain's virtual operations and the signals issued. One table per brain. */
-class Store(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "oraculo.db", null, 1) {
-    override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE pred(symbol TEXT, target INTEGER, stage TEXT, up REAL, down REAL, neutral REAL, call INTEGER, conf TEXT, diverge INTEGER, outcome INTEGER, open REAL, close REAL, vol TEXT, prev INTEGER, PRIMARY KEY(symbol, target))")
-        db.execSQL("CREATE TABLE trade(symbol TEXT, dir INTEGER, entryTime INTEGER, exitTime INTEGER, entry REAL, exit REAL, net REAL, bars INTEGER, why TEXT, level TEXT)")
-        db.execSQL("CREATE TABLE sig(time INTEGER, symbol TEXT, action TEXT, text TEXT, price REAL)")
-    }
-    override fun onUpgrade(db: SQLiteDatabase, o: Int, n: Int) {}
-    /** [prev] = what the candle before the predicted one did (the persistence benchmark). */
-    fun addPred(s: NcSettled, prev: Int) { runCatching { val f = s.f; writableDatabase.insertWithOnConflict("pred", null, ContentValues().apply { put("symbol", f.symbol); put("target", f.target); put("stage", f.stage.name); put("up", f.up); put("down", f.down); put("neutral", f.neutral)
-        put("call", f.call); put("conf", f.confidence); put("diverge", if (f.uncertain) 1 else 0); put("outcome", s.outcome); put("open", s.open); put("close", s.close); put("vol", f.volatility); put("prev", prev) }, SQLiteDatabase.CONFLICT_REPLACE) } }
-    fun addTrade(symbol: String, t: OracleTrade) { runCatching { writableDatabase.insert("trade", null, ContentValues().apply { put("symbol", symbol); put("dir", t.dir); put("entryTime", t.entryTime); put("exitTime", t.exitTime); put("entry", t.entry); put("exit", t.exit); put("net", t.net); put("bars", t.bars); put("why", t.why); put("level", t.level.label) }) } }
-    fun addSignal(time: Long, symbol: String, action: String, text: String, price: Double) { runCatching { writableDatabase.insert("sig", null, ContentValues().apply { put("time", time); put("symbol", symbol); put("action", action); put("text", text); put("price", price) }) } }
-    fun preds(symbol: String, limit: Int = 5000): List<PredRow> = runCatching { val l = ArrayList<PredRow>(); readableDatabase.rawQuery("SELECT symbol,target,stage,up,down,neutral,call,conf,diverge,outcome,open,close,vol,prev FROM pred WHERE symbol=? ORDER BY target DESC LIMIT $limit", arrayOf(symbol)).use { c ->
-        while (c.moveToNext()) l += PredRow(c.getString(0), c.getLong(1), c.getString(2), c.getDouble(3), c.getDouble(4), c.getDouble(5), c.getInt(6), c.getString(7), c.getInt(8) == 1, c.getInt(9), c.getDouble(10), c.getDouble(11), c.getString(12), c.getInt(13)) }; l }.getOrDefault(emptyList())
-    fun trades(symbol: String, limit: Int = 2000): List<TradeRow> = runCatching { val l = ArrayList<TradeRow>(); readableDatabase.rawQuery("SELECT symbol,dir,entryTime,exitTime,entry,exit,net,bars,why,level FROM trade WHERE symbol=? ORDER BY exitTime DESC LIMIT $limit", arrayOf(symbol)).use { c ->
-        while (c.moveToNext()) l += TradeRow(c.getString(0), c.getInt(1), c.getLong(2), c.getLong(3), c.getDouble(4), c.getDouble(5), c.getDouble(6), c.getInt(7), c.getString(8), c.getString(9)) }; l }.getOrDefault(emptyList())
-    fun signals(symbol: String, limit: Int = 200): List<SignalRow> = runCatching { val l = ArrayList<SignalRow>(); readableDatabase.rawQuery("SELECT time,symbol,action,text,price FROM sig WHERE symbol=? ORDER BY time DESC LIMIT $limit", arrayOf(symbol)).use { c ->
-        while (c.moveToNext()) l += SignalRow(c.getLong(0), c.getString(1), c.getString(2), c.getString(3), c.getDouble(4)) }; l }.getOrDefault(emptyList())
+/** The app's own database: every settled forecast (frozen as it was when the candle opened), each specialist's memory and the audit log. */
+class Store(ctx: Context) : SQLiteOpenHelper(ctx.applicationContext, "oraculo.db", null, 2) {
+    private fun tables(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS bin(symbol TEXT, target INTEGER, expiry INTEGER, made INTEGER, stage TEXT, up REAL, raw REAL, call INTEGER, conf TEXT, quality INTEGER, agree INTEGER, regime TEXT, payout REAL, outcome INTEGER, open REAL, close REAL, source TEXT, PRIMARY KEY(symbol, target, expiry))")
+        db.execSQL("CREATE TABLE IF NOT EXISTS mem(symbol TEXT, spec INTEGER, n INTEGER, hits INTEGER, n0 INTEGER, n1 INTEGER, n2 INTEGER, h0 INTEGER, h1 INTEGER, h2 INTEGER, PRIMARY KEY(symbol, spec))")
+        db.execSQL("CREATE TABLE IF NOT EXISTS log(time INTEGER, symbol TEXT, kind TEXT, text TEXT)") }
+    override fun onCreate(db: SQLiteDatabase) = tables(db)
+    /** From the scalping versions: the old tables are removed (the scalping record has no meaning here) and the new ones created. */
+    override fun onUpgrade(db: SQLiteDatabase, o: Int, n: Int) { for (t in listOf("pred", "trade", "sig")) runCatching { db.execSQL("DROP TABLE IF EXISTS $t") }; tables(db) }
+    fun addBin(s: BoardSettled, payout: Double, source: String) { runCatching { val f = s.f; writableDatabase.insertWithOnConflict("bin", null, ContentValues().apply { put("symbol", f.symbol); put("target", f.target); put("expiry", f.expiry); put("made", f.made); put("stage", f.stage.name); put("up", f.up); put("raw", f.raw)
+        put("call", f.call); put("conf", f.confidence); put("quality", f.quality); put("agree", f.agreement); put("regime", f.regime); put("payout", payout); put("outcome", s.outcome); put("open", s.open); put("close", s.close); put("source", source) }, SQLiteDatabase.CONFLICT_REPLACE) } }
+    fun bins(symbol: String, limit: Int = 6000): List<BinRow> = runCatching { val l = ArrayList<BinRow>(); readableDatabase.rawQuery("SELECT symbol,target,expiry,made,stage,up,raw,call,conf,quality,agree,regime,payout,outcome,open,close,source FROM bin WHERE symbol=? ORDER BY target DESC LIMIT $limit", arrayOf(symbol)).use { c ->
+        while (c.moveToNext()) l += BinRow(c.getString(0), c.getLong(1), c.getInt(2), c.getLong(3), c.getString(4), c.getDouble(5), c.getDouble(6), c.getInt(7), c.getString(8), c.getInt(9), c.getInt(10), c.getString(11), c.getDouble(12), c.getInt(13), c.getDouble(14), c.getDouble(15), c.getString(16)) }; l }.getOrDefault(emptyList())
+    fun saveMem(symbol: String, m: Array<SpecMemory>) { runCatching { val db = writableDatabase; db.beginTransaction(); try { for ((k, x) in m.withIndex()) { if (x.n == 0) continue
+        db.insertWithOnConflict("mem", null, ContentValues().apply { put("symbol", symbol); put("spec", k); put("n", x.n); put("hits", x.hits); for (g in 0..2) { put("n$g", x.rn[g]); put("h$g", x.rh[g]) } }, SQLiteDatabase.CONFLICT_REPLACE) }; db.setTransactionSuccessful() } finally { db.endTransaction() } } }
+    fun loadMem(symbol: String, m: Array<SpecMemory>) { runCatching { readableDatabase.rawQuery("SELECT spec,n,hits,n0,n1,n2,h0,h1,h2 FROM mem WHERE symbol=?", arrayOf(symbol)).use { c ->
+        while (c.moveToNext()) { val k = c.getInt(0); if (k in m.indices) m[k].restore(c.getInt(1), c.getInt(2), intArrayOf(c.getInt(3), c.getInt(4), c.getInt(5)), intArrayOf(c.getInt(6), c.getInt(7), c.getInt(8))) } } } }
+    fun addLog(time: Long, symbol: String, kind: String, text: String) { runCatching { writableDatabase.insert("log", null, ContentValues().apply { put("time", time); put("symbol", symbol); put("kind", kind); put("text", text) }); writableDatabase.execSQL("DELETE FROM log WHERE rowid NOT IN (SELECT rowid FROM log ORDER BY time DESC LIMIT 500)") } }
+    fun logs(limit: Int = 60): List<LogRow> = runCatching { val l = ArrayList<LogRow>(); readableDatabase.rawQuery("SELECT time,symbol,kind,text FROM log ORDER BY time DESC LIMIT $limit", null).use { c -> while (c.moveToNext()) l += LogRow(c.getLong(0), c.getString(1), c.getString(2), c.getString(3)) }; l }.getOrDefault(emptyList())
     fun clear(table: String, symbol: String) { runCatching { writableDatabase.delete(table, "symbol=?", arrayOf(symbol)) } }
 }
 
-/** Statistics of the settled forecasts on this device (the live record, apart from the lab's). */
-class PredStats(rows: List<PredRow>) {
-    val n = rows.size; val conf = Array(3) { IntArray(3) }; var brier = 0.0; var logloss = 0.0; var dirN = 0; var dirHit = 0; var perN = 0; var perHit = 0
-    init { for (r in rows) { conf[r.outcome + 1][r.call + 1]++
-        brier += sq(r.up - (if (r.outcome > 0) 1 else 0)) + sq(r.down - (if (r.outcome < 0) 1 else 0)) + sq(r.neutral - (if (r.outcome == 0) 1 else 0))
-        logloss -= Math.log((if (r.outcome > 0) r.up else if (r.outcome < 0) r.down else r.neutral).coerceIn(1e-6, 1.0))
-        if (r.call != 0 && r.outcome != 0) { dirN++; if (r.call == r.outcome) dirHit++ }; if (r.prev != 0 && r.outcome != 0) { perN++; if (r.prev == r.outcome) perHit++ } }
-        if (n > 0) { brier /= n; logloss /= n } }
-    private fun sq(x: Double) = x * x
-    val accuracy get() = if (n == 0) Double.NaN else (0..2).sumOf { conf[it][it] }.toDouble() / n
-    fun recall(c: Int) = conf[c].sum().let { if (it == 0) Double.NaN else conf[c][c].toDouble() / it }
-    fun precision(c: Int) = (0..2).sumOf { conf[it][c] }.let { if (it == 0) Double.NaN else conf[c][c].toDouble() / it }
-    fun f1(c: Int): Double { val p = precision(c); val r = recall(c); return if (p.isNaN() || r.isNaN() || p + r == 0.0) Double.NaN else 2 * p * r / (p + r) }
-    val balanced get() = (0..2).map { recall(it) }.filter { !it.isNaN() }.let { if (it.isEmpty()) Double.NaN else it.average() }
+/** Statistics of settled forecasts on this device. A recommendation = a forecast that said COMPRA or VENDA at the payout in force. */
+class BinStats(rows: List<BinRow>) {
+    val n = rows.size; var calls = 0; var wins = 0; var ties = 0; var units = 0.0; var dirN = 0; var dirHit = 0; var brier = 0.0; var logloss = 0.0
+    init { for (r in rows) { if (r.outcome != 0) { dirN++; if ((r.up >= 0.5) == (r.outcome > 0)) dirHit++; val y = if (r.outcome > 0) 1.0 else 0.0; brier += (r.up - y) * (r.up - y); logloss -= Math.log((if (r.outcome > 0) r.up else 1 - r.up).coerceIn(1e-6, 1.0)) }
+        if (r.call != 0) { calls++; if (r.outcome == 0) ties++ else if (r.call == r.outcome) { wins++; units += r.payout } else units -= 1.0 } }
+        if (dirN > 0) { brier /= dirN; logloss /= dirN } }
+    val decided get() = calls - ties
+    val hit get() = if (decided == 0) Double.NaN else wins.toDouble() / decided
+    val hitSe get() = if (decided == 0) Double.NaN else Math.sqrt(hit * (1 - hit) / decided)
+    /** Result per unit staked, over the recommendations, at the payout each one was made with. */
+    val perCall get() = if (calls == 0) Double.NaN else units / calls
     val dirAcc get() = if (dirN == 0) Double.NaN else dirHit.toDouble() / dirN
     val dirSe get() = if (dirN == 0) Double.NaN else Math.sqrt(dirAcc * (1 - dirAcc) / dirN)
-    val persistence get() = if (perN == 0) Double.NaN else perHit.toDouble() / perN
-    companion object { fun slice(rows: List<PredRow>, key: (PredRow) -> String): List<Pair<String, PredStats>> = rows.groupBy(key).toSortedMap().map { it.key to PredStats(it.value) } }
-}
-
-/** Statistics of the scalping brain's virtual operations on this device, after the cost in use. */
-class TradeStats(rows: List<TradeRow>) {
-    val n = rows.size; val wins = rows.count { it.net > 0 }; val net = rows.sumOf { it.net }
-    val hit get() = if (n == 0) Double.NaN else wins.toDouble() / n; val expectancy get() = if (n == 0) Double.NaN else net / n
-    val pf: Double; val drawdown: Double; val targets = rows.count { it.why == "ALVO" }; val stops = rows.count { it.why == "STOP" }
-    init { val g = rows.filter { it.net > 0 }.sumOf { it.net }; val l = -rows.filter { it.net < 0 }.sumOf { it.net }; pf = if (l == 0.0) Double.NaN else g / l
-        var eq = 0.0; var peak = 0.0; var dd = 0.0; for (r in rows.asReversed()) { eq += r.net; peak = maxOf(peak, eq); dd = maxOf(dd, peak - eq) }; drawdown = dd }
-}
-
-/** The lab's out-of-sample statistics of the next-candle pack of one asset, read from the generated object. */
-class NcLab(val period: String, val useful: Boolean, val divergenceHurts: Boolean, val dirAcc: Double, val dirSe: Double, val dirN: Int, val bench: Double, val gross: Double, val cost: Double, val confusion: List<IntArray>, val calibration: List<DoubleArray>,
-            val lines: List<Pair<String, String>>, val byConfidence: List<String>, val byDivergence: List<String>, val byRegime: List<String>, val byHour: List<String>, val byModel: List<String>, val byHorizon: List<String>, val byPay: List<String>, val byRide: List<String>, val ridePays: Boolean, val rideRule: DoubleArray, val byBarrier: List<String>, val byDuo: List<String>, val duoPays: Boolean, val duoRule: DoubleArray, val longModel: btc.engine.NcTrees?) {
-    /** The rule the guided scalp runs: the two-model one when the lab trained it, else the forecast-only one. */
-    fun guide(pack: NcPack): btc.engine.GuideRule = if (duoRule.isNotEmpty() && longModel != null) btc.engine.GuideRule(pack.confHigh, if (duoRule[2] > 0) 2 else 0, 0.0, if (duoRule[2] > 0) duoRule[0].toInt() else 30, longModel, duoRule[1]) else btc.engine.GuideRule(rideRule[0], rideRule[1].toInt(), rideRule[2], 30)
-    /** [net per operation, operations, candles held, share won] of that rule on the test, and whether it stayed above the cost. */
-    val guideStats: DoubleArray get() = if (duoRule.isNotEmpty() && longModel != null) duoRule.copyOfRange(3, 7) else rideRule.copyOfRange(3, 7)
-    val guidePays: Boolean get() = if (duoRule.isNotEmpty() && longModel != null) duoPays else ridePays
-    companion object { fun of(symbol: String) = if (symbol == "BTCUSDT") NextCandleBtc.run { NcLab(period, useful, divergenceHurts, dirAcc, dirSe, dirN, bench, grossPerCall, cost, confusion, calibration, lines, byConfidence, byDivergence, byRegime, byHour, byModel, byHorizon, byPay, byRide, ridePays, rideRule, byBarrier, byDuo, duoPays, duoRule, barrierModel) }
-        else NextCandleGold.run { NcLab(period, useful, divergenceHurts, dirAcc, dirSe, dirN, bench, grossPerCall, cost, confusion, calibration, lines, byConfidence, byDivergence, byRegime, byHour, byModel, byHorizon, byPay, byRide, ridePays, rideRule, byBarrier, byDuo, duoPays, duoRule, barrierModel) } }
 }

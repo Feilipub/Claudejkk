@@ -93,6 +93,7 @@ fun main(args: Array<String>) {
     if (args[0] == "signal") { signalLab(args); return }
     if (args[0] == "intel") { intelLab(args); return }
     if (args[0] == "nextcandle") { nextCandleLab(args); return }
+    if (args[0] == "board") { boardLab(args); return }
     if (args[0] == "oraclecouncil") { oracleCouncilLab(args); return }
     if (args[0] == "tony") { tonyLab(args); return }
     val t0 = System.currentTimeMillis()
