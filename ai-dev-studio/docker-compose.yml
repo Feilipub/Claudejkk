@@ -1,0 +1,20 @@
+services:
+  studio:
+    build: .
+    restart: unless-stopped
+    # Published on this machine only. To reach it from a phone, put HTTPS in front
+    # (a tunnel such as Tailscale or Cloudflare Tunnel, or a reverse proxy).
+    ports:
+      - "127.0.0.1:4780:4780"
+    volumes:
+      - studio-data:/data
+      - studio-claude:/home/studio/.claude
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 512
+    mem_limit: 4g
+volumes:
+  studio-data:
+  studio-claude:

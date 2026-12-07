@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <queries><intent><action android:name="android.intent.action.TTS_SERVICE" /></intent></queries>
+    <application
+        android:allowBackup="false"
+        android:label="BTC Signal"
+        android:icon="@drawable/ic_launcher"
+        android:theme="@style/AppTheme">
+
+        <activity android:name=".IntroActivity" android:exported="true" android:screenOrientation="portrait">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <receiver android:name=".WatchdogReceiver" android:exported="false" />
+        <activity android:name=".MainActivity" android:exported="false" />
+        <activity android:name=".SettingsActivity" android:exported="false" />
+
+        <activity android:name=".StatsActivity" android:exported="false" />
+        <activity android:name=".RoomsActivity" android:exported="false" />
+        <activity android:name=".TonyActivity" android:exported="false" />
+        <activity android:name=".Scalp30Activity" android:exported="false" android:launchMode="singleTop" />
+        <activity android:name=".CryptoActivity" android:exported="false" />
+        <activity android:name=".IndicatorsActivity" android:exported="false" />
+        <activity android:name=".RobotSetupActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+
+        <!-- Screen reading: runs only while the user keeps the capture authorised; frames are processed in memory. -->
+        <service
+            android:name=".CaptureService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+
+        <!-- Restricted by its XML to the MetaTrader packages; the user enables it by hand in Android settings. -->
+        <service
+            android:name=".RobotAccessibilityService"
+            android:exported="true"
+            android:label="BTC Signal — leitura do MetaTrader"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/robot_accessibility" />
+        </service>
+
+        <service
+            android:name=".OverlayService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Floating price-signal overlay that must stay visible above other apps" />
+        </service>
+        <!-- Mode 3 (Scalp 30s): keeps the 1-second price feed and the alert running over the broker's app. -->
+        <service
+            android:name=".Scalp30Service"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Floating price-signal overlay that must stay visible above other apps" />
+        </service>
+    </application>
+</manifest>

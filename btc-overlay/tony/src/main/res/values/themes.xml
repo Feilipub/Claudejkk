@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="TonyTheme" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">#070604</item>
+        <item name="android:statusBarColor">#070604</item>
+        <item name="android:navigationBarColor">#070604</item>
+        <item name="android:colorAccent">#E8C15A</item>
+    </style>
+</resources>
