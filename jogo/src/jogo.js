@@ -831,8 +831,8 @@ function desenharHeroi(cx, cy) {
   var po = heroi.andando ? poseCaminhada(heroi.quadro) : poseParado(heroi.parado, 0);
   if (bat && bat.rede && bat.rede.fase === 'voa') po = {passo:0, desce:0, braco:1};
   var s = sprHumano(E && E.visual || 'heroi', heroi.dir, po);
-  sombra(heroi.x - cx, heroi.y - cy, 6);
-  g.drawImage(s, Math.round(heroi.x - 10 - cx), Math.round(heroi.y - 26 - cy));
+  sombra(heroi.x - cx, heroi.y - cy, 7);
+  g.drawImage(s, Math.round(heroi.x - (s.width >> 1) - cx), Math.round(heroi.y - s.height + 2 - cy));
   gramaPorCima(heroi.x, heroi.y, cx, cy);
   if (bat && bat.fase === 'entrada' && bat.t < 0.6) { g.fillStyle = '#e04838'; g.font = 'bold 12px monospace'; g.textAlign = 'center'; g.fillText('!', Math.round(heroi.x - cx), Math.round(heroi.y - 30 - cy)); }
 }
@@ -919,8 +919,9 @@ function desenharNpc(n, cx, cy, ehTreinador) {
   var t = agora + n.t0;
   var po = poseParado(t % 20000, 0);
   var x = n.x * TILE + 8, y = n.y * TILE + 15;
-  sombra(x - cx, y - cy, 6);
-  g.drawImage(sprHumano(n.visual, n.dir, po), Math.round(x - 10 - cx), Math.round(y - 26 - cy));
+  sombra(x - cx, y - cy, 7);
+  var sn = sprHumano(n.visual, n.dir, po);
+  g.drawImage(sn, Math.round(x - (sn.width >> 1) - cx), Math.round(y - sn.height + 2 - cy));
   if (ehTreinador && E.derrotados.indexOf(n.id) < 0 && !bat) {
     var dist = Math.abs(n.x - heroi.tx) + Math.abs(n.y - heroi.ty);
     if (dist <= 3) { g.fillStyle = n.guardiao ? '#f8c838' : '#ffffff'; g.font = 'bold 9px monospace'; g.textAlign = 'center'; g.fillText(n.guardiao ? '★' : '!', Math.round(x - cx), Math.round(y - 30 - cy + Math.sin(agora / 150))); }
@@ -932,7 +933,11 @@ function abrirPainel(html, depois) {
   modo = 'painel'; $('janela').innerHTML = html; $('painel').classList.add('on');
   if (depois) depois($('janela'));
 }
-function fecharPainel() { $('painel').classList.remove('on'); modo = E && E.iniciado ? 'mundo' : 'titulo'; SOM.menu(); }
+function fecharPainel() {
+  $('painel').classList.remove('on'); SOM.menu();
+  if (E && E.iniciado) { modo = 'mundo'; return; }
+  modo = 'titulo'; $('titulo').style.display = ''; // sem jogo iniciado: volta ao título em vez de travar
+}
 
 function botaoStart() {
   if (modo === 'painel') { fecharPainel(); return; }
@@ -1090,7 +1095,8 @@ function desenharTitulo() {
   // desfile: herói e as três iniciais andando pela trilha (caminhada de verdade, pé por pé)
   var ty = (Math.floor(H / TILE) - 2) * TILE + 14, q = Math.floor(agora / 133) % 4;
   var bx = Math.round(W / 2 - 50);
-  g.drawImage(sprHumano('heroi', 'dir', poseCaminhada(q)), bx + 66, ty - 26);
+  var sh = sprHumano('heroi', 'dir', poseCaminhada(q));
+  g.drawImage(sh, bx + 66, ty - sh.height + 2);
   ['ventuco', 'pintabras', 'capimare'].forEach(function (id, i) { g.drawImage(sprInicial(id, 'dir', (q + i) % 4, null), bx + i * 24 - 8, ty - 25); });
 }
 
@@ -1182,16 +1188,15 @@ function quadro(ts) {
     $('infoDinheiro').textContent = 'R$ ' + E.dinheiro;
     $('infoSementes').textContent = '🌱 ' + E.sementes.length + '/6';
   }
-  if (modo === 'dialogo' && !E) desenharTitulo();
-  if (modo === 'intro') atualizarDialogo(dt);
+  if (!E) { if (modo === 'dialogo' || modo === 'intro') desenharTitulo(); atualizarDialogo(dt); }
   requestAnimationFrame(quadro);
 }
 
 /* ------------------------------ início ------------------------------ */
 function carregarAtlas(pronto) {
-  var src = window.ATLAS_SRC || {mundo:'assets/atlas_mundo.png', retrato:'assets/atlas_retrato.png'};
-  var falta = 2;
-  ['mundo', 'retrato'].forEach(function (k) {
+  var src = window.ATLAS_SRC || {mundo:'assets/atlas_mundo.png', retrato:'assets/atlas_retrato.png', humanos:'assets/atlas_humanos.png'};
+  var chaves = Object.keys(src), falta = chaves.length;
+  chaves.forEach(function (k) {
     var im = new Image(); im.onload = function () { ATLAS[k] = im; if (--falta === 0) pronto(); };
     im.onerror = function () { if (--falta === 0) pronto(); };
     im.src = src[k];

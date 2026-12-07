@@ -249,8 +249,10 @@ function desenharHumano(v, dir, po) {
 
 /** Pose de caminhada (quadro 0..3): pé esq., passagem, pé dir., passagem. */
 function poseCaminhada(q) {
-  return [{passo:-1, desce:0, braco:1}, {passo:0, desce:1, braco:0},
+  var po = [{passo:-1, desce:0, braco:1}, {passo:0, desce:1, braco:0},
           {passo:1, desce:0, braco:-1}, {passo:0, desce:1, braco:0}][q & 3];
+  po.fase = q & 3; // quadro direto para sprites de atlas (humanos.js)
+  return po;
 }
 
 /**
@@ -273,7 +275,7 @@ function poseParado(t, semente) {
 }
 
 /** Sprite de humano (com cache). dir: baixo/cima/esq/dir. */
-function sprHumano(nomeVisual, dir, po) {
+function sprHumanoAntigo(nomeVisual, dir, po) {
   var chave = 'h|' + nomeVisual + '|' + dir + '|' + po.passo + po.desce + po.braco + (po.olhar || 0) + (po.pisca ? 1 : 0) + (po.peso || 0);
   return cacheSpr(chave, function () {
     var d = dir === 'dir' ? 'esq' : dir;

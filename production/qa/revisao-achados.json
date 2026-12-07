@@ -1,0 +1,298 @@
+[
+ {
+  "arquivo": "/home/user/Claudejkk/jogo/src/jogo.js",
+  "linha": 1186,
+  "resumo": "Texto da introdução e do Prof. Ipê nunca é renderizado: enquanto E é null o laço só chama desenharTitulo() e atualizarDialogo() nunca roda (modo vira 'dialogo', não 'intro'); cada fala exige dois toques em A às cegas.",
+  "cenario": "Novo Jogo -> nome -> Confirmar. A caixa de diálogo abre vazia (confirmado: #dlgTexto == '' após 1,5 s, após 1 Z e após 2 Z; print do probe mostra a caixa em branco). O 1º toque só marca dlg.mostrado = txt.length sem escrever no DOM, o 2º avança; são 9 falas (5 intro + 4 Prof.) = 18 toques sem ler nada. O teste e2e passa porque aperta Z até 60 vezes sem checar o texto.",
+  "gravidade": "alta",
+  "correcao": "Em quadro(): chamar atualizarDialogo(dt) sempre que dlg existir (trocar a linha 1186 por `if (dlg) atualizarDialogo(dt);` fora do else), e em avancarDialogo, ao pular a datilografia, escrever o texto inteiro em #dlgTexto. Adicionar ao e2e uma verificação de #dlgTexto não vazio durante a intro."
+ },
+ {
+  "arquivo": "/home/user/Claudejkk/jogo/src/jogo.js",
+  "linha": 245,
+  "resumo": "Parceiro atravessa sólidos ao voltar para o herói: atualizarParceiroSeguindo anda em linha reta (eixo maior primeiro) até rastro[0] sem nenhum teste de SOLIDO/ocupado; após a batalha ele pode estar a até 92 px, do outro lado de árvores, lagoa ou casa.",
+  "cenario": "Encontro perto de uma muralha de árvores ou lagoa; durante a luta o parceiro contorna o obstáculo (ou é empurrado); FUGIR/vencer -> encerrarBatalha põe rastro = [tile atrás do herói] e o parceiro caminha por cima das árvores/água até lá. Probe: parceiro na grama a 4 tiles do herói com a divisa T em y=35-36 entre eles; após #hbFug, 23 de 92 quadros com os pés dentro de tile 'T'.",
+  "gravidade": "alta",
+  "correcao": "Se a distância Manhattan ao alvo for > 1 tile (caso pós-batalha), gerar um caminho por BFS na grade usando ocupado() (ou, mais simples, teleportar o parceiro para o tile livre atrás do herói com fade/poeira); no andar normal, testar SOLIDO no destino de cada eixo como faz moverLivre."
+ },
+ {
+  "arquivo": "/home/user/Claudejkk/jogo/src/sprites.js",
+  "linha": 129,
+  "resumo": "Pé levantado perde a bota nos quadros de caminhada de frente/costas: `if (lev) P.r(x0, 21 - lev + 2, 3, lev, calcaE)` pinta as linhas 23-lev..22, exatamente as linhas da bota levantada (bota ocupa 23-lev..25-lev). Também no idle com troca de peso (lev=1 some a linha de cima da bota).",
+  "cenario": "Herói andando para baixo/cima: no quadro 0 (perna esquerda levantada 2 px) a bota deveria ter 8 px de cor #8a4a22, mas o probe contou 2 (linhas 21 e 22 com 1 px cada, só a coluna x0-1) e 6 px de #1c2e58 (calça escura) no lugar. O pé que sobe vira uma perna escura com sola; justamente o detalhe 'pés visíveis um a um' que o Felipe priorizou.",
+  "gravidade": "alta",
+  "correcao": "A faixa era para preencher o vão abaixo do pé levantado: usar `P.r(x0, 26 - lev, 3, lev, cor || v.calcaE)` (linhas 24-25 para lev=2, linha 25 para lev=1), ou simplesmente remover a linha e deixar o vão transparente como na vista de lado."
+ },
+ {
+  "arquivo": "/home/user/Claudejkk/jogo/src/jogo.js",
+  "linha": 442,
+  "resumo": "Na fase 'entrada' o parceiro é levado para heroi.y + 4 / heroi.x ± 14 sem teste de colisão: com árvore/água/casa logo abaixo (ou ao lado) do herói ele termina a entrada com os pés dentro do sólido e, como moverLivre só aceita destinos livres, só consegue sair para cima.",
+  "cenario": "Herói em (x,34) com 'T' em (x,35) (borda inferior de qualquer mancha de grama junto a muralha, situação comum). forcarEncontro: em 6/6 tentativas o parceiro ficou em y=562,7 (tile 35 = 'T'); segurar ESQUERDA 300 ms e BAIXO 300 ms não moveu nada (x e y idênticos). O jogador aperta o direcional e o parceiro não responde até alguém apertar CIMA.",
+  "gravidade": "media",
+  "correcao": "Escolher o ponto de entrada com a mesma função ok() de moverLivre: tentar (±14, -2), depois (±14, 0), (0, -2), e por fim ficar no próprio tile do herói; usar heroi.y - 2 em vez de +4 para o parceiro ficar na mesma linha de tile do herói."
+ },
+ {
+  "arquivo": "/home/user/Claudejkk/jogo/src/jogo.js",
+  "linha": 753,
+  "resumo": "Herói treme 1 px ao andar quando a largura/altura do canvas é ímpar: cam.x = heroi.x - W/2 tem fração .5, cx = round(cam.x) e a posição do sprite round(heroi.x - 10 - cx) alternam conforme a fração de heroi.x cruza 0,5.",
+  "cenario": "iPhone 13 (390 px): ESC=2 -> cv.width = ceil(390/2) = 195 (ímpar). Andando para a direita, a coluna X do chapéu na tela alternou 93/94 (35 e 26 quadros; a fórmula reproduziu 61/61 amostras); com viewport 400 px (W=200, par) ficou fixa em 96. Em telas de 120 Hz (0,5 px por quadro) o herói vibra a cada quadro contra o fundo; o fundo e os NPCs ficam estáveis, só o foco da câmera treme.",
+  "gravidade": "media",
+  "correcao": "Centralizar com inteiros: `alvoX = Math.round(foco.x) - (W >> 1); alvoY = Math.round(foco.y) - (H >> 1);` e, em ajustarTela, forçar cv.width/height pares (`cv.width = Math.ceil(w/ESC) + (Math.ceil(w/ESC) & 1)`). Acrescentar ao e2e uma amostragem da coluna do chapéu enquanto anda (deve ser constante)."
+ },
+ {
+  "arquivo": "/home/user/Claudejkk/jogo/src/jogo.js",
+  "linha": 754,
+  "resumo": "Câmera salta de uma vez ao terminar a batalha: ao bat virar null o fator de suavização passa de 0,12 para 1 e o foco pula do meio da arena para o herói em um único quadro.",
+  "cenario": "Qualquer fim de batalha (FUGIR, vitória, captura, derrota). Probe: coluna do chapéu na tela por quadro ao clicar FUGIR: 69, 69, 69, 92, 92... -> salto de 23 px (46 px CSS) em um quadro. A entrada na batalha é suave, a saída é um tranco.",
+  "gravidade": "media",
+  "correcao": "Guardar um temporizador (ex.: bat ? 0.12 : (camSuaveAte > agora ? 0.12 : 1)) setado em encerrarBatalha por ~600 ms, ou sempre usar lerp e só travar quando |alvo - cam| < 1 px; manter o snap imediato apenas em posicionarHeroi/teleporte."
+ },
+ {
+  "arquivo": "/home/user/Claudejkk/jogo/src/jogo.js",
+  "linha": 359,
+  "resumo": "pontoLivre só exige que o tile não seja sólido: a criatura selvagem pode nascer do outro lado de muralha/rio/casa (raio 2-3 tiles), sem caminho até o parceiro; projéteis morrem em 'T' (linha 545) e os três iniciais são de longo alcance, enquanto o avanço inimigo (linha 503) ignora colisão.",
+  "cenario": "Herói na grama encostado na muralha (y=37, 'T' em 35-36): em 25 encontros forçados, 1 inimigo nasceu em y<=34, atrás das árvores. O parceiro não alcança nem acerta, o inimigo corpo-a-corpo atravessa a muralha e bate; só resta FUGIR (ou perder a rede).",
+  "gravidade": "baixa",
+  "correcao": "Em pontoLivre, aceitar só tiles alcançáveis a partir do tile do herói por BFS curto (<= 6 passos) sobre tiles não sólidos, ou pelo menos rejeitar pontos cuja linha reta até o herói cruza tile sólido; fallback atual (cy+2) também deve passar pelo teste."
+ },
+ {
+  "arquivo": "/home/user/Claudejkk/jogo/src/jogo.js",
+  "linha": 826,
+  "resumo": "gramaPorCima redesenha a metade de baixo do aguapé ('h') com o quadro da grama (floor(agora/700 + tx*0.3) % 2) enquanto o tile base foi desenhado com q = floor(agora/400) % 6: o brilho da água na linha 12 (dentro da faixa 9-15) aparece duplicado/deslocado sob os pés.",
+  "cenario": "Andar ou parar em aguapé (Pantanal, margem do rio, faixa do mar): sob o herói/parceiro aparece um segundo risco claro de água numa posição diferente do resto do tile, piscando em ritmo diferente dos tiles vizinhos.",
+  "gravidade": "baixa",
+  "correcao": "Extrair um helper quadroTile(t, x) usado tanto no laço de desenhar quanto em gramaPorCima (q = t === 'g' ? floor(agora/700 + x*0.3) % 2 : floor(agora/400) % 6)."
+ },
+ {
+  "arquivo": "/home/user/Claudejkk/jogo/src/mapa.js",
+  "linha": 175,
+  "resumo": "carregarMapaJSON quebra quando 'biomas' vem como matriz (array de arrays) e desalinha linhas quando 'tiles' numérico tem valores de 2+ dígitos sem 'legenda'.",
+  "cenario": "Node com a função real: biomas [['E','E','E'],['V','V','V']] -> 'o.biomas[y].charAt is not a function' (jogo mostra 'Mapa inválido'). tiles [[0,10,0],[1,0,1]] sem legenda -> linhas '0100' e '101T' (W=4, coluna fantasma de 'T'); com legenda {'10':'g'} funciona. Matriz 1 dígito funciona mas vira chão desconhecido.",
+  "gravidade": "baixa",
+  "correcao": "Normalizar cada linha de biomas como se faz com tiles (`typeof l === 'string' ? l : l.join('')`); em tiles, se um valor virar string com mais de 1 caractere e não houver legenda, lançar erro legível ('valor 10 precisa de legenda'); validar também que 'inicio' cai em tile não sólido."
+ },
+ {
+  "arquivo": "/home/user/Claudejkk/jogo/src/jogo.js",
+  "linha": 255,
+  "resumo": "Código morto no idle do parceiro: `parc.dir = parc.parado > 6000 ? parc.dir : parc.dir` não faz nada; o parceiro nunca vira para o herói quando os dois param.",
+  "cenario": "Herói anda, para e dá meia-volta para olhar o parceiro (tap curto no direcional): o parceiro continua de costas/para o lado da última caminhada indefinidamente.",
+  "gravidade": "baixa",
+  "correcao": "Após ~400 ms parado: `parc.dir = dirDe(heroi.x - parc.x, heroi.y - parc.y)` (e remover o mapa hd sem uso)."
+ },
+ {
+  "arquivo": "/home/user/Claudejkk/jogo/src/jogo.js",
+  "linha": 715,
+  "resumo": "E.ultimaBatalha guarda o timestamp do requestAnimationFrame (agora) e vai para o save; depois de 'Continuar' o relógio recomeça em ~0 e chegouTile (linha 234) nunca passa em 'agora - ultimaBatalha > 1500', então não há nenhum encontro selvagem pelo mesmo tempo que durou a sessão anterior.",
+  "cenario": "Jogar 30 min, o jogo salva sozinho (encerrarBatalha/autosave serializa E inteiro, inclusive ultimaBatalha ≈ 1.800.000). Fechar e abrir de novo, 'Continuar', andar na grama alta: zero encontros por 30 min (forcarEncontro do teste pula a checagem, por isso o e2e não vê). Reproduzido: save com ultimaBatalha=5943; após reload agora=1294 → bloqueado até agora>7443.",
+  "gravidade": "alta",
+  "correcao": "Não persistir o cooldown: usar uma variável de módulo (ex.: var ultimaBatalha) em vez de E.ultimaBatalha, ou zerar E.ultimaBatalha em carregar(); alternativamente comparar com Date.now() nos dois lados."
+ },
+ {
+  "arquivo": "/home/user/Claudejkk/jogo/src/jogo.js",
+  "linha": 263,
+  "resumo": "botaoA só trata a batalha quando bat.fase === 'luta'; nas fases 'entrada' (0,9 s), 'troca' (0,8 s), 'rede' e nos 700 ms pós-captura ele cai na interação de mundo. Em batalha de treinador o herói está sempre de frente para o treinador, então apertar A (que o jogador faz o tempo todo) chama falarTreinador → diálogo → fim() → comecarBatalha de novo, descartando a batalha em curso e zerando a fila.",
+  "cenario": "Reproduzido: iniciar batalha com Ravi; apertar Z na fase 'entrada' → modo='dialogo' com 'Ravi, o Andarilho' por cima da luta; 1,5 s depois a batalha antiga já está em 'luta' com o inimigo em 'vagar' (ataca enquanto B/A só avançam o diálogo, sem esquiva); ao fechar o diálogo bat é recriado (fase 'entrada', t≈0,3, inimigo novo, fila=1). Na 'troca' depois de vencer a 1ª criatura, isso reinicia o treinador do zero. Em batalha selvagem A na 'entrada' de frente para porta cura a equipe no meio da luta, para a loja abre painel sobre a batalha.",
+  "gravidade": "alta",
+  "correcao": "Em botaoA: if (bat) { if (bat.fase === 'luta') acaoGolpe(); return; } antes de qualquer interação de mundo. Opcionalmente também ignorar entrarPorta/abrirLoja/falarTreinador enquanto bat != null."
+ },
+ {
+  "arquivo": "/home/user/Claudejkk/jogo/src/jogo.js",
+  "linha": 462,
+  "resumo": "Depois do golpe fatal a batalha fica em 'luta' por 900 ms (setTimeout em desmaiou, linha 659). O acerto do avanço corpo a corpo não checa ini.c.pv > 0 (o projétil checa na 543), então um segundo golpe A (recarga 650 ms) ou ESPECIAL (recarga própria) acerta o inimigo já com 0 PV e chama desmaiou de novo: XP em dobro/triplo e, em treinador, proximaDoTreinador duas vezes (uma criatura da fila é pulada sem lutar).",
+  "cenario": "Reproduzido com Jaguatirix (Garra Sombria, perto): acerto#1 a 80 ms (pv=0), acerto#2 a 797 ms (pv=0) → XP 48 em vez de 24. Com um Guardião de 3 criaturas: os dois callbacks fazem fila.shift() em sequência e a 2ª criatura é substituída pela 3ª antes de lutar. Na mesma janela acaoRede também aceita rede num inimigo morto (chance = taxa cheia): a rede some com o encerrarBatalha dos 900 ms, ou, se houve diálogo de nível, captura uma criatura com 0 PV para a equipe.",
+  "gravidade": "alta",
+  "correcao": "Em acertar (ou no avanço da 462) retornar se alvoCri.pv <= 0; em desmaiou, if (ent.afundando) return. Melhor ainda: criar fase 'ko' (bat.fase='ko', bat.t2=0.9) resolvida em atualizarBatalha em vez de setTimeout, e bloquear acaoGolpe/acaoRede/acaoPocao/acaoFugir fora de 'luta'."
+ },
+ {
+  "arquivo": "/home/user/Claudejkk/jogo/src/jogo.js",
+  "linha": 653,
+  "resumo": "O setTimeout de desmaiou(parc) acessa bat 900 ms depois sem verificar se ainda existe. FUGIR continua permitido nessa janela (fase segue 'luta'), encerrarBatalha zera bat e o callback faz bat.fase = 'troca' → TypeError.",
+  "cenario": "Reproduzido: parceiro com 1 PV leva o golpe (parc.afundando=true), toque em FUGIR, 1,3 s depois: 'Cannot set properties of null (setting fase)', E.ativo já trocado para 1. O mesmo ocorre em KO simultâneo quando o timer do inimigo dispara primeiro (encerrarBatalha) e o do parceiro vem em seguida com outra criatura viva. Se não houver outra criatura, derrota() roda mesmo após a fuga (metade do dinheiro + volta à vila).",
+  "gravidade": "alta",
+  "correcao": "No callback: if (!bat) return; antes de mexer em bat. Guardar os ids dos timers em bat e cancelá-los em encerrarBatalha, ou substituir por fase 'ko' no laço (sem setTimeout). Bloquear acaoFugir enquanto parc.afundando."
+ },
+ {
+  "arquivo": "/home/user/Claudejkk/jogo/src/jogo.js",
+  "linha": 603,
+  "resumo": "REDE aceita na janela de 900 ms após o parceiro desmaiar: fase vira 'rede', a rede voa e esconde o inimigo (escondido=true), então o timer de desmaiou força bat.fase='troca' sem limpar bat.rede nem escondido. atualizarRede nunca mais roda: rede fica desenhada no ar para sempre, inimigo invisível e sem barra de PV continua atacando, rede gasta.",
+  "cenario": "Reproduzido: parceiro com 1 PV cai, toque em REDE, 2,5 s depois: fase='luta', bat.rede pendente (fase 'sacode'), ini.escondido=true, ini.c.pv=29/29, redes 5→4; 1,5 s depois igual. O jogador luta contra um inimigo que não aparece.",
+  "gravidade": "media",
+  "correcao": "Bloquear acaoRede quando parc.afundando ou pv do ativo <= 0; na transição para 'troca' (linha 653) fazer bat.rede = null; bat.ini.escondido = false. Com a fase 'ko' sugerida acima o problema desaparece."
+ },
+ {
+  "arquivo": "/home/user/Claudejkk/jogo/src/jogo.js",
+  "linha": 442,
+  "resumo": "Na fase 'entrada' o parceiro é levado por atribuição direta até (heroi.x ± 14, heroi.y + 4), que para a colisão de moverLivre (coluna floor(x/16), linha floor((y-2)/16)) é o tile diagonal abaixo do herói. Se esse tile é sólido (árvore, água, cerca) o parceiro nasce dentro dele e moverLivre, que só testa o destino, recusa todo movimento: o parceiro fica imóvel a batalha inteira. Mesmo padrão na 'troca' (linha 651: heroi.x+12, heroi.y+2 → tile à direita).",
+  "cenario": "Reproduzido em (12,2) na Amazônia: após 'luta' o parceiro está em tile 'T'; 1,5 s segurando ↑ ← → não muda parc.x/y em nada. Na Mata e na Amazônia a grama alta é cercada de 'T', então acontece com frequência; só o avanço corpo a corpo (que volta ao ponto de origem) e projéteis funcionam, esquiva (kb via moverLivre) também não sai do lugar.",
+  "gravidade": "alta",
+  "correcao": "Escolher o ponto de entrada/troca com uma busca de tile livre (reusar pontoLivre ao redor do herói, raio 0–1) e levar o parceiro até lá com moverLivre; e em ok() de moverLivre permitir o passo quando o tile atual já é sólido (deixa a entidade sair), ou validar que o destino esteja dentro da arena e em tile livre antes de atribuir."
+ },
+ {
+  "arquivo": "/home/user/Claudejkk/jogo/src/jogo.js",
+  "linha": 705,
+  "resumo": "Ordem errada do save na derrota: encerrarBatalha salva (linha 718) antes de E.dinheiro ser dividido (706); depois o fim do diálogo chama curarEquipe (que salva, 295) ANTES de posicionarHeroi, então a posição salva é o local da derrota e o novo lugar só entra no autosave de 15 s. Com a equipe toda desmaiada no save, comecarBatalha retorna cedo (378) mas iniciarSelvagem ainda mostra 'Um X selvagem apareceu!' (373) sem nada acontecer.",
+  "cenario": "Perder a batalha e fechar a aba antes de confirmar o diálogo: ao 'Continuar' o jogador está no ponto da derrota, com o dinheiro inteiro e a equipe toda com 0 PV; cada tile de grama pode exibir o aviso de encontro sem batalha até ele achar o Posto de Cura. Fechar logo depois do diálogo: acorda no local da derrota, curado, com metade do dinheiro.",
+  "gravidade": "media",
+  "correcao": "Em derrota: aplicar a penalidade e posicionarHeroi antes de salvar (ou chamar salvar(true) no fim do callback, depois de posicionarHeroi); em iniciarSelvagem checar ativoIdx() < 0 antes do aviso (ou retornar o resultado de comecarBatalha)."
+ },
+ {
+  "arquivo": "/home/user/Claudejkk/jogo/src/jogo.js",
+  "linha": 471,
+  "resumo": "Knockback e esquiva decaem por quadro (kb *= 0.85 a cada frame, linhas 471/475) com deslocamento kb*dt: a distância total depende do FPS. A 60 Hz a esquiva anda ~22 px (REGRAS.esquivaDist=34 nunca é atingido); a 120 Hz (celulares atuais) ~11 px; a 30 Hz ~45 px. 'Mobile primeiro' com esquiva que muda de alcance conforme o aparelho.",
+  "cenario": "Medido em batalha selvagem limpa a 61 fps: 3 esquivas, deslocamento 22,5 px cada (inv=450 e recarga=1800 corretos). Soma geométrica 204·dt·Σ0.85^n ≈ 1346·dt: metade da distância num iPhone a 120 Hz, o dobro quando o jogo engasga a 30 fps. O mesmo vale para o empurrão do acerto (linha 519).",
+  "gravidade": "media",
+  "correcao": "Decaimento por tempo: kb *= Math.pow(0.85, dt * 60), ou tratar a esquiva como o avanço (ox/oy→tx/ty em duração fixa, ex. 0,18 s, com tx = ox + vx*REGRAS.esquivaDist via moverLivre)."
+ },
+ {
+  "arquivo": "/home/user/Claudejkk/jogo/src/jogo.js",
+  "linha": 684,
+  "resumo": "proximaDoTreinador nasce a próxima criatura com pontoLivre a 0–1 tile da posição onde a anterior morreu, sem checar o raio da arena (bat.centro é fixo). Se a anterior morreu na borda (o knockback a empurra para lá), a nova pode nascer fora do círculo e moverLivre recusa qualquer passo (destino precisa estar a <92 px): a criatura nunca anda, só avança/atira parada.",
+  "cenario": "Vencer a 1ª criatura de um Guardião com ela encostada na borda (dist ≈ 90): pontoLivre sorteia tile vizinho → dist pode chegar a ~110 px; na 'luta' o estado 'vagar' tenta aproximar mas cada destino ainda está fora → criatura imóvel o resto da luta (na reprodução o sorteio caiu em 88 px, dentro, e ela andou; a falha depende do sorteio).",
+  "gravidade": "baixa",
+  "correcao": "Em proximaDoTreinador validar que o ponto está a < raioArena de bat.centro (tentar de novo ou usar o ponto da anterior puxado para o centro), ou recentrar bat.centro no herói a cada troca."
+ },
+ {
+  "arquivo": "/home/user/Claudejkk/jogo/src/jogo.js",
+  "linha": 588,
+  "resumo": "acaoPocao não verifica se a criatura ativa já desmaiou; na janela de 900 ms antes da troca ela cura o parceiro com 0 PV, e o callback de desmaiou (ativoIdx) escolhe a mesma criatura de volta: a poção vira um 'reviver' e aparece 'X desmaiou! Vai, X!'.",
+  "cenario": "Parceiro cai (pv=0, afundando), toque em POÇÃO antes de 0,9 s: pv = 30 + 25% do máximo; o timer troca para o próprio índice, zera afunda e a luta segue com a criatura que tinha desmaiado.",
+  "gravidade": "baixa",
+  "correcao": "Em acaoPocao: if (c.pv <= 0 || parc.afundando) { aviso('Essa criatura desmaiou.'); return; }"
+ },
+ {
+  "arquivo": "/home/user/Claudejkk/jogo/src/jogo.js",
+  "linha": 714,
+  "resumo": "encerrarBatalha não zera parc.flash nem parc.kb; parc.flash só decresce dentro da fase 'luta' (linha 455). Se a batalha termina em até 180 ms após um acerto no parceiro (projétil do inimigo já lançado atingindo entre 720 e 900 ms depois do KO dele, ou FUGIR logo após o golpe), o parceiro fica desenhado com o clarão branco permanentemente até a próxima batalha.",
+  "cenario": "Inimigo atira, o parceiro o derrota em seguida, o projétil ainda em voo acerta o parceiro a ~800 ms do KO; aos 900 ms encerrarBatalha zera bat → parc.flash ≈ 80 nunca mais decresce → sprite esbranquiçado no mapa.",
+  "gravidade": "baixa",
+  "correcao": "Em encerrarBatalha acrescentar parc.flash = 0; parc.kb = {x:0, y:0}; (e decrementar flash fora da fase 'luta' também)."
+ },
+ {
+  "arquivo": "jogo/src/jogo.js",
+  "linha": 1186,
+  "resumo": "Texto da introdução e da fala do Prof. Ipê nunca aparece em Novo Jogo (caixa de diálogo fica vazia)",
+  "cenario": "Título > Novo Jogo > nome > Confirmar. A caixa de diálogo abre com a seta piscando, mas o texto fica em branco; apertar A não mostra a frase (só pula para a próxima linha vazia). Causa: dialogo() põe modo='dialogo', e em quadro() atualizarDialogo (único lugar que escreve em #dlgTexto, linha 322) só roda no ramo com E≠null (linha 1180) ou se modo==='intro' (linha 1186), condição que nunca é verdadeira enquanto um diálogo está aberto. Observado: após 1,5 s e após um toque em A, dlgTexto.textContent === '' (print /tmp/claude-0/s/662241981229/scratchpad/qa-revisao/p2-intro.png). Toda a lore (LORE.intro e LORE.prof) é perdida para o jogador.",
+  "gravidade": "alta",
+  "correcao": "Trocar a linha 1186 por `if (modo === 'dialogo' && !E) atualizarDialogo(dt);` (ou chamar atualizarDialogo(dt) incondicionalmente no fim de quadro, já que ela retorna se !dlg) e remover a chamada duplicada de desenharTitulo na linha 1185."
+ },
+ {
+  "arquivo": "jogo/src/jogo.js",
+  "linha": 935,
+  "resumo": "B ou MENU na tela de nome/escolha do parceiro trava o jogo (título oculto + modo 'titulo' sem botões)",
+  "cenario": "Título > Novo Jogo (novoJogo esconde #titulo na linha 1098) > tocar B (ou X/Esc/M). botaoB/botaoStart chamam fecharPainel(), que faz modo = E && E.iniciado ? 'mundo' : 'titulo' → como E ainda é null, modo vira 'titulo' com #titulo em display:none. Fica só o fundo animado do título; A, B e MENU não fazem nada (linhas 262, 573, 939). Observado: {modo:'titulo', tituloDisplay:'none', painelOn:false} e nenhuma tecla recupera (print p3-softlock.png). Na tela 'ESCOLHA SEU PARCEIRO' acontece o mesmo e, além disso, o setInterval `anim` (linha 1129) nunca é limpo, pois clearInterval só está no #ok (linha 1137). B é o botão natural de 'voltar' no celular, então é fácil cair nisso.",
+  "gravidade": "alta",
+  "correcao": "Em fecharPainel, quando E é null, reexibir o título: `if (!E) { $('titulo').style.display = ''; modo = 'titulo'; }`. Em escolherInicial, guardar `anim` fora do closure e limpar em fecharPainel (ou impedir B/MENU nesses dois painéis obrigatórios, tratando B como 'voltar ao título')."
+ },
+ {
+  "arquivo": "jogo/index.html",
+  "linha": 67,
+  "resumo": "'Como Jogar' no título abre o painel por baixo do título: o Voltar não recebe toque e os botões do título ficam por cima do texto",
+  "cenario": "Título > Como Jogar. abrirPainel (jogo.js 1157) não esconde #titulo, e #titulo tem z-index:12 cobrindo tudo (inset:0, caixa transparente mas clicável) enquanto .painel tem z-index:10 (linha 59). Resultado: o h1 e os 4 botões do título aparecem desenhados sobre a janela de ajuda e o toque em Voltar cai no #titulo. Observado: elementFromPoint no centro de #vol devolve 'titulo'; após o clique o painel continua aberto (modo 'painel'). No celular só B fecha (print p1-como-jogar-titulo.png).",
+  "gravidade": "media",
+  "correcao": "Dar z-index maior ao .painel que ao #titulo (ex.: .painel z-index:14) ou esconder #titulo ao abrir a ajuda e reexibi-lo no Voltar/fecharPainel quando E for null. Também reutilizar painelAjuda() em vez de duplicar o HTML em btComo."
+ },
+ {
+  "arquivo": "jogo/src/jogo.js",
+  "linha": 264,
+  "resumo": "A nas fases 'entrada'/'troca'/'rede' da batalha interage com o mundo: refala com o treinador, abre diálogo por cima da luta e reinicia a batalha",
+  "cenario": "Falar com um treinador (A, A, A para passar as falas) → a batalha começa em fase 'entrada' (0,9 s). Um A a mais nesse intervalo: botaoA só desvia para acaoGolpe se bat.fase==='luta' (linha 263); como modo continua 'mundo' e heroi.andando é false, cai nas linhas 265-277 e acha o treinador em frente → falarTreinador → novo diálogo. atualizarBatalha não olha o modo, então a luta prossegue por baixo do diálogo (inimigo ataca enquanto A/B só avançam texto) e, ao fechar, comecarBatalha substitui `bat` e reinicia a luta do zero. Observado com t_cerrado1: após A na fase entrada → modo 'dialogo' com dlgNome 'Ravi, o Andarilho' e bat.fase 'entrada'; 1,5 s depois fase 'luta' ainda em modo 'dialogo'; ao fechar, bat.t=0,33 e fase 'entrada' de novo (print p7-dialogo-sobre-batalha.png). O mesmo caminho abre a fala da água/placa/NPC se o herói estiver virado para eles quando um selvagem surge (comum no Pantanal: aguapé 'h' ao lado de água 'w').",
+  "gravidade": "alta",
+  "correcao": "Em botaoA, logo após o tratamento de dialogo/painel: `if (bat) { if (bat.fase === 'luta') acaoGolpe(); return; }`. Opcionalmente pausar atualizarBatalha enquanto modo==='dialogo' (exceto quando o diálogo é o de XP, cujo inimigo já está com PV 0)."
+ },
+ {
+  "arquivo": "jogo/src/jogo.js",
+  "linha": 715,
+  "resumo": "E.ultimaBatalha é salvo como timestamp relativo ao carregamento da página; após Continuar, encontros selvagens ficam bloqueados por todo o tempo da sessão anterior",
+  "cenario": "encerrarBatalha grava E.ultimaBatalha = agora (ts do requestAnimationFrame, ms desde que a página abriu) e salva. Jogador luta aos 20 min de jogo e fecha o navegador. Ao reabrir e Continuar, agora recomeça perto de 0, e chegouTile (linha 234) exige agora - ultimaBatalha > 1500 → falso por ~20 min: andar na grama alta não gera nenhuma criatura, sem explicação. Observado: save com ultimaBatalha=600000 → 0 encontros em ~30 passos de grama (esperado ~98% de ao menos um com chance 0,13/passo).",
+  "gravidade": "alta",
+  "correcao": "Não persistir relógio: zerar `E.ultimaBatalha` ao carregar (em carregar(): `E.ultimaBatalha = 0`), ou guardar o cooldown fora de E (variável de sessão), ou usar Date.now() tanto ao gravar quanto ao comparar."
+ },
+ {
+  "arquivo": "jogo/src/jogo.js",
+  "linha": 951,
+  "resumo": "MENU > Salvar mostra 'Jogo salvo!' mesmo quando o localStorage falhou",
+  "cenario": "Safari em modo privado, cota cheia ou armazenamento bloqueado: salvar() cai no catch e mostra 'Não foi possível salvar neste navegador.', mas a linha 951 chama aviso('Jogo salvo!') em seguida, que substitui o texto e reinicia o timer. Observado com setItem lançando erro: #aviso exibe 'Jogo salvo!'. O jogador acredita ter salvo e perde o progresso ao fechar.",
+  "gravidade": "media",
+  "correcao": "Fazer salvar() devolver true/false e usar: `if (salvar()) aviso('Jogo salvo!');` (o próprio salvar já avisa a falha). Também mostrar o estado real do save no título (data/hora do último save)."
+ },
+ {
+  "arquivo": "jogo/src/jogo.js",
+  "linha": 1066,
+  "resumo": "Continuar com um mapa JSON recém-carregado no título aplica o save do mapa padrão ao mapa customizado e depois grava essa combinação",
+  "cenario": "Título > Carregar mapa (JSON) (aviso diz 'Comece um Novo Jogo', mas Continuar segue ativo) > Continuar. carregar() só troca MUNDO quando o save tem mapaCustom; se não tem, mantém o MUNDO custom já carregado e põe o herói em E.pos do mapa padrão. Observado: mundo 10x10, herói em (36,46) — fora do mapa, cercado de 'T' (tileEm devolve 'T' fora dos limites), sem conseguir andar. Pior: o `mapaCustom` global continua setado e o próximo salvar() (linha 1058) grava mapaCustom no save, prendendo o progresso do mapa padrão ao mapa errado (observado: saveTemMapaCustom false → true após Salvar) (print p10-continuar-mapa-custom.png).",
+  "gravidade": "media",
+  "correcao": "Em carregar(): `if (d.mapaCustom) {...} else { mapaCustom = null; MUNDO = gerarMundo(); }` e validar E.pos dentro de MUNDO (senão usar MUNDO.inicio). Em btMapa, desabilitar Continuar enquanto houver mapa custom não salvo ou perguntar 'Novo jogo neste mapa?'."
+ },
+ {
+  "arquivo": "jogo/src/mapa.js",
+  "linha": 184,
+  "resumo": "Mapa JSON com NPC sem 'visual' (ou com visual desconhecido) congela o jogo inteiro sem mensagem",
+  "cenario": "carregarMapaJSON aceita `npcs` sem validar. No primeiro quadro, desenharNpc (jogo.js 923) chama sprHumano(undefined…) → desenharHumano lê v.calcaLonga de undefined → TypeError dentro de quadro(), que não tem try/catch e só agenda o próximo requestAnimationFrame no fim (jogo.js 1187) → o laço morre: tela parada, herói não anda, nenhum aviso. Observado: erro 'Cannot read properties of undefined (reading 'calcaLonga')' e heroi.x não muda ao segurar a seta (print p11-npc-sem-visual.png). O LEIAME diz que o formato do editor ainda não foi confirmado, então campos faltando são prováveis. `falas` ausente também quebra (falas.slice em botaoA).",
+  "gravidade": "media",
+  "correcao": "Em carregarMapaJSON normalizar NPCs: `visual: VISUAIS[n.visual] ? n.visual : 'morador'`, `falas: Array.isArray(n.falas) ? n.falas : ['...']`, checar `inicio` dentro dos limites e não sólido, e treinadores com id conhecido. Em quadro(), envolver a atualização/desenho em try/catch que mostra aviso('Erro: …') e mantém o requestAnimationFrame vivo."
+ },
+ {
+  "arquivo": "jogo/src/jogo.js",
+  "linha": 409,
+  "resumo": "Botão REDE fica habilitado após o inimigo desmaiar; o toque gasta a rede e a captura some (ou captura criatura com PV 0)",
+  "cenario": "Inimigo chega a PV 0 → desmaiou() agenda 900 ms; nesse intervalo bat.fase continua 'luta' e atualizarHud só desabilita REDE para treinador ou sem redes. Jogador toca REDE (natural: a criatura está afundando no chão). acaoRede não checa ini.c.pv > 0: E.redes--, a rede voa; aos 900 ms ganharXP → encerrarBatalha mata a batalha com a rede no ar. Observado: redes 5→4, bat.rede.sucesso=true, e 3,5 s depois equipe inalterada, capturados [] — rede perdida sem feedback. Se houver subida de nível (diálogo), a rede completa e E.equipe.push(c) adiciona uma criatura com pv 0 (linhas 629-633).",
+  "gravidade": "media",
+  "correcao": "Em acaoRede/acaoPocao/acaoFugir exigir `bat.ini.c.pv > 0` e em atualizarHud desabilitar REDE/POÇÃO/FUGIR quando `bat.ini.c.pv <= 0 || bat.fase !== 'luta'`; alternativamente mudar bat.fase para 'vitoria' em desmaiou(inimigo)."
+ },
+ {
+  "arquivo": "jogo/index.html",
+  "linha": 67,
+  "resumo": "Na paisagem o título estoura a área da tela (botão 'Carregar mapa' e topo do h1 cortados) e com barra do navegador os controles saem da tela",
+  "cenario": "iPhone 13 deitado (844x390): #telaWrap fica com 206 px; #titulo centraliza e transborda — h1 top -13 px e #btMapa em 237-282 px, abaixo do limite de 240 (telaWrap overflow:hidden) → botão invisível/intocável (print land-390-titulo.png). Com a barra do Safari (844x300): #telaWrap min-height:200 (linha 16) + topo + #controles 150 px (linha 92) = 377 px > 300 → #controles termina em 377 px: os botões A/B ficam parcialmente fora da tela (print land-300-titulo.png). Na batalha em paisagem o canvas tem só 103 px nativos de altura contra raio de arena 92 (REGRAS.raioArena): o inimigo pode sair da tela e o HUD de 42 px cobre 20% do que sobra.",
+  "gravidade": "media",
+  "correcao": "Media query de orientação paisagem: controles em colunas laterais (direcional à esquerda do canvas, A/B à direita) com #controles fora do fluxo vertical; #titulo com overflow:auto e justify-content:flex-start; remover min-height:200 de #telaWrap ou usar min(200px,40vh); em batalha calcular raioArena a partir de cv.height (ex.: min(92, cv.height*0.42))."
+ },
+ {
+  "arquivo": "jogo/index.html",
+  "linha": 92,
+  "resumo": "Em telas até 620 px de altura a caixa do direcional é escalada duas vezes e fica menor/desalinhada em relação às setas",
+  "cenario": "`@media (max-height:620px){.dpad,.dpad .caixa{transform:scale(.85)}}` aplica scale no .dpad (que já escala os filhos) e de novo no .caixa → 0,85×0,85. Observado no iPhone SE (320x568): .dpad 112 px, .caixa 95 px, topo da caixa 9 px abaixo do topo das setas — o fundo cinza não encosta mais nas setas. Atinge também Android comuns com barra do navegador (altura útil < 620) em retrato.",
+  "gravidade": "baixa",
+  "correcao": "Remover `.dpad .caixa` do seletor da media query (deixar só `.dpad{transform:scale(.85)}`), ou escalar via largura/altura em vez de transform."
+ },
+ {
+  "arquivo": "jogo/index.html",
+  "linha": 31,
+  "resumo": "HUD de batalha em telas de 320 px: nome do parceiro quebra em várias linhas e a faixa cresce para 62 px, cobrindo 1/6 do mapa",
+  "cenario": "#hudBatalha .me recebe o que sobra depois de ESPECIAL/REDE n/POÇÃO n/FUGIR (≈245 px). No iPhone SE (320 px) .me fica com 38 px: 'Pintabrás Nv5 39/39' quebra em 4 linhas e o HUD vai a 62 px de 384 px de tela (16%), com o canvas de 192 px nativos quase totalmente ocupado pela arena de 184 px de diâmetro (print se-hud.png). No iPhone 13 já quebra em 2 linhas (HUD 48 px). Com 'ESPECIAL 4s' os botões ficam ainda mais largos. Contraria a regra 'faixa fina no rodapé'.",
+  "gravidade": "baixa",
+  "correcao": "Compactar: ícones + número nos botões (🥅5, 🧪3), `white-space:nowrap; overflow:hidden; text-overflow:ellipsis` no nome, mover PV para a barra (texto curto '39/39'), e em `@media (max-width:360px)` reduzir padding/fonte; manter o HUD sempre em uma linha."
+ },
+ {
+  "arquivo": "jogo/index.html",
+  "linha": 19,
+  "resumo": "Placa de região e aviso de encontro aparecem ao mesmo tempo e se sobrepõem no topo da tela",
+  "cenario": "chegouTile (jogo.js 233-235) chama mostrarRegiao e, no mesmo passo, iniciarSelvagem → aviso('Um X selvagem apareceu!'). #placaRegiao fica à esquerda (left:8px, até ~142-190 px) e #aviso centralizado com white-space:nowrap; no iPhone SE o aviso começa em 50 px e no iPhone 13 em ~85 px → cobre a placa (z 6 sobre z 5), tornando os dois ilegíveis por ~2 s. Além disso avisos longos ('Mapa carregado: …', 'Mapa inválido: <mensagem>') passam de 320 px e são cortados nas duas pontas pelo overflow do #telaWrap.",
+  "gravidade": "baixa",
+  "correcao": "Empilhar: posicionar #aviso abaixo da placa quando ela estiver .on (ou atrasar o aviso de encontro 400 ms), e permitir quebra de linha no #aviso com max-width:90% em vez de nowrap."
+ },
+ {
+  "arquivo": "jogo/src/jogo.js",
+  "linha": 122,
+  "resumo": "Teclado/acessibilidade: Enter/Espaço em botões de painel são bloqueados, não há navegação por teclas nos menus, Enter no campo de nome não confirma, e diálogo/avisos não têm aria-live",
+  "cenario": "No PC, abrir MENU (Esc), Tab até 'Equipe' e Enter: o keydown chama botaoA() (no-op em modo 'painel') e preventDefault cancela o clique nativo → nada acontece (observado: h2 continua 'MENU'). Setas/Z não navegam .lista; menus só funcionam com mouse/toque. No campo de nome, Enter é descartado pela checagem INPUT (linha 118) e não existe <form> → precisa clicar Confirmar. #dialogo e #aviso (index.html 101-102) não têm aria-live/role, e .membro/.dex .c/.carta são <div onclick> sem tabindex; `maximum-scale=1,user-scalable=no` impede zoom.",
+  "gravidade": "baixa",
+  "correcao": "No keydown, ignorar também BUTTON/TEXTAREA como alvo (ou não chamar preventDefault para Enter/Space quando o foco está num botão); implementar navegação ↑/↓ + A/B em .lista/.cartas/.dex com classe .sel e foco; em novoJogo tratar Enter no #nm como Confirmar; adicionar aria-live=\"polite\" em #dlgTexto e #aviso, role=\"dialog\" na .janela e tabindex=\"0\" nos cartões."
+ },
+ {
+  "arquivo": "jogo/src/jogo.js",
+  "linha": 117,
+  "resumo": "Teclas de direção/correr ficam presas quando a janela perde o foco com a tecla pressionada",
+  "cenario": "No PC: segurar seta direita e trocar de aba/janela (Alt+Tab) ou abrir o seletor de arquivo com a tecla apertada; o keyup nunca chega ao document, ordemDir mantém a direção e o herói continua andando sozinho ao voltar até a tecla ser apertada e solta de novo (o mesmo para tecla.b = correr). Não há listener de blur/visibilitychange (grep confirma) para zerar `tecla`/`ordemDir`.",
+  "gravidade": "baixa",
+  "correcao": "`window.addEventListener('blur', soltarTudo)` e `document.addEventListener('visibilitychange', …)` que zeram tecla.*, ordemDir e tiram a classe .on dos botões do direcional."
+ },
+ {
+  "arquivo": "jogo/src/jogo.js",
+  "linha": 88,
+  "resumo": "AudioContext nunca é retomado: no iOS o som morre depois de trocar de app/bloquear a tela",
+  "cenario": "bip() cria o AudioContext uma vez e nunca chama ac.resume(). No iOS Safari o contexto passa a 'interrupted'/'suspended' quando o app vai para o fundo, chega uma ligação ou a tela bloqueia; ao voltar ao jogo, todos os bips continuam em silêncio até recarregar a página, embora o botão SOM mostre 'Som ligado'.",
+  "gravidade": "baixa",
+  "correcao": "No pointerdown de qualquer botão (e em visibilitychange para 'visible'): `if (ac && ac.state !== 'running') ac.resume();` e exibir o estado real do som no rótulo do botão SOM."
+ }
+]

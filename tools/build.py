@@ -30,13 +30,15 @@ def gerar_bestiario() -> None:
 
 def montar() -> None:
     html = (JOGO / "index.html").read_text(encoding="utf-8")
-    for nome in ["dados", "bestiario", "sprites", "tiles", "mapa", "jogo"]:
+    import re
+    for nome in re.findall(r'<script src="src/([\w-]+)\.js"></script>', html):
         tag = f'<script src="src/{nome}.js"></script>'
         js = (JOGO / "src" / f"{nome}.js").read_text(encoding="utf-8")
         html = html.replace(tag, "<script>\n" + js.replace("</script", "<\\/script") + "\n</script>")
     srcs = {}
-    for k in ["mundo", "retrato"]:
-        b = base64.b64encode((JOGO / "assets" / f"atlas_{k}.png").read_bytes()).decode()
+    for arq in sorted((JOGO / "assets").glob("atlas_*.png")):
+        k = arq.stem[len("atlas_"):]
+        b = base64.b64encode(arq.read_bytes()).decode()
         srcs[k] = "data:image/png;base64," + b
     html = html.replace("<!--ATLAS-->", "<script>window.ATLAS_SRC=" + json.dumps(srcs) + ";</script>")
     destino = JOGO / "criaturas-do-brasil.html"
