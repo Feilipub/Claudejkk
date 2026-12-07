@@ -38,6 +38,7 @@ class OracleService : Service() {
     private var thread: HandlerThread? = null; private var worker: Handler? = null; private val main = Handler(Looper.getMainLooper()); private var tone: ToneGenerator? = null
     private val lines = Assets.all.map { Line(it) }
     @Volatile private var destroyed = false
+    private var floats: Floats? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onCreate() { super.onCreate(); prefs = Prefs(this); store = Store(this); channels(); foreground("Ligando os motores…")
@@ -48,20 +49,23 @@ class OracleService : Service() {
             val f = if (l.asset.symbol == "BTCUSDT") BinanceFeed(l.asset.feed, { c, closed -> offer(l, c, closed) }, { s -> l.conn = s })
                 else BinanceFeed(l.asset.feed, { c, closed -> offer(l, c, closed) }, { s -> l.conn = s }, staleMs = 20_000, futRestHosts = emptyList(), futWsHosts = emptyList())
             l.feed = f; f.start() }
+        floats = Floats(this, prefs).also { it.sync() }
         Hub.running = true; Hub.service = this; Hub.startedAt = System.currentTimeMillis(); w.postDelayed(tick, 1000) }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int { if (intent?.action == ACTION_STOP) { stopSelf(); return START_NOT_STICKY }; return START_STICKY }
     override fun onDestroy() { destroyed = true; worker?.removeCallbacksAndMessages(null); for (l in lines) runCatching { l.feed?.stop() }; thread?.quitSafely()
-        main.post { runCatching { tone?.release() } }; Hub.clear(); super.onDestroy() }
+        runCatching { floats?.close() }; main.post { runCatching { tone?.release() } }; Hub.clear(); super.onDestroy() }
 
     private fun station(a: Assets.Asset) = OracleStation(if (a.symbol == "BTCUSDT") Instrument.BTCUSDT else Instrument.XAUUSD, a.source, Assets.pack(a.symbol), OracleLevel.entries[prefs.level]).also { it.oracle.cost = prefs.cost(a.symbol) }
     /** Settings changed: the scalping brain restarts with the new level; the next-candle brain and both histories are untouched. */
-    fun applySettings() { worker?.post { for (l in lines) l.station?.oracle?.let { it.level = OracleLevel.entries[prefs.level]; it.cost = prefs.cost(l.asset.symbol) } } }
+    fun applySettings() { worker?.post { for (l in lines) l.station?.oracle?.let { it.level = OracleLevel.entries[prefs.level]; it.cost = prefs.cost(l.asset.symbol) } }; syncWindows() }
+    /** Opens or closes the floating windows to match the settings and the permission. */
+    fun syncWindows() { main.post { if (!destroyed) floats?.sync() } }
 
     private fun offer(l: Line, c: List<Candle>, closed: Boolean) { Hub.updates.merge(l.asset.symbol, 1L, Long::plus)
         if (l.pending.getAndSet(c to closed) == null) worker?.post { compute(l) } }
     /** Once a second each asset is recomputed on its last candles even when no trade arrived, so the stage of the forecast and the data checks follow the clock. */
     private val tick = object : Runnable { override fun run() { if (destroyed) return; for (l in lines) if (l.pending.get() == null) l.last?.let { compute(l, it) }
-        status(); worker?.postDelayed(this, 1000) } }
+        status(); main.post { if (!destroyed) floats?.update() }; worker?.postDelayed(this, 1000) } }
 
     private fun compute(l: Line, given: Pair<List<Candle>, Boolean>? = null) {
         val (cs, closed) = given ?: l.pending.getAndSet(null) ?: return; val st = l.station ?: return; val f = l.feed ?: return; if (destroyed || cs.isEmpty()) return
@@ -74,7 +78,7 @@ class OracleService : Service() {
             while (l.saved < st.next.settledCount) { val k = st.next.settledCount - l.saved - 1; val s = st.next.history.elementAtOrNull(k); l.saved++; if (s == null) continue
                 val i = cs.indexOfLast { it.openTime == s.f.target - 60_000L }; val prev = if (i > 15) NcFeatures.label(cs[i], NcFeatures.atr(cs, i - 1)) else 0; store.addPred(s, prev) }
             val a = v.signal.action; val shown = prefs.bothAssets || prefs.asset == l.asset.symbol
-            if (a != l.action) { val was = l.action; l.action = a
+            if (a != l.action) { val was = l.action; l.action = a; main.post { if (!destroyed) floats?.update() }
                 if (a != "AGUARDAR" && !a.startsWith("MANTER")) { store.addSignal(now, l.asset.symbol, a, v.signal.reason, v.price); if (prefs.scalpAlert && shown) alert(l.asset, a, v.signal.dir, Ui.px(v.price, l.asset.symbol)) }
                 else if (was.startsWith("ENTRAR") && a.startsWith("MANTER")) { /* same operation, no new alert */ } }
             val nc = v.next

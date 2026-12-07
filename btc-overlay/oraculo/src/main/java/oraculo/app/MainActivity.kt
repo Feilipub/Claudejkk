@@ -53,7 +53,7 @@ class MainActivity : Activity() {
         root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; setBackgroundColor(Ui.PANEL); addView(nav) })
         setContentView(root); go(intent?.getIntExtra("screen", 0) ?: 0)
         if (Build.VERSION.SDK_INT >= 33 && !prefs.askedNotif) { prefs.askedNotif = true; runCatching { requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1) } } }
-    override fun onResume() { super.onResume(); main.removeCallbacks(loop); main.post(loop) }
+    override fun onResume() { super.onResume(); Hub.service?.syncWindows(); main.removeCallbacks(loop); main.post(loop) }
     override fun onPause() { main.removeCallbacks(loop); super.onPause() }
     private val loop = object : Runnable { override fun run() { if (screen != 8) render(); main.postDelayed(this, 1000) } }
 
@@ -89,6 +89,7 @@ class MainActivity : Activity() {
     private fun home() {
         add(card(Ui.GOLD, Ui.PANEL2).apply { gravity = Gravity.CENTER_HORIZONTAL; addView(tv("SUPREME INTELLIGENCE", 11f, Ui.CYAN, Ui.BOLD).apply { letterSpacing = 0.3f; gravity = Gravity.CENTER }); addView(tv("Análise quantitativa contínua de scalping em M1", 12f, Ui.MUTED).apply { gravity = Gravity.CENTER }, lp(6))
             addView(button(if (Hub.running) "DESLIGAR OS MOTORES" else "LIGAR OS MOTORES", if (Hub.running) Ui.MUTED else Ui.GOLD, !Hub.running) { toggleEngine() }, lp(12)) }, 4)
+        windowsCard()
         val v = view
         add(card(if (v != null) Ui.actionColor(v.signal.action) else Ui.LINE).apply { isClickable = true; setOnClickListener { go(1) }; addView(cap("SUPREME SCALPING")); addView(tv("Análise contínua e oportunidades", 11.5f, Ui.MUTED), lp(3))
             if (v == null) addView(tv(if (Hub.running) "conectando…" else "desligado", 14f, Ui.MUTED, Ui.BOLD), lp(8))
@@ -101,6 +102,15 @@ class MainActivity : Activity() {
             note("Os dois motores rodam ao mesmo tempo para os dois ativos. O ouro usa a cotação do PAXG/USDT na Binance (ouro tokenizado, 1 token = 1 onça): acompanha a onça, mas não é a cotação XAUUSD da sua corretora.") }
         section("O QUE ESTE APLICATIVO É", Ui.MUTED) { p("Análise, previsão e acompanhamento. Não envia ordens, não lê conta de corretora, não guarda senha. Probabilidade não é garantia: os resultados medidos de cada motor estão na tela LAB, inclusive onde eles não pagam o custo de operar.", 12f, Ui.MUTED) }
     }
+
+    /** The switches of the two floating windows, and the way to the system screen where the user allows them. */
+    private fun windowsCard() { val ok = android.provider.Settings.canDrawOverlays(this)
+        section("JANELAS FLUTUANTES", Ui.GOLD, if (ok) Ui.LINE else Ui.WARN) {
+            if (!ok) { p("Para as janelas ficarem por cima do MetaTrader, o Android exige que você libere \"Sobrepor a outros apps\" para o Oráculo.", 12f, Ui.INK)
+                addView(button("LIBERAR JANELAS", Ui.WARN, true) { runCatching { startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:$packageName"))) } }, lp(10)) }
+            else { for (k in 0..1) addView(LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; isClickable = true; setPadding(0, dpi(8), 0, dpi(8)); setOnClickListener { prefs.setWindow(k, !prefs.window(k)); Hub.service?.syncWindows(); render() }
+                    addView(tv("Janela " + Floats.titles[k], 13f, Ui.INK), LinearLayout.LayoutParams(0, Ui.WRAP, 1f)); addView(chip(if (prefs.window(k)) "LIGADA" else "DESLIGADA", if (prefs.window(k)) Ui.UP else Ui.DIM)) })
+                note(if (Hub.running) "Arraste para mover. BTC/OURO troca o ativo, – encolhe, × fecha, um toque abre o aplicativo." else "As janelas aparecem quando os motores estão ligados.") } } }
 
     // ---- 2. SUPREME SCALPING ----
     private fun scalping() { if (off() || waiting()) return; val v = view!!; val s = v.signal; val col = Ui.actionColor(s.action); val o = v.scalp; val x = o?.intel
@@ -226,6 +236,6 @@ class MainActivity : Activity() {
             stepper(this, "XAUUSD, por onça", { String.format(Ui.BR, "%.2f", prefs.costGold / 100.0) }, { prefs.costGold = prefs.costGold - 2 }, { prefs.costGold = prefs.costGold + 2 }); note("Veja o spread na sua corretora e ajuste. O resultado das operações virtuais é calculado depois deste custo.") }
         section("ALERTAS", Ui.MUTED) { toggle(this, "Som", { prefs.sound }) { prefs.sound = it }; toggle(this, "Vibração", { prefs.vibrate }) { prefs.vibrate = it }; toggle(this, "Alertar também o ativo que não está na tela", { prefs.bothAssets }) { prefs.bothAssets = it } }
         section("HISTÓRICOS · ${Assets.of(sym).label}", Ui.EXIT) { addView(button("APAGAR PREVISÕES DESTE ATIVO", Ui.EXIT, false) { store.clear("pred", sym); dbAt = 0; render() }, lp(8)); addView(button("APAGAR OPERAÇÕES E SINAIS DESTE ATIVO", Ui.EXIT, false) { store.clear("trade", sym); store.clear("sig", sym); dbAt = 0; render() }, lp(8)); note("Cada motor e cada ativo têm o seu histórico. Apagar um não afeta os outros.") }
-        section("SOBRE", Ui.MUTED) { kv("Oráculo", "5.0.0"); kv("Timeframe das decisões", "M1"); kv("Ordens automáticas", "não existem"); kv("Credenciais", "nenhuma: só dados públicos de mercado") }
+        section("SOBRE", Ui.MUTED) { kv("Oráculo", "5.1.0"); kv("Timeframe das decisões", "M1"); kv("Ordens automáticas", "não existem"); kv("Credenciais", "nenhuma: só dados públicos de mercado") }
     }
 }

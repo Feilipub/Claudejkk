@@ -77,6 +77,10 @@ class Prefs(ctx: Context) {
     var costBtc: Int get() = p.getInt("costBtc", 64).coerceIn(0, 500); set(v) { p.edit().putInt("costBtc", v).apply() }
     var costGold: Int get() = p.getInt("costGold", 20).coerceIn(0, 500); set(v) { p.edit().putInt("costGold", v).apply() }
     fun cost(symbol: String) = if (symbol == "BTCUSDT") costBtc / 10.0 else costGold / 100.0
+    /** Floating windows over other apps: 0 = scalping, 1 = next candle. Each keeps its switch, its size and where it was left. */
+    fun window(k: Int) = p.getBoolean("win$k", true); fun setWindow(k: Int, v: Boolean) { p.edit().putBoolean("win$k", v).apply() }
+    fun windowSmall(k: Int) = p.getBoolean("winSmall$k", false); fun setWindowSmall(k: Int, v: Boolean) { p.edit().putBoolean("winSmall$k", v).apply() }
+    fun windowX(k: Int) = p.getInt("winX$k", -1); fun windowY(k: Int) = p.getInt("winY$k", -1); fun setWindowPos(k: Int, x: Int, y: Int) { p.edit().putInt("winX$k", x).putInt("winY$k", y).apply() }
     var askedNotif: Boolean get() = p.getBoolean("askedNotif", false); set(v) { p.edit().putBoolean("askedNotif", v).apply() }
 }
 

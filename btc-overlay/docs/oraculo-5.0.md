@@ -72,3 +72,11 @@ Relatórios completos: `next-candle-lab-btcusdt.md`, `next-candle-lab-xauusd.md`
 - Livro de ofertas não entra nos modelos do Next Candle (só volume, negócios e agressão dos candles).
 - Latência do aparelho entre a previsão final e a abertura da vela.
 - O aplicativo não envia ordens, não lê conta de corretora e não guarda credenciais.
+
+## 6. Versão 5.1.0 — janelas flutuantes
+
+Duas janelas por cima de outros aplicativos (`Windows.kt`), uma por motor: SCALPING e NEXT CANDLE.
+Cada uma pode ser arrastada, encolhida, trocada de ativo (BTC/OURO) e fechada; um toque abre o
+aplicativo na tela do motor. Só aparecem com os motores ligados e depois que o usuário libera
+"Sobrepor a outros apps" nas configurações do Android (HOME → JANELAS FLUTUANTES). Desenho conferido
+fora do aparelho; a sobreposição em si não foi testada em aparelho físico.
